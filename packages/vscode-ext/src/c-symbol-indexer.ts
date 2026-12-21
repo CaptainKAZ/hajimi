@@ -108,7 +108,7 @@ const INDEX_PREFIXES = [
 ];
 
 const MAX_OVERLAY_INDEX_FILES = 4000;
-const OVERLAY_INDEX_BATCH_SIZE = 60;
+const OVERLAY_INDEX_BATCH_SIZE = 20;
 
 const C_LANGUAGE_SELECTOR: vscode.DocumentSelector = [
   { language: 'c' },
@@ -335,6 +335,8 @@ export class CSymbolIndexer
   private providersRegistered = false;
   private overlayIndexGeneration = 0;
   private overlayIndexPromise: Promise<number> = Promise.resolve(0);
+  private lastIndexedOverlayRef: unknown = undefined;
+  private readonly indexedReadonlyOverlayPaths = new Set<string>();
 
   constructor(
     private readonly fs: MamboFsProvider,
@@ -627,46 +629,74 @@ export class CSymbolIndexer
     const overlay = this.fs.getZephyrOverlay();
     if (!overlay) return 0;
 
+    if (this.lastIndexedOverlayRef !== overlay) {
+      this.lastIndexedOverlayRef = overlay;
+      this.indexedReadonlyOverlayPaths.clear();
+    }
+
     const gen = ++this.overlayIndexGeneration;
 
     // 若本地 build/ 尚无生成配置，优先用 Overlay 中的 sdk/generated/{.config,zephyr.dts,autoconf.h} 补齐
     await this.loadGeneratedConfigsWithOverlayFallback();
     if (gen !== this.overlayIndexGeneration) return 0;
 
-    const candidates: string[] = [];
+    const candidates: Array<{ path: string; overridden: boolean }> = [];
     for (const p of overlay.listAllLoadedPaths()) {
       if (!/\.(c|h|cc|cpp|hpp|inl)$/i.test(p)) continue;
       const st = overlay.stat(p);
       // 仅索引离线已装载的一级 SDK 文件与已解锁覆写文件，绝不触发二级网络风暴
       if (!st || st.type !== 'file') continue;
       if (st.tier !== 'sdk' && !st.overridden) continue;
-      candidates.push(p);
+      candidates.push({ path: p, overridden: Boolean(st.overridden) });
     }
 
     if (candidates.length === 0) return 0;
 
     candidates.sort(
-      (a, b) => scoreOverlayPriority(b) - scoreOverlayPriority(a) || a.localeCompare(b)
+      (a, b) => scoreOverlayPriority(b.path) - scoreOverlayPriority(a.path) || a.path.localeCompare(b.path)
     );
     const selected = candidates.slice(0, MAX_OVERLAY_INDEX_FILES);
 
+    // 只读上游 SDK 文件已索引过则 O(1) 跳过，避免每次 west build 后重解析 4000 个头文件卡死紧随其后的 west flash
     let indexedCount = 0;
-    for (let i = 0; i < selected.length; i += OVERLAY_INDEX_BATCH_SIZE) {
+    const pending: Array<{ path: string; overridden: boolean }> = [];
+    for (const item of selected) {
+      if (
+        !item.overridden &&
+        this.indexedReadonlyOverlayPaths.has(item.path) &&
+        this.lspEngine.hasIndexedFile(item.path)
+      ) {
+        indexedCount++;
+        continue;
+      }
+      pending.push(item);
+    }
+
+    if (pending.length === 0) {
+      return indexedCount;
+    }
+
+    for (let i = 0; i < pending.length; i += OVERLAY_INDEX_BATCH_SIZE) {
       if (gen !== this.overlayIndexGeneration) return indexedCount;
-      const batch = selected.slice(i, i + OVERLAY_INDEX_BATCH_SIZE);
-      for (const p of batch) {
+      const batch = pending.slice(i, i + OVERLAY_INDEX_BATCH_SIZE);
+      for (const item of batch) {
         try {
-          const text = await overlay.readText(p);
+          const text = await overlay.readText(item.path);
           if (gen !== this.overlayIndexGeneration) return indexedCount;
           if (text !== null) {
-            this.lspEngine.indexFile(p, text);
+            this.lspEngine.indexFile(item.path, text);
+            if (!item.overridden) {
+              this.indexedReadonlyOverlayPaths.add(item.path);
+            } else {
+              this.indexedReadonlyOverlayPaths.delete(item.path);
+            }
             indexedCount++;
           }
         } catch {
           // 忽略单个文件解码或读取异常
         }
       }
-      if (i + OVERLAY_INDEX_BATCH_SIZE < selected.length) {
+      if (i + OVERLAY_INDEX_BATCH_SIZE < pending.length) {
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
       }
     }

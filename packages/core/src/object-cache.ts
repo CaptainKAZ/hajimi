@@ -230,7 +230,11 @@ export class ObjectCache {
   private readonly dbName: string;
   private readonly storeName: string;
   private readonly useMemory: boolean;
+  /** L1 内存缓存（在 memory 模式作为主存储，在 IndexedDB 模式作为热读直通缓存） */
   private readonly memory = new Map<string, Uint8Array>();
+  /** IndexedDB 已知键索引（单次 getAllKeys 初始化，消除热构建时上千次串行 IDB miss 事务） */
+  private idbKeyIndex: Set<string> | null = null;
+  private idbKeyIndexPromise: Promise<Set<string>> | null = null;
   private dbPromise: Promise<IDBDatabase> | null = null;
   private samplePrewarmKey?: string;
   private hits = 0;
@@ -262,18 +266,47 @@ export class ObjectCache {
     return this.dbPromise;
   }
 
+  private async ensureIdbKeyIndex(db: IDBDatabase): Promise<Set<string>> {
+    if (this.idbKeyIndex) return this.idbKeyIndex;
+    if (!this.idbKeyIndexPromise) {
+      this.idbKeyIndexPromise = new Promise<Set<string>>((resolve, reject) => {
+        const tx = db.transaction(this.storeName, 'readonly');
+        const req = tx.objectStore(this.storeName).getAllKeys();
+        req.onsuccess = () => {
+          const keys = new Set<string>();
+          for (const rawKey of req.result) {
+            keys.add(String(rawKey));
+          }
+          this.idbKeyIndex = keys;
+          resolve(keys);
+        };
+        req.onerror = () => reject(req.error ?? new Error('枚举缓存键失败'));
+      }).catch((err) => {
+        this.idbKeyIndexPromise = null;
+        throw err;
+      });
+    }
+    return this.idbKeyIndexPromise;
+  }
+
   public async get(key: string): Promise<Uint8Array | null> {
+    const memHit = this.memory.get(key);
+    if (memHit) {
+      this.hits++;
+      return new Uint8Array(memHit);
+    }
     if (this.useMemory) {
-      const hit = this.memory.get(key);
-      if (hit) {
-        this.hits++;
-        return new Uint8Array(hit);
-      }
       this.misses++;
       return null;
     }
 
     const db = await this.openDb();
+    const keyIndex = await this.ensureIdbKeyIndex(db);
+    if (!keyIndex.has(key)) {
+      this.misses++;
+      return null;
+    }
+
     const val = await new Promise<Uint8Array | ArrayBuffer | undefined>((resolve, reject) => {
       const tx = db.transaction(this.storeName, 'readonly');
       const req = tx.objectStore(this.storeName).get(key);
@@ -282,18 +315,21 @@ export class ObjectCache {
     });
 
     if (!val) {
+      keyIndex.delete(key);
       this.misses++;
       return null;
     }
+    const normalized = val instanceof Uint8Array ? new Uint8Array(val) : new Uint8Array(val);
+    this.memory.set(key, normalized);
     this.hits++;
-    return val instanceof Uint8Array ? new Uint8Array(val) : new Uint8Array(val);
+    return new Uint8Array(normalized);
   }
 
   public async set(key: string, bytes: Uint8Array): Promise<void> {
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
+    this.memory.set(key, copy);
     if (this.useMemory) {
-      this.memory.set(key, copy);
       return;
     }
     const db = await this.openDb();
@@ -303,22 +339,20 @@ export class ObjectCache {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('写入缓存失败'));
     });
+    this.idbKeyIndex?.add(key);
   }
 
   public async has(key: string): Promise<boolean> {
-    if (this.useMemory) return this.memory.has(key);
+    if (this.memory.has(key)) return true;
+    if (this.useMemory) return false;
     const db = await this.openDb();
-    return new Promise<boolean>((resolve, reject) => {
-      const tx = db.transaction(this.storeName, 'readonly');
-      const req = tx.objectStore(this.storeName).count(key);
-      req.onsuccess = () => resolve(req.result > 0);
-      req.onerror = () => reject(req.error ?? new Error('检查缓存失败'));
-    });
+    const keyIndex = await this.ensureIdbKeyIndex(db);
+    return keyIndex.has(key);
   }
 
   public async delete(key: string): Promise<void> {
+    this.memory.delete(key);
     if (this.useMemory) {
-      this.memory.delete(key);
       return;
     }
     const db = await this.openDb();
@@ -328,13 +362,14 @@ export class ObjectCache {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('删除缓存失败'));
     });
+    this.idbKeyIndex?.delete(key);
   }
 
   public async clear(): Promise<void> {
     this.hits = 0;
     this.misses = 0;
+    this.memory.clear();
     if (this.useMemory) {
-      this.memory.clear();
       return;
     }
     const db = await this.openDb();
@@ -344,6 +379,7 @@ export class ObjectCache {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('清空缓存失败'));
     });
+    this.idbKeyIndex?.clear();
   }
 
   /**
@@ -352,12 +388,12 @@ export class ObjectCache {
   public async clearIncremental(): Promise<void> {
     this.hits = 0;
     this.misses = 0;
-    if (this.useMemory) {
-      for (const key of Array.from(this.memory.keys())) {
-        if (!key.startsWith('prewarm:')) {
-          this.memory.delete(key);
-        }
+    for (const key of Array.from(this.memory.keys())) {
+      if (!key.startsWith('prewarm:')) {
+        this.memory.delete(key);
       }
+    }
+    if (this.useMemory) {
       return;
     }
     const db = await this.openDb();
@@ -370,6 +406,7 @@ export class ObjectCache {
           const key = String(rawKey);
           if (!key.startsWith('prewarm:')) {
             store.delete(rawKey);
+            this.idbKeyIndex?.delete(key);
           }
         }
       };
@@ -386,10 +423,10 @@ export class ObjectCache {
     if (firstPrewarm) {
       this.samplePrewarmKey = firstPrewarm.key;
     }
+    for (const item of entries) {
+      this.memory.set(item.key, item.bytes);
+    }
     if (this.useMemory) {
-      for (const item of entries) {
-        this.memory.set(item.key, item.bytes);
-      }
       return entries.length;
     }
     const db = await this.openDb();
@@ -402,6 +439,11 @@ export class ObjectCache {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error ?? new Error('批量导入预热缓存失败'));
     });
+    if (this.idbKeyIndex) {
+      for (const item of entries) {
+        this.idbKeyIndex.add(item.key);
+      }
+    }
     return entries.length;
   }
 

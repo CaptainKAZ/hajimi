@@ -1861,9 +1861,12 @@ function tryParseFunctionHeader(
 
 export class CAstLspEngine {
   private treeSitter: TreeSitterRuntimeLike | undefined;
+  private parserVersion = 0;
 
   /** 规范化路径 -> 已解析文件数据 */
   private readonly files = new Map<string, ParsedFileData>();
+  /** 规范化路径 -> 最近一次解析时的 parserVersion */
+  private readonly fileParserVersion = new Map<string, number>();
   /** 符号名 -> 全量定义/声明列表 */
   private readonly symbolsByName = new Map<string, IndexedSymbolRecord[]>();
 
@@ -1885,11 +1888,19 @@ export class CAstLspEngine {
   }
 
   public attachTreeSitter(runtime: TreeSitterRuntimeLike | undefined): void {
-    this.treeSitter = runtime;
+    if (this.treeSitter !== runtime) {
+      this.treeSitter = runtime;
+      this.parserVersion++;
+    }
   }
 
   public isUsingTreeSitter(): boolean {
     return Boolean(this.treeSitter && (this.treeSitter.parser || this.treeSitter.parseC));
+  }
+
+  public hasIndexedFile(rawPath: string): boolean {
+    const path = normalizePosixPath(rawPath);
+    return path ? this.files.has(path) : false;
   }
 
   public getCompiledSources(): ReadonlySet<string> {
@@ -2221,15 +2232,26 @@ export class CAstLspEngine {
     const path = normalizePosixPath(rawPath);
     if (!path) return 0;
 
+    const effectiveLayer = layer ?? inferLayerFromPath(path);
+    const existing = this.files.get(path);
+    if (
+      existing &&
+      existing.content === content &&
+      existing.layer === effectiveLayer &&
+      this.fileParserVersion.get(path) === this.parserVersion
+    ) {
+      return existing.symbols.length;
+    }
+
     this.removeFile(path);
 
-    const effectiveLayer = layer ?? inferLayerFromPath(path);
     const tsSymbols = this.treeSitter
       ? parseCWithTreeSitter(this.treeSitter, path, effectiveLayer, content)
       : null;
 
     const parsed = parseCSourceBuiltin(path, effectiveLayer, content, tsSymbols);
     this.files.set(path, parsed);
+    this.fileParserVersion.set(path, this.parserVersion);
 
     for (const sym of parsed.symbols) {
       let list = this.symbolsByName.get(sym.name);
@@ -2256,6 +2278,7 @@ export class CAstLspEngine {
       else this.symbolsByName.set(sym.name, filtered);
     }
     this.files.delete(path);
+    this.fileParserVersion.delete(path);
     return true;
   }
 

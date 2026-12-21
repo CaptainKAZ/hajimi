@@ -1833,15 +1833,17 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         options.onLog
       );
 
-      // Persist all transparent build outputs back into hajimi-fs
-      for (const [outRelPath, data] of Object.entries(result.buildOutputs)) {
-        const bytes = typeof data === 'string' ? textEncoder.encode(data) : data;
-        await this.fs.writeFile(
-          { scheme: 'hajimi-fs', path: `/mambo/${outRelPath}` } as never,
-          bytes,
-          { create: true, overwrite: true }
-        );
-      }
+      // Persist all transparent build outputs back into hajimi-fs concurrently
+      await Promise.all(
+        Object.entries(result.buildOutputs).map(([outRelPath, data]) => {
+          const bytes = typeof data === 'string' ? textEncoder.encode(data) : data;
+          return this.fs.writeFile(
+            { scheme: 'hajimi-fs', path: `/mambo/${outRelPath}` } as never,
+            bytes,
+            { create: true, overwrite: true }
+          );
+        })
+      );
 
       const elfBytes = result.buildOutputs['build/zephyr/zephyr.elf'];
       const binBytes = result.buildOutputs['build/zephyr/zephyr.bin'];

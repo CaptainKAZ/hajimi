@@ -1025,3 +1025,199 @@ test('clearPersistentAssetCache: 安全清理 Cache API 与 IndexedDB', async ()
     g.indexedDB = origIdb;
   }
 });
+
+test('object-cache: IndexedDB 模式启用 L1 内存缓存与键索引，热读与未命中零冗余 IDB 读取', async () => {
+  const storeData = new Map<string, Uint8Array>();
+  let idbGetCalls = 0;
+  let idbGetAllKeysCalls = 0;
+
+  const makeReq = <T>(fn: () => T) => {
+    const req: { result?: T; onsuccess?: () => void; onerror?: () => void; error?: unknown } = {};
+    queueMicrotask(() => {
+      try {
+        req.result = fn();
+        req.onsuccess?.();
+      } catch (err) {
+        req.error = err;
+        req.onerror?.();
+      }
+    });
+    return req;
+  };
+
+  const mockDb = {
+    objectStoreNames: { contains: () => true },
+    createObjectStore: () => ({}),
+    transaction(_store: string, mode: string) {
+      const tx: {
+        oncomplete?: () => void;
+        onerror?: () => void;
+        objectStore: () => Record<string, unknown>;
+      } = {
+        objectStore: () => ({
+          get(k: string) {
+            idbGetCalls++;
+            return makeReq(() => storeData.get(k));
+          },
+          put(v: Uint8Array, k: string) {
+            storeData.set(k, new Uint8Array(v));
+            return makeReq(() => k);
+          },
+          delete(k: string) {
+            storeData.delete(k);
+            return makeReq(() => undefined);
+          },
+          clear() {
+            storeData.clear();
+            return makeReq(() => undefined);
+          },
+          getAllKeys() {
+            idbGetAllKeysCalls++;
+            return makeReq(() => Array.from(storeData.keys()));
+          },
+        }),
+      };
+      if (mode === 'readwrite') {
+        queueMicrotask(() => tx.oncomplete?.());
+      }
+      return tx;
+    },
+  };
+
+  const g = globalThis as Record<string, unknown>;
+  const origIdb = g.indexedDB;
+  try {
+    g.indexedDB = {
+      open() {
+        return makeReq(() => mockDb);
+      },
+    };
+
+    // 预置两条 IDB 数据
+    storeData.set('prewarm:sdk/a.c', new Uint8Array([1, 2, 3]));
+    storeData.set('inc:1', new Uint8Array([9, 8]));
+
+    const cache = new ObjectCache({ dbName: 'test-l1-idb' });
+    // 1. 查询不存在的键：仅触发 1 次 getAllKeys，0 次 store.get
+    assert.equal(await cache.get('nonexistent-1'), null);
+    assert.equal(await cache.get('nonexistent-2'), null);
+    assert.equal(idbGetAllKeysCalls, 1);
+    assert.equal(idbGetCalls, 0);
+
+    // 2. 首次读取已存在 IDB 键触发 1 次 store.get，二次读取直接命中 L1 内存（不再调 store.get）
+    assert.deepEqual(await cache.get('prewarm:sdk/a.c'), new Uint8Array([1, 2, 3]));
+    assert.equal(idbGetCalls, 1);
+    assert.deepEqual(await cache.get('prewarm:sdk/a.c'), new Uint8Array([1, 2, 3]));
+    assert.equal(idbGetCalls, 1);
+
+    // 3. clearIncremental 同时清理 L1 与 IDB 中的非 prewarm 键，保留 prewarm:*
+    await cache.set('inc:2', new Uint8Array([7, 7]));
+    assert.equal(await cache.has('inc:2'), true);
+    await cache.clearIncremental();
+    assert.equal(await cache.has('inc:2'), false);
+    assert.equal(await cache.has('inc:1'), false);
+    assert.equal(await cache.has('prewarm:sdk/a.c'), true);
+  } finally {
+    g.indexedDB = origIdb;
+  }
+});
+
+test('compiler-pipeline: ld.lld / objcopy / size 仅接收最小必要 WASI 文件集，不复制 .c/.h 源码', async () => {
+  const validObj = makeMinimalRelocatableArmObj();
+  const validElf = makeMinimalArmElf32();
+  const validBin = makeValidCortexMBin(0x20020000, 0x08000101);
+  let lldFileKeys: string[] = [];
+  let objcopyFileKeys: string[] = [];
+  let sizeFileKeys: string[] = [];
+
+  const mockToolchain: PipelineToolchainRunner = {
+    maxWorkers: 1,
+    async runClang(args) {
+      const outIdx = args.indexOf('-o');
+      return { exitCode: 0, stdout: '', stderr: '', files: { [args[outIdx + 1]]: validObj } };
+    },
+    async runLld(_args, files) {
+      lldFileKeys = Object.keys(files);
+      return {
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        files: {
+          [BUILD_OUTPUT_PATHS.zephyrElf]: validElf,
+          [BUILD_OUTPUT_PATHS.zephyrMap]: new Uint8Array([10]),
+        },
+      };
+    },
+    async runObjcopy(_args, files) {
+      objcopyFileKeys = Object.keys(files);
+      return { exitCode: 0, stdout: '', stderr: '', files: { [BUILD_OUTPUT_PATHS.zephyrBin]: validBin } };
+    },
+    async runSize(_args, files) {
+      sizeFileKeys = Object.keys(files);
+      return { exitCode: 0, stdout: 'text 1024 0x08000000\ndata 64 0x20000000\n', stderr: '', files: {} };
+    },
+  };
+
+  const scheduler = new PyodideConfigScheduler();
+  scheduler.seedBoardBaseline('robomaster_board_c', {
+    zephyrDts: '/ {};',
+    devicetreeGeneratedH: '#define DT_OK 1\n',
+    dotConfig: 'CONFIG_SOC=y\n',
+    autoconfH: '#define CONFIG_SOC 1\n',
+    kconfigValues: { CONFIG_SOC: true },
+  });
+
+  const pipeline = new MamboCompilerPipeline({
+    manifests: {
+      robomaster_board_c: {
+        board: 'robomaster_board_c',
+        commonFlags: ['-O2'],
+        commonDefines: [],
+        includeDirs: ['include'],
+        linkerScriptPath: 'sdk/linker.cmd',
+        tier1Archives: ['sdk/lib/libzephyr.a'],
+        sources: [],
+      },
+      robomaster_board_a: {
+        board: 'robomaster_board_a',
+        commonFlags: [],
+        commonDefines: [],
+        includeDirs: [],
+        linkerScriptPath: 'sdk/linker.cmd',
+        tier1Archives: [],
+        sources: [],
+      },
+      dm_mc02: {
+        board: 'dm_mc02',
+        commonFlags: [],
+        commonDefines: [],
+        includeDirs: [],
+        linkerScriptPath: 'sdk/linker.cmd',
+        tier1Archives: [],
+        sources: [],
+      },
+    },
+    toolchain: mockToolchain,
+    codegen: scheduler,
+    objectCache: new ObjectCache({ forceMemory: true }),
+  });
+
+  const res = await pipeline.build({
+    board: 'robomaster_board_c',
+    appFiles: { 'src/main.c': 'int main(void) { return 0; }\n' },
+    sdkFiles: {
+      'sdk/linker.cmd': 'SECTIONS { .text : { *(.text) } }\n',
+      'sdk/lib/libzephyr.a': new Uint8Array([0x21, 0x3c, 0x61, 0x72, 0x63, 0x68, 0x3e, 0x0a]),
+      'zephyr/include/zephyr/kernel.h': '/* header should not be copied into lld/objcopy/size */\n',
+      'boards/arm/robomaster_board_c/robomaster_board_c.dts': '/ {};\n',
+      'boards/arm/robomaster_board_c/robomaster_board_c_defconfig': 'CONFIG_SOC=y\n',
+    },
+  });
+
+  assert.equal(res.success, true);
+  assert.equal(lldFileKeys.some((k) => k.endsWith('.h') || k.endsWith('.c')), false);
+  assert.ok(lldFileKeys.includes('sdk/lib/libzephyr.a'));
+  assert.ok(lldFileKeys.includes('build/obj/src/main.c.o'));
+  assert.deepEqual(objcopyFileKeys, [BUILD_OUTPUT_PATHS.zephyrElf]);
+  assert.deepEqual(sizeFileKeys, [BUILD_OUTPUT_PATHS.zephyrElf]);
+});

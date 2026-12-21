@@ -937,3 +937,39 @@ test('18. CAstLspEngine 正确穿透 extern "C" { ... } 包装块解析 Zephyr k
   const hover = lsp.getHover('template/src/main.c', 0, caller.indexOf('k_uptime_get_32') + 2, caller);
   assert.ok(hover && hover.markdown.includes('获取系统运行时间'));
 });
+
+test('19. CAstLspEngine.indexFile 同路径同内容幂等跳过，避免重复触发 Tree-sitter 解析', () => {
+  let parseCount = 0;
+  const mockTreeSitter = {
+    parseC(_source: string) {
+      parseCount++;
+      return { rootNode: { type: 'translation_unit', namedChildren: [] } };
+    },
+  };
+  const lsp = new CAstLspEngine({ treeSitter: mockTreeSitter });
+  const src = 'static inline int fast_add(int a, int b) { return a + b; }\n';
+
+  const n1 = lsp.indexFile('zephyr/include/zephyr/fast.h', src);
+  assert.ok(n1 >= 1);
+  assert.equal(lsp.hasIndexedFile('zephyr/include/zephyr/fast.h'), true);
+  assert.equal(parseCount, 1);
+
+  // 同路径同内容重复索引应直接 O(1) 命中跳过
+  const n2 = lsp.indexFile('zephyr/include/zephyr/fast.h', src);
+  assert.equal(n2, n1);
+  assert.equal(parseCount, 1);
+
+  // 修改内容后必须重新解析
+  lsp.indexFile('zephyr/include/zephyr/fast.h', `${src}int fast_sub(int a, int b) { return a - b; }\n`);
+  assert.equal(parseCount, 2);
+
+  // 更换 Tree-sitter 运行时后即使内容相同也应按新解析器重解析
+  lsp.attachTreeSitter({
+    parseC(_source: string) {
+      parseCount++;
+      return { rootNode: { type: 'translation_unit', namedChildren: [] } };
+    },
+  });
+  lsp.indexFile('zephyr/include/zephyr/fast.h', `${src}int fast_sub(int a, int b) { return a - b; }\n`);
+  assert.equal(parseCount, 3);
+});

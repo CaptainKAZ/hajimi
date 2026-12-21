@@ -954,7 +954,25 @@ export class MamboCompilerPipeline {
     if (project.verbose) {
       log(`[LINK] ld.lld ${lldArgs.join(' ')}`);
     }
-    const linkRes = await this.toolchain.runLld(lldArgs, workspace);
+    // 仅向 ld.lld 传入链接必需文件（链接脚本、.o、.a），避免把数千个 .c/.h 源码重复深拷贝进 WASI 内存树
+    const linkFiles: Record<string, Uint8Array> = {};
+    for (const objPath of orderedObjects) {
+      if (workspace[objPath]) linkFiles[objPath] = workspace[objPath];
+    }
+    for (const rawArc of manifest.tier1Archives) {
+      const arc = normalizePosixPath(rawArc);
+      if (workspace[arc]) linkFiles[arc] = workspace[arc];
+    }
+    for (const [p, bytes] of Object.entries(workspace)) {
+      if (
+        p === cleanedLinkerPath ||
+        p === linkerPath ||
+        /\.(ld|cmd|a|o)$/i.test(p)
+      ) {
+        linkFiles[p] = bytes;
+      }
+    }
+    const linkRes = await this.toolchain.runLld(lldArgs, linkFiles);
     stageTimesMs.link = Number((performance.now() - tLink).toFixed(2));
     if (linkRes.stderr) {
       log(`[LINK stderr]\n${linkRes.stderr.trim()}`);
@@ -995,10 +1013,14 @@ export class MamboCompilerPipeline {
     buildOutputs[BUILD_OUTPUT_PATHS.zephyrElf] = elfBytes;
 
     // 阶段 4：调用 llvm-objcopy 生成 .bin，并调用 llvm-size 解析 FLASH/RAM/CCM
+    // 仅传入 zephyr.elf 单文件，省去每次后处理重复拷贝几十 MB workspace 的开销
     const tPost = performance.now();
+    const elfOnlyFiles: Record<string, Uint8Array> = {
+      [BUILD_OUTPUT_PATHS.zephyrElf]: elfBytes,
+    };
     const objcopyArgs = ['-O', 'binary', BUILD_OUTPUT_PATHS.zephyrElf, BUILD_OUTPUT_PATHS.zephyrBin];
     if (project.verbose) log(`[OBJCOPY] llvm-objcopy ${objcopyArgs.join(' ')}`);
-    const objcopyRes = await this.toolchain.runObjcopy(objcopyArgs, workspace);
+    const objcopyRes = await this.toolchain.runObjcopy(objcopyArgs, elfOnlyFiles);
     const binBytes = objcopyRes.files[BUILD_OUTPUT_PATHS.zephyrBin];
     if (objcopyRes.exitCode !== 0 || !binBytes) {
       diagnostics.push({
@@ -1029,7 +1051,7 @@ export class MamboCompilerPipeline {
 
     const sizeArgs = ['-A', BUILD_OUTPUT_PATHS.zephyrElf];
     if (project.verbose) log(`[SIZE] llvm-size ${sizeArgs.join(' ')}`);
-    const sizeRes = await this.toolchain.runSize(sizeArgs, workspace);
+    const sizeRes = await this.toolchain.runSize(sizeArgs, elfOnlyFiles);
     const memoryUsage = parseLlvmSizeOutput(sizeRes.stdout || sizeRes.stderr, boardSpec);
     stageTimesMs.postProcess = Number((performance.now() - tPost).toFixed(2));
 
