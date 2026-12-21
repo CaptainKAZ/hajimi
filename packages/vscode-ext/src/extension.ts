@@ -447,7 +447,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     sidebarRef?.pushState();
   };
 
-  const buildDiagnostics = vscode.languages.createDiagnosticCollection('mambo-build');
+  const buildDiagnostics = vscode.languages.createDiagnosticCollection('hajimi-build');
   context.subscriptions.push(buildDiagnostics);
 
   const resolveDiagnosticUri = (rawFile: string, fallbackApp: string): vscode.Uri | undefined => {
@@ -477,6 +477,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   const publishBuildDiagnostics = (res: import('./types').BuildArtifactResult): void => {
     buildDiagnostics.clear();
+    // 每次构建结果回传（尤其是构建成功时）同步清理保存态 -fsyntax-only 残留诊断，避免 Problems 面板旧错粘滞
+    indexer.getDiagnosticCollection().clear();
     if (!Array.isArray(res.diagnostics) || res.diagnostics.length === 0) return;
     const grouped = new Map<string, { uri: vscode.Uri; list: vscode.Diagnostic[] }>();
     for (const d of res.diagnostics) {
@@ -561,6 +563,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       onCleanArtifacts: () => {
         lastBuiltElfByApp.clear();
         buildDiagnostics.clear();
+        indexer.getDiagnosticCollection().clear();
       },
     });
     return pty;
@@ -680,7 +683,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         if (gen !== overlayMountGen) return;
         zephyrOverlay.mountSdkSources(board, bundle.sdkFiles, bundle.zephyrCommit);
         overlayMountedBoard = board;
-        fs.fireOverlayChanged(['zephyr', 'modules', 'sdk/generated']);
+        // 必须包含根目录 ''，确保 VS Code Explorer 立即刷新顶层 zephyr / modules / sdk 目录
+        fs.fireOverlayChanged(['', 'zephyr', 'modules', 'sdk', 'sdk/generated']);
         indexer.rebuildIndex();
         refreshSdkOverlayContextKeys();
       } catch {

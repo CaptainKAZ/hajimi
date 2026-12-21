@@ -1092,6 +1092,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
 
       if (!isAttach) {
         await this.sendMiCommand('-interpreter-exec console "monitor reset halt"');
+        await this.syncPostResetThreadState();
       }
 
       // 执行可选自定义 GDB 初始化命令
@@ -2107,6 +2108,32 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     this.sendResponse(req);
   }
 
+  /**
+   * 硬件 `monitor reset halt` 后同步刷新 GDB 寄存器缓存与存活线程：
+   * 复位前 RTOS 线程（Thread 2..N）退出后，GDB 的 selected thread 可能仍指向已退出线程，
+   * 必须先 `-thread-info` 同步再 `-thread-select <liveId>`，否则紧随的 `-exec-continue` 会报
+   * `Cannot execute this command without a live selected thread.`。
+   */
+  private async syncPostResetThreadState(): Promise<void> {
+    await this.sendMiCommand('-interpreter-exec console "flushregs"').catch(() => undefined);
+    let liveTid = 1;
+    try {
+      const info = await this.sendMiCommand('-thread-info');
+      const threads = info.results.threads;
+      if (Array.isArray(threads) && threads.length > 0) {
+        const first = threads[0] as Record<string, unknown> | undefined;
+        const parsed = Number.parseInt(String(first?.id ?? ''), 10);
+        if (Number.isFinite(parsed) && parsed > 0) {
+          liveTid = parsed;
+        }
+      }
+    } catch {
+      liveTid = 1;
+    }
+    await this.sendMiCommand(`-thread-select ${liveTid}`).catch(() => undefined);
+    this.currentThreadId = liveTid;
+  }
+
   private async handleRestart(req: DapRequest): Promise<void> {
     await this.waitForGdbReady();
     if (this.targetRunning) {
@@ -2116,10 +2143,8 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     }
     await this.cleanupVarObjs();
     await this.sendMiCommand('-interpreter-exec console "monitor reset halt"');
-    // 立即刷新 GDB 寄存器与栈帧缓存，避免 GDB 误以为仍停在旧断点地址而在后续 continue 触发 step_over 崩溃
-    await this.sendMiCommand('-interpreter-exec console "flushregs"').catch(() => undefined);
+    await this.syncPostResetThreadState();
     this.targetRunning = false;
-    this.currentThreadId = 1;
     this.resetStopState();
     this.sendResponse(req);
 

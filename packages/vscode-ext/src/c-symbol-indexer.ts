@@ -343,8 +343,8 @@ export class CSymbolIndexer
   ) {
     this.diagnostics =
       typeof vscode.languages?.createDiagnosticCollection === 'function'
-        ? vscode.languages.createDiagnosticCollection('mambo-c')
-        : createFallbackDiagnosticCollection('mambo-c');
+        ? vscode.languages.createDiagnosticCollection('hajimi-c')
+        : createFallbackDiagnosticCollection('hajimi-c');
 
     this._onDidChangeFileDecorations = new vscode.EventEmitter<
       vscode.Uri | vscode.Uri[] | undefined
@@ -1359,8 +1359,18 @@ export class CSymbolIndexer
 
     try {
       const results = await core.syntaxCheckFile(path, text, this.getBoard());
-      const diags = results.map((d) => {
-        const line = Math.max(0, d.line - 1);
+      const ownResults = results.filter((d) => {
+        if (!d.file) return true;
+        const normD = normalizeMamboPath(d.file).replace(/^workspace\//, '');
+        return normD === path || path.endsWith(`/${normD}`) || normD.endsWith(`/${path}`);
+      });
+      if (ownResults.length === 0) {
+        this.diagnostics.delete(document.uri);
+        return;
+      }
+      const maxLine = Math.max(0, document.lineCount - 1);
+      const diags = ownResults.map((d) => {
+        const line = Math.min(maxLine, Math.max(0, d.line - 1));
         const col = Math.max(0, d.column - 1);
         const range = new vscode.Range(line, col, line, col + 1);
         const sev =
@@ -1370,7 +1380,7 @@ export class CSymbolIndexer
               ? vscode.DiagnosticSeverity.Warning
               : vscode.DiagnosticSeverity.Information;
         const diag = new vscode.Diagnostic(range, d.message, sev);
-        diag.source = 'mambo-wasm-clang';
+        diag.source = 'hajimi-wasm-clang';
         return diag;
       });
       this.diagnostics.set(document.uri, diags);

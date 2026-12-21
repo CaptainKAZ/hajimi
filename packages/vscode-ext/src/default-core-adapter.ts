@@ -169,6 +169,14 @@ interface ClangResBundle {
 type SdkVariant = 'standard' | 'tracing';
 type SdkCacheKey = `${SupportedBoardId}:${SdkVariant}`;
 
+interface LoadedBoardSdkSources {
+  variant: SdkVariant;
+  manifest: PipelineBoardManifest;
+  rawManifest: RawManifest;
+  sdkFiles: Record<string, string | Uint8Array>;
+  pythonFileCount: number;
+}
+
 interface LoadedBoardSdkBundle {
   variant: SdkVariant;
   manifest: PipelineBoardManifest;
@@ -582,6 +590,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   private readonly codegenByVariant = new Map<SdkVariant, PyodideConfigScheduler>();
   private wasmModulePromise?: Promise<WebAssembly.Module>;
   private clangResPromise?: Promise<{ resourceDir: string; files: Record<string, string> }>;
+  private readonly sdkSourcesCache = new Map<SdkCacheKey, Promise<LoadedBoardSdkSources>>();
   private readonly sdkCache = new Map<SdkCacheKey, Promise<LoadedBoardSdkBundle>>();
   private readonly tracingSdkAvailability = new Map<SupportedBoardId, boolean>();
   private sdkIndexPromise?: Promise<unknown>;
@@ -1039,101 +1048,215 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     return result;
   }
 
-  private async ensureWasmModule(onLog?: (line: string) => void): Promise<WebAssembly.Module> {
+  private ensureWasmModule(
+    onLog?: (line: string) => void,
+    silent = false
+  ): Promise<WebAssembly.Module> {
     if (!this.wasmModulePromise) {
       const relPath = 'toolchain/llvm-arm.wasm.gz';
       const url = joinUrl(this.assetsBaseUrl, relPath);
-      const contentHash = await this.getAssetContentHash(relPath);
       onLog?.('[toolchain] 加载 Wasm ARM 编译器 (llvm-arm.wasm.gz, 优先命中本地缓存)...');
-      this.wasmModulePromise = runWithNotificationProgress(
-        'HAJIMI Web IDE: 加载 Wasm ARM 编译器',
-        async (report) => {
-          let lastPct = 0;
-          let cacheHit = false;
-          const logProg = makeProgressReporter('llvm-arm.wasm.gz', onLog);
-          const mod = await fetchGzipWasmModule(
-            url,
-            undefined,
-            (loaded, total) => {
-              if (cacheHit) return;
-              logProg(loaded, total);
-              if (total && total > 0) {
-                const pct = Math.min(100, Math.round((loaded / total) * 100));
-                const inc = Math.max(0, pct - lastPct);
-                lastPct = pct;
-                report(`${pct}% (${formatBytesMb(loaded)} / ${formatBytesMb(total)})`, inc);
-              } else {
-                report(`已下载 ${formatBytesMb(loaded)}`);
-              }
-            },
-            {
-              contentHash,
-              onCacheHit: (bytes) => {
-                cacheHit = true;
-                onLog?.(`[cache] 本地持久化缓存命中 llvm-arm.wasm.gz (${formatBytesMb(bytes)}，0 网络下载)`);
-                report(`本地缓存命中 (${formatBytesMb(bytes)})，正在 JIT 编译...`);
-              },
+      const runner = async (report: (message: string, increment?: number) => void) => {
+        const contentHash = await this.getAssetContentHash(relPath);
+        let lastPct = 0;
+        let cacheHit = false;
+        const logProg = makeProgressReporter('llvm-arm.wasm.gz', onLog);
+        const mod = await fetchGzipWasmModule(
+          url,
+          undefined,
+          (loaded, total) => {
+            if (cacheHit) return;
+            logProg(loaded, total);
+            if (total && total > 0) {
+              const pct = Math.min(100, Math.round((loaded / total) * 100));
+              const inc = Math.max(0, pct - lastPct);
+              lastPct = pct;
+              report(`${pct}% (${formatBytesMb(loaded)} / ${formatBytesMb(total)})`, inc);
+            } else {
+              report(`已下载 ${formatBytesMb(loaded)}`);
             }
-          );
-          onLog?.('[toolchain] Wasm 编译器加载与 JIT 编译完成。');
-          return mod;
-        }
-      ).catch((err) => {
+          },
+          {
+            contentHash,
+            onCacheHit: (bytes) => {
+              cacheHit = true;
+              onLog?.(`[cache] 本地持久化缓存命中 llvm-arm.wasm.gz (${formatBytesMb(bytes)}，0 网络下载)`);
+              report(`本地缓存命中 (${formatBytesMb(bytes)})，正在 JIT 编译...`);
+            },
+          }
+        );
+        onLog?.('[toolchain] Wasm 编译器加载与 JIT 编译完成。');
+        return mod;
+      };
+      const task = silent
+        ? runner(() => undefined)
+        : runWithNotificationProgress('HAJIMI Web IDE: 加载 Wasm ARM 编译器', runner);
+      this.wasmModulePromise = task.catch((err) => {
         this.wasmModulePromise = undefined;
         throw err;
       });
+    } else if (!silent) {
+      onLog?.('[toolchain] 复用后台预热中的 Wasm ARM 编译器任务...');
     }
     return this.wasmModulePromise;
   }
 
-  private async ensureClangRes(
+  private ensureClangRes(
     onLog?: (line: string) => void
   ): Promise<{ resourceDir: string; files: Record<string, string> }> {
     if (!this.clangResPromise) {
       const relPath = 'toolchain/clang-res-bundle.json.gz';
       const url = joinUrl(this.assetsBaseUrl, relPath);
-      const contentHash = await this.getAssetContentHash(relPath);
-      let cacheHit = false;
-      const prog = makeProgressReporter('clang-res-bundle.json.gz', onLog);
-      this.clangResPromise = fetchGzipJson<ClangResBundle & Record<string, unknown>>(
-        url,
-        undefined,
-        (loaded, total) => {
-          if (!cacheHit) prog(loaded, total);
-        },
-        {
-          contentHash,
-          onCacheHit: (bytes) => {
-            cacheHit = true;
-            onLog?.(`[cache] 本地缓存命中 clang-res-bundle.json.gz (${formatBytesMb(bytes)})`);
+      this.clangResPromise = (async () => {
+        const contentHash = await this.getAssetContentHash(relPath);
+        let cacheHit = false;
+        const prog = makeProgressReporter('clang-res-bundle.json.gz', onLog);
+        const b = await fetchGzipJson<ClangResBundle & Record<string, unknown>>(
+          url,
+          undefined,
+          (loaded, total) => {
+            if (!cacheHit) prog(loaded, total);
           },
-        }
-      )
-        .then((b) => {
-          const rawDir = (b.resourceDir ?? (b.resourceVersion ? `/clang/${b.resourceVersion}` : '/clang/22')).replace(/\/+$/, '');
-          const cleanPrefix = rawDir.replace(/^\/+/, '');
-          const rawFiles =
-            b.files && typeof b.files === 'object' ? b.files : (b as unknown as Record<string, string>);
-          const files: Record<string, string> = {};
-          for (const [rel, text] of Object.entries(rawFiles)) {
-            if (typeof text !== 'string') continue;
-            const cleanRel = rel.replace(/^clang-res\//, '').replace(/^\/+/, '');
-            files[`${cleanPrefix}/${cleanRel}`] = text;
+          {
+            contentHash,
+            onCacheHit: (bytes) => {
+              cacheHit = true;
+              onLog?.(`[cache] 本地缓存命中 clang-res-bundle.json.gz (${formatBytesMb(bytes)})`);
+            },
           }
-          return { resourceDir: `/${cleanPrefix}`, files };
-        })
-        .catch((err) => {
-          this.clangResPromise = undefined;
-          throw err;
-        });
+        );
+        const rawDir = (b.resourceDir ?? (b.resourceVersion ? `/clang/${b.resourceVersion}` : '/clang/22')).replace(/\/+$/, '');
+        const cleanPrefix = rawDir.replace(/^\/+/, '');
+        const rawFiles =
+          b.files && typeof b.files === 'object' ? b.files : (b as unknown as Record<string, string>);
+        const files: Record<string, string> = {};
+        for (const [rel, text] of Object.entries(rawFiles)) {
+          if (typeof text !== 'string') continue;
+          const cleanRel = rel.replace(/^clang-res\//, '').replace(/^\/+/, '');
+          files[`${cleanPrefix}/${cleanRel}`] = text;
+        }
+        return { resourceDir: `/${cleanPrefix}`, files };
+      })().catch((err) => {
+        this.clangResPromise = undefined;
+        throw err;
+      });
     }
     return this.clangResPromise;
+  }
+
+  private loadBoardSdkSources(
+    board: SupportedBoardId,
+    variant: SdkVariant,
+    onLog?: (line: string) => void,
+    report?: (message: string) => void
+  ): Promise<LoadedBoardSdkSources> {
+    const cacheKey: SdkCacheKey = `${board}:${variant}`;
+    let cached = this.sdkSourcesCache.get(cacheKey);
+    if (!cached) {
+      const sdkDir = variant === 'tracing' ? `${board}-tracing` : board;
+      cached = (async () => {
+        report?.('拉取清单 manifest.json...');
+        const manifestUrl = joinUrl(this.assetsBaseUrl, `sdk/${sdkDir}/manifest.json`);
+        const manifestResp = await fetch(manifestUrl);
+        if (!manifestResp.ok) {
+          throw new Error(`无法加载板卡清单 ${manifestUrl} (HTTP ${manifestResp.status})`);
+        }
+        const ct = manifestResp.headers?.get?.('content-type')?.toLowerCase() ?? '';
+        if (ct.includes('text/html')) {
+          throw new Error(`无法加载板卡清单 ${manifestUrl} (返回了 HTML 回退页)`);
+        }
+        const rawManifest = (await manifestResp.json()) as RawManifest;
+        const manifest = normalizeManifest(rawManifest, board);
+
+        const sourcesRel = `sdk/${sdkDir}/sdk-sources.json.gz`;
+        const sourcesUrl = joinUrl(this.assetsBaseUrl, sourcesRel);
+        const sourcesHash = await this.getAssetContentHash(sourcesRel);
+        const srcLogProg = makeProgressReporter(`${sdkDir}/sdk-sources.json.gz`, onLog);
+        let srcCacheHit = false;
+        const bundle = await fetchGzipJson<SdkTextBundle & { pythonFileCount?: number }>(
+          sourcesUrl,
+          undefined,
+          (loaded, total) => {
+            if (srcCacheHit) return;
+            srcLogProg(loaded, total);
+            report?.(
+              total
+                ? `下载源码包 ${Math.round((loaded / total) * 100)}% (${formatBytesMb(loaded)} / ${formatBytesMb(total)})`
+                : `下载源码包 ${formatBytesMb(loaded)}`
+            );
+          },
+          {
+            contentHash: sourcesHash,
+            onCacheHit: (bytes) => {
+              srcCacheHit = true;
+              onLog?.(`[cache] 本地缓存命中 ${sdkDir}/sdk-sources.json.gz (${formatBytesMb(bytes)})`);
+              report?.(`源码包本地缓存命中 (${formatBytesMb(bytes)})`);
+            },
+          }
+        );
+        const sdkFiles: Record<string, string | Uint8Array> = {};
+        const pythonEntries: Record<string, string> = {};
+        for (const [k, v] of Object.entries(bundle.files ?? {})) {
+          const norm = k.replace(/^\/+/, '');
+          sdkFiles[norm] = v;
+          if (norm.startsWith('sdk/python/')) {
+            pythonEntries[norm] = v;
+          }
+        }
+
+        // 将 /sdk/python/ 以只读参考树写入 hajimi-fs，供用户直接查阅 west 与 Zephyr Python 源码
+        if (!this.pythonSyncedBoards.has(board) && Object.keys(pythonEntries).length > 0) {
+          this.pythonSyncedBoards.add(board);
+          await this.fs.writeReadonlyReferenceFiles(pythonEntries).catch(() => {});
+        }
+
+        // 注入对应变体的 SDK 基准配置，供未配置外部 Pyodide Worker 时走确定性增量合并
+        const baseCfg = rawManifest.baselineConfig;
+        const dotConfigPath = (baseCfg?.dotConfig ?? 'sdk/build/zephyr/.config').replace(/^\/+/, '');
+        const dtsPath = (baseCfg?.zephyrDts ?? 'sdk/build/zephyr/zephyr.dts').replace(/^\/+/, '');
+        const autoconfPath = (
+          baseCfg?.autoconfH ?? 'sdk/build/zephyr/include/generated/zephyr/autoconf.h'
+        ).replace(/^\/+/, '');
+        const dtGenPath = (
+          baseCfg?.devicetreeGeneratedH ?? 'sdk/build/zephyr/include/generated/zephyr/devicetree_generated.h'
+        ).replace(/^\/+/, '');
+
+        const dotConfig = typeof sdkFiles[dotConfigPath] === 'string' ? (sdkFiles[dotConfigPath] as string) : '';
+        const zephyrDts = typeof sdkFiles[dtsPath] === 'string' ? (sdkFiles[dtsPath] as string) : '';
+        const autoconfH = typeof sdkFiles[autoconfPath] === 'string' ? (sdkFiles[autoconfPath] as string) : '';
+        const devicetreeGeneratedH =
+          typeof sdkFiles[dtGenPath] === 'string' ? (sdkFiles[dtGenPath] as string) : '';
+        if (dotConfig || zephyrDts) {
+          this.getCodegen(variant).seedBoardBaseline(board, {
+            dotConfig,
+            zephyrDts,
+            autoconfH,
+            devicetreeGeneratedH,
+            kconfigValues: parseDotConfig(dotConfig),
+          });
+        }
+
+        return {
+          variant,
+          manifest,
+          rawManifest,
+          sdkFiles,
+          pythonFileCount: Object.keys(pythonEntries).length || rawManifest.pythonFileCount || 0,
+        };
+      })().catch((err) => {
+        this.sdkSourcesCache.delete(cacheKey);
+        throw err;
+      });
+      this.sdkSourcesCache.set(cacheKey, cached);
+    }
+    return cached;
   }
 
   private async loadBoardSdkVariant(
     board: SupportedBoardId,
     variant: SdkVariant,
-    onLog?: (line: string) => void
+    onLog?: (line: string) => void,
+    silent = false
   ): Promise<LoadedBoardSdkBundle> {
     const cacheKey: SdkCacheKey = `${board}:${variant}`;
     let cached = this.sdkCache.get(cacheKey);
@@ -1141,95 +1264,18 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       const sdkDir = variant === 'tracing' ? `${board}-tracing` : board;
       const variantLabel = variant === 'tracing' ? `${board}-tracing (SystemView)` : board;
       onLog?.(`[sdk] 首次加载板卡 SDK (${variantLabel})...`);
-      cached = runWithNotificationProgress(
-        `HAJIMI Web IDE: 加载 ${variantLabel} 板卡 SDK`,
-        async (report) => {
-          report('拉取清单 manifest.json...');
-          const manifestUrl = joinUrl(this.assetsBaseUrl, `sdk/${sdkDir}/manifest.json`);
-          const manifestResp = await fetch(manifestUrl);
-          if (!manifestResp.ok) {
-            throw new Error(`无法加载板卡清单 ${manifestUrl} (HTTP ${manifestResp.status})`);
-          }
-          const ct = manifestResp.headers?.get?.('content-type')?.toLowerCase() ?? '';
-          if (ct.includes('text/html')) {
-            throw new Error(`无法加载板卡清单 ${manifestUrl} (返回了 HTML 回退页)`);
-          }
-          const rawManifest = (await manifestResp.json()) as RawManifest;
-          const manifest = normalizeManifest(rawManifest, board);
+      const runner = async (report: (message: string) => void): Promise<LoadedBoardSdkBundle> => {
+        const srcBundle = await this.loadBoardSdkSources(board, variant, onLog, report);
+        const { manifest, rawManifest, pythonFileCount } = srcBundle;
+        const sdkFiles: Record<string, string | Uint8Array> = { ...srcBundle.sdkFiles };
+        const baseCfg = rawManifest.baselineConfig;
 
-          const sourcesRel = `sdk/${sdkDir}/sdk-sources.json.gz`;
-          const sourcesUrl = joinUrl(this.assetsBaseUrl, sourcesRel);
-          const sourcesHash = await this.getAssetContentHash(sourcesRel);
-          const srcLogProg = makeProgressReporter(`${sdkDir}/sdk-sources.json.gz`, onLog);
-          let srcCacheHit = false;
-          const bundle = await fetchGzipJson<SdkTextBundle & { pythonFileCount?: number }>(
-            sourcesUrl,
-            undefined,
-            (loaded, total) => {
-              if (srcCacheHit) return;
-              srcLogProg(loaded, total);
-              report(
-                total
-                  ? `下载源码包 ${Math.round((loaded / total) * 100)}% (${formatBytesMb(loaded)} / ${formatBytesMb(total)})`
-                  : `下载源码包 ${formatBytesMb(loaded)}`
-              );
-            },
-            {
-              contentHash: sourcesHash,
-              onCacheHit: (bytes) => {
-                srcCacheHit = true;
-                onLog?.(`[cache] 本地缓存命中 ${sdkDir}/sdk-sources.json.gz (${formatBytesMb(bytes)})`);
-                report(`源码包本地缓存命中 (${formatBytesMb(bytes)})`);
-              },
-            }
-          );
-          const sdkFiles: Record<string, string | Uint8Array> = {};
-          const pythonEntries: Record<string, string> = {};
-          for (const [k, v] of Object.entries(bundle.files ?? {})) {
-            const norm = k.replace(/^\/+/, '');
-            sdkFiles[norm] = v;
-            if (norm.startsWith('sdk/python/')) {
-              pythonEntries[norm] = v;
-            }
-          }
+        // Tier-3 (prewarmed-objs.bin.gz) 与 Tier-1 (isa-runtime.bin.gz) 并行流式拉取，缩短编译冷启动耗时
+        report('并行预热对象包与运行时静态库...');
+        const objectCache = this.getObjectCache(variant);
+        const archiveNames: string[] = [...manifest.tier1Archives];
 
-          // 将 /sdk/python/ 以只读参考树写入 hajimi-fs，供用户直接查阅 west 与 Zephyr Python 源码
-          if (!this.pythonSyncedBoards.has(board) && Object.keys(pythonEntries).length > 0) {
-            this.pythonSyncedBoards.add(board);
-            await this.fs.writeReadonlyReferenceFiles(pythonEntries).catch(() => {});
-          }
-
-          // 注入对应变体的 SDK 基准配置，供未配置外部 Pyodide Worker 时走确定性增量合并
-          const baseCfg = rawManifest.baselineConfig;
-          const dotConfigPath = (baseCfg?.dotConfig ?? 'sdk/build/zephyr/.config').replace(/^\/+/, '');
-          const dtsPath = (baseCfg?.zephyrDts ?? 'sdk/build/zephyr/zephyr.dts').replace(/^\/+/, '');
-          const autoconfPath = (
-            baseCfg?.autoconfH ?? 'sdk/build/zephyr/include/generated/zephyr/autoconf.h'
-          ).replace(/^\/+/, '');
-          const dtGenPath = (
-            baseCfg?.devicetreeGeneratedH ?? 'sdk/build/zephyr/include/generated/zephyr/devicetree_generated.h'
-          ).replace(/^\/+/, '');
-
-          const dotConfig = typeof sdkFiles[dotConfigPath] === 'string' ? (sdkFiles[dotConfigPath] as string) : '';
-          const zephyrDts = typeof sdkFiles[dtsPath] === 'string' ? (sdkFiles[dtsPath] as string) : '';
-          const autoconfH = typeof sdkFiles[autoconfPath] === 'string' ? (sdkFiles[autoconfPath] as string) : '';
-          const devicetreeGeneratedH =
-            typeof sdkFiles[dtGenPath] === 'string' ? (sdkFiles[dtGenPath] as string) : '';
-          if (dotConfig || zephyrDts) {
-            this.getCodegen(variant).seedBoardBaseline(board, {
-              dotConfig,
-              zephyrDts,
-              autoconfH,
-              devicetreeGeneratedH,
-              kconfigValues: parseDotConfig(dotConfig),
-            });
-          }
-
-          // Tier-3: prewarmed .o bundle (支持 MOB1 与 MSDK 容器，按 variant 独立导入避免互相污染)
-          report('加载预热对象包 prewarmed-objs.bin.gz...');
-          const objectCache = this.getObjectCache(variant);
-          let prewarmedObjectCount = rawManifest.tiers?.prewarmedObjs?.objectCount ?? 0;
-          let prewarmRawBytes: Uint8Array | undefined;
+        const prewarmTask = (async (): Promise<{ count: number; raw?: Uint8Array }> => {
           try {
             const prewarmRel = `sdk/${sdkDir}/prewarmed-objs.bin.gz`;
             const prewarmUrl = joinUrl(this.assetsBaseUrl, prewarmRel);
@@ -1247,15 +1293,15 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
                 if (!prewarmHit) prewarmProg(l, t);
               },
             });
-            prewarmRawBytes = bytes;
-            prewarmedObjectCount = await objectCache.importPrewarmedBundle(bytes);
+            const count = await objectCache.importPrewarmedBundle(bytes);
+            return { count, raw: bytes };
           } catch {
             // Graceful fallback: live compile via Wasm Clang
+            return { count: rawManifest.tiers?.prewarmedObjs?.objectCount ?? 0 };
           }
+        })();
 
-          // Tier-1: ISA runtime archive bundle (单次流式拉取并解包 MSDK 提取 libc.a / libm.a / libgcc.a)
-          report('加载运行时静态库 isa-runtime.bin.gz...');
-          const archiveNames: string[] = [...manifest.tier1Archives];
+        const isaTask = (async (): Promise<void> => {
           try {
             const isaRel = `sdk/${sdkDir}/isa-runtime.bin.gz`;
             const isaUrl = joinUrl(this.assetsBaseUrl, isaRel);
@@ -1285,28 +1331,38 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           } catch {
             // Optional during early bootstrap
           }
+        })();
 
-          const meta: SdkMetadataSnapshot = {
-            board,
-            fullName: rawManifest.fullName,
-            mcu: rawManifest.mcu,
-            mamboCommit: rawManifest.mamboCommit ?? null,
-            zephyrCommit: rawManifest.zephyrCommit ?? null,
-            tier1Archives: archiveNames,
-            sourceCount: Object.keys(sdkFiles).length,
-            pythonFileCount: Object.keys(pythonEntries).length || rawManifest.pythonFileCount || 0,
-            prewarmedObjectCount,
-            linkerScript: manifest.linkerScriptPath,
-            linkerFlags: [...(manifest.linkerFlags ?? [])],
-            baselineConfig: baseCfg,
-          };
+        const [prewarmRes] = await Promise.all([prewarmTask, isaTask]);
+        const prewarmedObjectCount = prewarmRes.count;
+        const prewarmRawBytes = prewarmRes.raw;
 
-          onLog?.(
-            `[sdk] ${variantLabel} 就绪: ${meta.sourceCount} 个源码文件 (Python=${meta.pythonFileCount}), ${meta.prewarmedObjectCount} 个预热对象。`
-          );
-          return { variant, manifest, rawManifest, meta, sdkFiles, prewarmRawBytes };
-        }
-      ).catch((err) => {
+        const meta: SdkMetadataSnapshot = {
+          board,
+          fullName: rawManifest.fullName,
+          mcu: rawManifest.mcu,
+          mamboCommit: rawManifest.mamboCommit ?? null,
+          zephyrCommit: rawManifest.zephyrCommit ?? null,
+          tier1Archives: archiveNames,
+          sourceCount: Object.keys(sdkFiles).length,
+          pythonFileCount,
+          prewarmedObjectCount,
+          linkerScript: manifest.linkerScriptPath,
+          linkerFlags: [...(manifest.linkerFlags ?? [])],
+          baselineConfig: baseCfg,
+        };
+
+        onLog?.(
+          `[sdk] ${variantLabel} 就绪: ${meta.sourceCount} 个源码文件 (Python=${meta.pythonFileCount}), ${meta.prewarmedObjectCount} 个预热对象。`
+        );
+        return { variant, manifest, rawManifest, meta, sdkFiles, prewarmRawBytes };
+      };
+
+      const task = silent
+        ? runner(() => undefined)
+        : runWithNotificationProgress(`HAJIMI Web IDE: 加载 ${variantLabel} 板卡 SDK`, runner);
+
+      cached = task.catch((err) => {
         this.sdkCache.delete(cacheKey);
         throw err;
       });
@@ -1350,18 +1406,43 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     return bundle.meta;
   }
 
+  /**
+   * 后台分阶段静默预热（不抢占首屏 sdk-sources.json.gz 带宽、不弹打扰进度条、全程复用同一 Promise）：
+   * 1. 当前板卡 prewarmed-objs.bin.gz + isa-runtime.bin.gz
+   * 2. Wasm ARM 编译器 (llvm-arm.wasm.gz + clang-res-bundle.json.gz)
+   * 3. Web GDB 17.2 (gdb.wasm.gz + gdb.js)
+   * 真正点击 Build / Debug 时自动判断：已下完则 0ms 秒开，下载中则直接 await 接力等待。
+   */
+  private prewarmToolchainInBackground(board: SupportedBoardId): void {
+    void (async () => {
+      try {
+        await this.loadBoardSdkVariant(board, 'standard', undefined, true).catch(() => undefined);
+        await Promise.all([
+          this.ensureWasmModule(undefined, true).catch(() => undefined),
+          this.ensureClangRes().catch(() => undefined),
+        ]);
+        await this.ensureGdbAssets(undefined, true).catch(() => undefined);
+      } catch {
+        // 离线或网络波动时静默跳过，不干扰主流程
+      }
+    })();
+  }
+
   async getSdkOverlayBundle(board: SupportedBoardId): Promise<{
     sdkFiles: Record<string, string | Uint8Array>;
     zephyrCommit?: string;
     includeDirs: string[];
     defines: string[];
   }> {
-    const bundle = await this.ensureBoardSdk(board, { tracing: false });
+    // 快路径：仅拉取 manifest + sdk-sources.json.gz 即立刻返回挂载 zephyr/ 与 modules/ 文件树并启动 LSP，
+    // 不被十几 MB 的 prewarmed-objs.bin.gz / isa-runtime.bin.gz 阻塞；随后在后台静默预热编译包、Wasm 编译器与 GDB。
+    const sources = await this.loadBoardSdkSources(board, 'standard');
+    this.prewarmToolchainInBackground(board);
     return {
-      sdkFiles: bundle.sdkFiles,
-      zephyrCommit: bundle.meta.zephyrCommit ?? undefined,
-      includeDirs: [...bundle.manifest.includeDirs],
-      defines: [...bundle.manifest.commonDefines],
+      sdkFiles: sources.sdkFiles,
+      zephyrCommit: sources.rawManifest.zephyrCommit ?? undefined,
+      includeDirs: [...sources.manifest.includeDirs],
+      defines: [...sources.manifest.commonDefines],
     };
   }
 
@@ -2234,13 +2315,40 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       for (const [k, v] of Object.entries(sdkBundle.sdkFiles)) {
         files[k] = typeof v === 'string' ? textEncoder.encode(v) : v;
       }
+      // 同步挂载工作区本地头文件与最新生成的 build/zephyr/include/generated/*，避免 -fsyntax-only 误报缺失头文件或宏
+      const fileDir = filePath.includes('/') ? filePath.slice(0, filePath.lastIndexOf('/')) : '';
+      for (const [wsRel, wsText] of this.fs.getAllTextFiles().entries()) {
+        if (
+          /\.(h|hpp|inc)$/i.test(wsRel) &&
+          (wsRel.startsWith('include/') ||
+            wsRel.startsWith('lib/') ||
+            wsRel.startsWith('drivers/') ||
+            wsRel.startsWith('build/zephyr/include/generated/') ||
+            (fileDir && wsRel.startsWith(`${fileDir}/`)))
+        ) {
+          files[normalizeVirtualPath(wsRel)] = textEncoder.encode(wsText);
+        }
+      }
       const normPath = normalizeVirtualPath(filePath);
       files[normPath] = textEncoder.encode(content);
+      const extraIncludeArgs: string[] = [];
+      if (fileDir) extraIncludeArgs.push('-I', normalizeVirtualPath(fileDir));
+      extraIncludeArgs.push('-I', 'include', '-I', 'build/zephyr/include/generated');
+      const autoconfCandidates = [
+        'build/zephyr/include/generated/zephyr/autoconf.h',
+        'sdk/build/zephyr/include/generated/zephyr/autoconf.h',
+      ];
+      const autoconfFile = autoconfCandidates.find((p) => p in files);
+      const hasImacrosAutoconf = sdkBundle.manifest.commonFlags.some((f) => f.includes('autoconf.h'));
+      const extraImacrosArgs =
+        !hasImacrosAutoconf && autoconfFile ? ['-imacros', autoconfFile] : [];
       const args = [
         `--target=${spec.targetTriple}`,
         ...spec.cpuFlags,
         ...sdkBundle.manifest.commonFlags,
+        ...extraImacrosArgs,
         ...sdkBundle.manifest.commonDefines.map((d) => (d.startsWith('-D') ? d : `-D${d}`)),
+        ...extraIncludeArgs,
         ...sdkBundle.manifest.includeDirs.flatMap((d) => ['-I', normalizeVirtualPath(d)]),
         '-fsyntax-only',
         normPath,
@@ -2746,9 +2854,54 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     this.clangFormatWasmPromise = undefined;
     this.treeSitterAssetsPromise = undefined;
     this.stm32PackageIndexPromise = undefined;
+    this.sdkSourcesCache.clear();
     this.sdkCache.clear();
     this.assetsManifestPromise = undefined;
     return res;
+  }
+
+  private ensureGdbAssets(
+    onProgress?: (msg: string) => void,
+    silent = false
+  ): Promise<GdbWasmAssets> {
+    if (!this.gdbAssetsPromise) {
+      const wasmRel = 'toolchain/gdb.wasm.gz';
+      const wasmGzUrl = joinUrl(this.assetsBaseUrl, wasmRel);
+      const gdbJsUrl = joinUrl(this.assetsBaseUrl, 'toolchain/gdb.js');
+      onProgress?.('[HAJIMI GDB] 加载 arm-none-eabi-gdb.wasm.gz (优先命中本地缓存)...');
+      const runner = async (report: (message: string) => void) => {
+        const wasmContentHash = await this.getAssetContentHash(wasmRel);
+        report('加载 gdb.wasm.gz (~2.3 MB)...');
+        return loadGdbWasmAssets({
+          wasmGzUrl,
+          gdbJsUrl,
+          wasmContentHash,
+          onCacheHit: (bytes) => {
+            onProgress?.(`[cache] 本地缓存命中 gdb.wasm.gz (${formatBytesMb(bytes)}，0 网络下载)`);
+            report(`gdb.wasm.gz 本地缓存命中 (${formatBytesMb(bytes)})`);
+          },
+          onProgress: (p) => {
+            if (p.phase === 'wasm' && p.totalBytes) {
+              const pct = Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
+              report(`gdb.wasm.gz ${pct}%`);
+              onProgress?.(`[download] gdb.wasm.gz: ${pct}%`);
+            } else if (p.phase === 'js') {
+              report('加载 gdb.js 运行时...');
+            }
+          },
+        });
+      };
+      const task = silent
+        ? runner(() => undefined)
+        : runWithNotificationProgress('HAJIMI Web IDE: 加载 Web GDB (arm-none-eabi-gdb.wasm)', runner);
+      this.gdbAssetsPromise = task.catch((err) => {
+        this.gdbAssetsPromise = undefined;
+        throw err;
+      });
+    } else if (!silent) {
+      onProgress?.('[HAJIMI GDB] 复用后台预热中的 Web GDB 资产...');
+    }
+    return this.gdbAssetsPromise;
   }
 
   async startGdbSession(opts: {
@@ -2764,41 +2917,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     exited: Promise<unknown>;
     terminate?(): void;
   }> {
-    if (!this.gdbAssetsPromise) {
-      const wasmRel = 'toolchain/gdb.wasm.gz';
-      const wasmGzUrl = joinUrl(this.assetsBaseUrl, wasmRel);
-      const gdbJsUrl = joinUrl(this.assetsBaseUrl, 'toolchain/gdb.js');
-      const wasmContentHash = await this.getAssetContentHash(wasmRel);
-      opts.onProgress?.('[HAJIMI GDB] 加载 arm-none-eabi-gdb.wasm.gz (优先命中本地缓存)...');
-      this.gdbAssetsPromise = runWithNotificationProgress(
-        'HAJIMI Web IDE: 加载 Web GDB (arm-none-eabi-gdb.wasm)',
-        async (report) => {
-          report('加载 gdb.wasm.gz (~2.3 MB)...');
-          return loadGdbWasmAssets({
-            wasmGzUrl,
-            gdbJsUrl,
-            wasmContentHash,
-            onCacheHit: (bytes) => {
-              opts.onProgress?.(`[cache] 本地缓存命中 gdb.wasm.gz (${formatBytesMb(bytes)}，0 网络下载)`);
-              report(`gdb.wasm.gz 本地缓存命中 (${formatBytesMb(bytes)})`);
-            },
-            onProgress: (p) => {
-              if (p.phase === 'wasm' && p.totalBytes) {
-                const pct = Math.min(100, Math.round((p.loadedBytes / p.totalBytes) * 100));
-                report(`gdb.wasm.gz ${pct}%`);
-                opts.onProgress?.(`[download] gdb.wasm.gz: ${pct}%`);
-              } else if (p.phase === 'js') {
-                report('加载 gdb.js 运行时...');
-              }
-            },
-          });
-        }
-      ).catch((err) => {
-        this.gdbAssetsPromise = undefined;
-        throw err;
-      });
-    }
-    const assets = await this.gdbAssetsPromise;
+    const assets = await this.ensureGdbAssets(opts.onProgress, false);
     return startArmGdbSession({
       createGdb: assets.createGdb,
       wasm: assets.wasm,
