@@ -19,6 +19,7 @@ import {
   parseAndVerifyReproBundle,
   parseElf32,
   parseKconfigCatalog,
+  queryPerfettoTraceSql,
   readMemoryPage,
   resolveWatchExpression,
   summarizeReproBundle,
@@ -4631,6 +4632,50 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         return withTemporarySwdTransport(runner, board, execSample);
       }
 
+      if (action === 'export_csv') {
+        syncUiEntriesToLiveWatchEngine(liveWatchView.getEntries());
+        const rawSampleCount =
+          typeof params.sampleCount === 'number' && Number.isFinite(params.sampleCount)
+            ? Math.max(0, Math.min(100, Math.floor(params.sampleCount)))
+            : 0;
+        const maxRows =
+          typeof params.maxRows === 'number' && Number.isFinite(params.maxRows)
+            ? Math.max(1, Math.min(20000, Math.floor(params.maxRows)))
+            : 2000;
+
+        if (rawSampleCount > 0 && liveWatchEngine.listEntries().length > 0) {
+          await withTemporarySwdTransport(runner, board, async (transport) => {
+            for (let i = 0; i < rawSampleCount; i++) {
+              const samples = await liveWatchEngine.sampleOnce(transport);
+              liveWatchView.applyPollResult({
+                probeName: transport.probeName,
+                timestamp: Date.now(),
+                values: samples.map((s) => ({
+                  id: s.id,
+                  address: s.address,
+                  value: s.value,
+                  formattedValue: s.formatted,
+                  numericValue: typeof s.value === 'boolean' ? (s.value ? 1 : 0) : Number(s.value),
+                  rawHex: s.rawHex,
+                })),
+              });
+            }
+            return { ok: true };
+          });
+        }
+
+        const exported = liveWatchView.exportCsvText(maxRows);
+        return {
+          ok: true,
+          ...exported,
+          ...(exported.rowCount === 0
+            ? {
+                note: '当前 Live Watch 缓冲区暂无历史样本；可先执行 action="sample" 或传入 sampleCount（如 20）采集后再导出。',
+              }
+            : {}),
+        };
+      }
+
       if (action === 'write') {
         const expr = String(params.expression ?? '').trim();
         if (!expr) return { ok: false, error: 'liveWatch write 需要提供 expression 参数。' };
@@ -4801,6 +4846,191 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         tooLargeForUrl: urlEncode.tooLargeForUrl,
         urlQuery: urlEncode.queryString,
         encodedBytes: urlEncode.encodedBytes,
+      };
+    },
+    debugSessionAction: async (params, _initiator) => {
+      const action = String(params.action ?? 'status').trim().toLowerCase();
+      const activeAdapter = debugFactory.getActiveAdapter();
+
+      if (action === 'status') {
+        const hwSt = await arbiter.getStatus();
+        if (activeAdapter && activeAdapter.isActive()) {
+          return {
+            ok: true,
+            ...activeAdapter.getSessionStatus(),
+            probeLocked: hwSt.locked,
+          };
+        }
+        return {
+          ok: true,
+          active: false,
+          running: false,
+          stopped: false,
+          app: state.app,
+          board: state.board,
+          isAttachMode: false,
+          currentThreadId: 0,
+          lastStopReason: '',
+          probeLocked: hwSt.locked,
+        };
+      }
+
+      if (action === 'start') {
+        if (activeAdapter && activeAdapter.isActive()) {
+          return {
+            ok: true,
+            alreadyActive: true,
+            ...activeAdapter.getSessionStatus(),
+          };
+        }
+        const dbg = vscode.debug as {
+          startDebugging?: (
+            folder: vscode.WorkspaceFolder | undefined,
+            config: vscode.DebugConfiguration
+          ) => PromiseLike<boolean>;
+        };
+        if (typeof dbg?.startDebugging !== 'function') {
+          return { ok: false, error: '当前宿主环境不支持 vscode.debug.startDebugging。' };
+        }
+        const targetBoard: SupportedBoardId = isSupportedBoard(params.board) ? params.board : state.board;
+        const targetRunner: FlashRunnerId =
+          params.runner === 'stlink' || params.runner === 'cmsis-dap' ? params.runner : state.runner;
+        const targetApp =
+          typeof params.app === 'string' && params.app.trim() ? params.app.trim() : state.app;
+        const reqMode = params.request === 'attach' ? 'attach' : 'launch';
+        const folder = vscode.workspace.workspaceFolders?.[0];
+        const started = await dbg.startDebugging(folder, {
+          type: 'hajimi-gdb',
+          name: `HAJIMI Web GDB (${targetBoard})`,
+          request: reqMode,
+          board: targetBoard,
+          app: targetApp,
+          runner: targetRunner,
+          ...(state.swdSpeedKhz > 0 ? { swdSpeedKhz: state.swdSpeedKhz } : {}),
+          elfPath: 'build/zephyr/zephyr.elf',
+          buildBeforeDebug:
+            typeof params.buildBeforeDebug === 'boolean' ? params.buildBeforeDebug : reqMode === 'launch',
+          flashBeforeDebug:
+            typeof params.flashBeforeDebug === 'boolean' ? params.flashBeforeDebug : reqMode === 'launch',
+          runToEntryPoint:
+            typeof params.runToEntryPoint === 'string' && params.runToEntryPoint.trim()
+              ? params.runToEntryPoint.trim()
+              : 'main',
+        });
+        if (!started) {
+          return { ok: false, error: '启动 HAJIMI Web GDB 调试会话失败或被取消。' };
+        }
+        const nowAdapter = debugFactory.getActiveAdapter();
+        return {
+          ok: true,
+          started: true,
+          ...(nowAdapter
+            ? nowAdapter.getSessionStatus()
+            : { active: true, running: false, stopped: false, app: targetApp, board: targetBoard }),
+        };
+      }
+
+      if (action === 'stop') {
+        const dbg = vscode.debug as {
+          activeDebugSession?: vscode.DebugSession;
+          stopDebugging?: (session?: vscode.DebugSession) => PromiseLike<void>;
+        };
+        if (typeof dbg?.stopDebugging === 'function') {
+          await Promise.resolve(dbg.stopDebugging(dbg.activeDebugSession)).catch(() => undefined);
+        }
+        debugFactory.getActiveAdapter()?.dispose();
+        return { ok: true, stopped: true, active: false };
+      }
+
+      if (action === 'exec') {
+        if (!activeAdapter || !activeAdapter.isActive()) {
+          return {
+            ok: false,
+            error:
+              '当前没有活跃的 Web GDB 调试会话。请先调用 hajimi_debug_session({ action: "start" }) 启动调试或按 F5。',
+          };
+        }
+        const commands: string[] = [];
+        if (typeof params.command === 'string' && params.command.trim()) {
+          commands.push(params.command.trim());
+        }
+        if (Array.isArray(params.commands)) {
+          for (const item of params.commands) {
+            const s = String(item ?? '').trim();
+            if (s) commands.push(s);
+          }
+        }
+        if (commands.length === 0) {
+          return {
+            ok: false,
+            error: 'hajimi_debug_session (exec) 需要提供 command 或 commands 参数（例如 "bt full"、"disassemble /m main"、"x/16i $pc"）。',
+          };
+        }
+        const timeoutMs =
+          typeof params.timeoutMs === 'number' && Number.isFinite(params.timeoutMs)
+            ? Math.max(1000, Math.min(60_000, Math.floor(params.timeoutMs)))
+            : 15_000;
+        const continueOnError = Boolean(params.continueOnError);
+
+        const results: Array<Record<string, unknown>> = [];
+        for (const cmd of commands) {
+          try {
+            const res = await activeAdapter.executeAgentConsoleCommand(cmd, timeoutMs);
+            results.push(res as unknown as Record<string, unknown>);
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            results.push({ ok: false, command: cmd, error: msg });
+            if (!continueOnError) {
+              return {
+                ok: false,
+                error: `GDB 命令 "${cmd}" 执行失败：${msg}`,
+                results,
+                session: activeAdapter.getSessionStatus(),
+              };
+            }
+          }
+        }
+        return {
+          ok: true,
+          commandCount: results.length,
+          ...(results.length === 1 ? results[0] : {}),
+          results,
+          session: activeAdapter.getSessionStatus(),
+        };
+      }
+
+      return { ok: false, error: `不支持的 hajimi_debug_session action: "${action}"` };
+    },
+    traceQuery: async (params) => {
+      const sql = typeof params.sql === 'string' ? params.sql.trim() : '';
+      if (!sql) {
+        return {
+          ok: false,
+          error:
+            'hajimi_trace_query 需要提供 sql 参数（例如 "SHOW TABLES" 或 "SELECT name, COUNT(*), MAX(dur) FROM slice GROUP BY name ORDER BY 3 DESC LIMIT 20"）。',
+        };
+      }
+      const latest = perfettoView.getLatestTraceData();
+      if (!latest || latest.bytes.byteLength === 0) {
+        return {
+          ok: false,
+          error:
+            '当前会话尚无已加载的 Perfetto 追踪数据。请先调用 hajimi_trace_capture 录制或在 Perfetto 面板导入 .pftrace / .SVDat 文件。',
+        };
+      }
+      const maxRows =
+        typeof params.maxRows === 'number' && Number.isFinite(params.maxRows)
+          ? Math.max(1, Math.min(1000, Math.floor(params.maxRows)))
+          : 200;
+      const result = queryPerfettoTraceSql(latest.bytes, sql, {
+        maxRows,
+        summary: latest.summary,
+      });
+      return {
+        ...result,
+        traceTitle: latest.title,
+        traceFileName: latest.fileName,
+        traceByteLength: latest.bytes.byteLength,
       };
     },
   });

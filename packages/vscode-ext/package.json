@@ -778,7 +778,7 @@
       {
         "name": "hajimi_live_watch",
         "displayName": "hajimi_live_watch",
-        "modelDescription": "管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。"
+        "modelDescription": "管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样/导出 CSV 历史波形（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。"
       },
       {
         "name": "hajimi_probe_manage",
@@ -789,6 +789,16 @@
         "name": "hajimi_repro_bundle",
         "displayName": "hajimi_repro_bundle",
         "modelDescription": "导出或解析一键可复现现场分享包（含补丁、构建与诊断摘要及可选追踪数据，Level 0）。"
+      },
+      {
+        "name": "hajimi_debug_session",
+        "displayName": "hajimi_debug_session",
+        "modelDescription": "控制内置 arm-none-eabi-gdb Wasm 调试会话并直接执行 GDB 控制台/MI 命令（status 与 bt/info/disassemble/x/p 等只读检视走 Level 0；start/stop 及断点/单步/续行/改寄存器写内存走 Level 2 物理安全门禁）。"
+      },
+      {
+        "name": "hajimi_trace_query",
+        "displayName": "hajimi_trace_query",
+        "modelDescription": "对当前会话最新 Perfetto .pftrace（含 Mode A/B/C 录制、导入文件及叠加 Plotter CSV 波形）执行只读 PerfettoSQL 查询（Level 0 只读）。"
       }
     ]
   },

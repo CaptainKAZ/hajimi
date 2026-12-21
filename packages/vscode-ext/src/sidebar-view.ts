@@ -55,7 +55,7 @@ export const MAMBO_SKILL_DOC_URL =
  */
 export function buildLlmAgentConnectPrompt(): string {
   return [
-    '请直接阅读以下 HAJIMI Web IDE AI Agent 接入与 35 个 MCP 工具排障规范文档，并按文档中的「First-Contact Handshake Checklist」连接到我当前打开的 HAJIMI Web IDE 实例（默认本机桥接 ws://127.0.0.1:17890），协助我开发与调试 STM32 / Zephyr 嵌入式固件：',
+    '请直接阅读以下 HAJIMI Web IDE AI Agent 接入与 37 个 MCP 工具排障规范文档，并按文档中的「First-Contact Handshake Checklist」连接到我当前打开的 HAJIMI Web IDE 实例（默认本机桥接 ws://127.0.0.1:17890），协助我开发与调试 STM32 / Zephyr 嵌入式固件：',
     '',
     `- AI 纯文本接入与排障规范：${HAJIMI_AI_CONNECT_DOC_URL}`,
     `- GitHub Raw 备用地址：${HAJIMI_AI_CONNECT_RAW_URL}`,

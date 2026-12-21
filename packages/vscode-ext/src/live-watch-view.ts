@@ -474,19 +474,49 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
     if (!this.polling || performance.now() - this.lastUi >= 50) this.pushState();
   }
 
-  private async exportCsv(): Promise<void> {
-    const rows = ['timestamp_ms,id,expression,type,value'];
+  /**
+   * 导出 Live Watch 历史环形缓冲区为标准 CSV 文本（供 UI 导出按钮与 MCP `hajimi_live_watch(export_csv)` 复用）。
+   */
+  exportCsvText(maxRows = 2000): {
+    csv: string;
+    rowCount: number;
+    totalRows: number;
+    truncated: boolean;
+    channels: string[];
+  } {
+    const header = 'timestamp_ms,id,expression,type,value';
+    const dataRows: string[] = [];
+    const channels: string[] = [];
     for (const entry of this.entries) {
       const capture = this.captures.get(entry.id);
       if (!capture) continue;
+      const pts = Array.from(capture.points());
+      if (pts.length === 0) continue;
+      channels.push(entry.expression);
       const name = entry.expression.replace(/^[=+@\t\r-]/, "'$&").replace(/"/g, '""');
-      for (const [ts, value] of capture.points()) {
-        rows.push([ts, entry.id, '"' + name + '"', entry.type, value].join(','));
+      for (const [ts, value] of pts) {
+        dataRows.push([ts, entry.id, '"' + name + '"', entry.type, value].join(','));
       }
     }
-    if (rows.length === 1) throw new Error('没有可导出的样本');
+    const totalRows = dataRows.length;
+    const limit = Math.max(1, Math.floor(maxRows));
+    const truncated = totalRows > limit;
+    // 超出上限时优先保留最新的样本尾段
+    const kept = truncated ? dataRows.slice(totalRows - limit) : dataRows;
+    return {
+      csv: [header, ...kept].join('\r\n'),
+      rowCount: kept.length,
+      totalRows,
+      truncated,
+      channels,
+    };
+  }
+
+  private async exportCsv(): Promise<void> {
+    const exported = this.exportCsvText(Number.MAX_SAFE_INTEGER);
+    if (exported.rowCount === 0) throw new Error('没有可导出的样本');
     const uri = await vscode.window.showSaveDialog({ filters: { CSV: ['csv'] } });
-    if (uri) await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(rows.join('\r\n')));
+    if (uri) await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(exported.csv));
   }
 
   async pickElfSymbol(): Promise<LiveWatchEntry | undefined> {

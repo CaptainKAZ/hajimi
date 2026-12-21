@@ -34,7 +34,7 @@
 - **桌面级真机调试与诊断**：
   - **Web GDB 17.2 (Wasm JSPI)**：硬件断点、源码同步反汇编、寄存器位域解码、`Hex Memory`、`RTOS Threads` 历史峰值栈水位、CMSIS-SVD 外设树与非停核 `Live Watch`；
   - **深度可视化工具箱**：同源 **Perfetto v60** 实时火焰图与中断唤醒链、**ARES Plotter** 6 窗示波器与 FFT、**Build Analyzer** 内存 Treemap、官方真物理封装 **Pinout & DTS**、可视化 **Menuconfig** 与 **Crash Inspector**。
-- **协作与 AI 原生**：支持一键新建标准 App 并自动创建 GitHub 仓库、直挂本地目录、直接导入战队私有仓与一键 `Commit & PR`；内置 **35 个标准化 MCP 工具**，本地或浏览器 AI Agent 可直接接管编、烧、调、测全流程。
+- **协作与 AI 原生**：支持一键新建标准 App 并自动创建 GitHub 仓库、直挂本地目录、直接导入战队私有仓与一键 `Commit & PR`；内置 **37 个标准化 MCP 工具**（含 Web GDB 控制台命令、Live Watch CSV 导出与 PerfettoSQL 只读查询），本地或浏览器 AI Agent 可直接接管编、烧、调、测全流程。
 
 ---
 
@@ -91,7 +91,7 @@
 | :--- | :--- | :--- |
 | **[新手零基础实战教程](docs/web-ide-tutorial.md)** | 新同学 / 战队成员 | 从打开网址、建 App / 建仓、编译烧录、调参排障到提交 PR 的全流程图文教程 |
 | **[完整架构与使用手册](docs/web-ide.md)** | 进阶开发者 / 维护者 | Wasm 工具链、三层 Board SDK、Web Shell、GDB/Perfetto 与离线 PWA 详解 |
-| **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 35 个 MCP 工具协议、安全门禁分级与 `HAJIMI West` / ARM `binutils` 命令大全 |
+| **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 37 个 MCP 工具协议、安全门禁分级与 `HAJIMI West` / ARM `binutils` 命令大全 |
 | **[AI Agent 直连纯文本手册](docs/web-ide-ai-connect.txt)** | Claude / Cursor / Codex | 可直接投喂给 AI Agent 的无格式接入与排障速查表 |
 | **[贡献指南](CONTRIBUTING.md)** | 贡献者 / 社区开发者 | 开发环境搭建、分支与提交规范、测试验证与供应链红线 |
 

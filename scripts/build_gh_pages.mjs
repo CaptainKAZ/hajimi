@@ -1258,6 +1258,50 @@ function buildRuntimeBootstrapScript(extMeta) {
 <script src="./hajimi-hw-bridge.js"></script>`;
 }
 
+const AI_AGENT_DISCOVERY_HEAD_TAGS = [
+  '  <meta name="description" content="HAJIMI Web IDE (Hostless AI-native JTAG &amp; Inspection Mambo IDE): browser-native STM32/Zephyr IDE with 37 MCP tools. AI agent connection guide: ./ai-connect.txt and ./llms.txt" />',
+  '  <link rel="alternate" type="text/plain" title="AI Agent Connection Guide" href="./ai-connect.txt" />',
+  '  <link rel="alternate" type="text/plain" title="LLMs Guide" href="./llms.txt" />',
+  '  <script type="application/ld+json">',
+  '  {',
+  '    "@context": "https://schema.org",',
+  '    "@type": "SoftwareApplication",',
+  '    "name": "HAJIMI Web IDE",',
+  '    "applicationCategory": "DeveloperApplication",',
+  '    "operatingSystem": "Web",',
+  '    "url": "https://captainkaz.github.io/hajimi/",',
+  '    "codeRepository": "https://github.com/CaptainKAZ/hajimi",',
+  '    "description": "Hostless AI-native JTAG & Inspection Mambo IDE for STM32 / Zephyr RTOS with 37 MCP tools (build, flash, Web GDB console, Live Watch CSV, PerfettoSQL).",',
+  '    "additionalProperty": [',
+  '      { "@type": "PropertyValue", "name": "aiConnectGuide", "value": "https://captainkaz.github.io/hajimi/ai-connect.txt" },',
+  '      { "@type": "PropertyValue", "name": "llmsTxt", "value": "https://captainkaz.github.io/hajimi/llms.txt" },',
+  '      { "@type": "PropertyValue", "name": "mcpStdioCommand", "value": "npx @hajimi/cli mcp --host 127.0.0.1 --port 17890" },',
+  '      { "@type": "PropertyValue", "name": "mcpLoopbackWs", "value": "ws://127.0.0.1:17890" },',
+  '      { "@type": "PropertyValue", "name": "webMcpApi", "value": "navigator.modelContext" },',
+  '      { "@type": "PropertyValue", "name": "mcpToolCount", "value": 37 }',
+  '    ]',
+  '  }',
+  '  </script>',
+].join('\n');
+
+const AI_AGENT_DISCOVERY_NOSCRIPT_HTML = [
+  '  <noscript>',
+  '    <main style="max-width:760px;margin:32px auto;padding:20px;line-height:1.6;color:#e2e8f0;background:#1e1e1e;font-family:system-ui,-apple-system,Segoe UI,sans-serif;">',
+  '      <h1>HAJIMI Web IDE (Hostless AI-native JTAG &amp; Inspection Mambo IDE)</h1>',
+  '      <p>Browser-native STM32 / Zephyr RTOS IDE with in-browser Wasm LLVM/Clang, WebUSB ST-Link / WebHID CMSIS-DAP flashing, Web GDB, Live Watch, ARES Plotter, and offline Perfetto UI.</p>',
+  '      <h2>AI Agent Connection Reference (37 MCP Tools)</h2>',
+  '      <ul>',
+  '        <li>Plain-text AI connection guide: <a href="./ai-connect.txt">https://captainkaz.github.io/hajimi/ai-connect.txt</a> (mirror: <a href="./llms.txt">./llms.txt</a>)</li>',
+  '        <li>Local stdio MCP bridge: <code>npx @hajimi/cli mcp --host 127.0.0.1 --port 17890</code> (browser tab auto-connects to <code>ws://127.0.0.1:17890</code>)</li>',
+  '        <li>From source checkout: <code>npm run build:cli &amp;&amp; node packages/cli/dist/cli.js mcp --host 127.0.0.1 --port 17890</code></li>',
+  '        <li>In-browser WebMCP API: <code>navigator.modelContext.listTools()</code> / <code>navigator.modelContext.callTool(name, args)</code></li>',
+  '        <li>Source repository: <a href="https://github.com/CaptainKAZ/hajimi">https://github.com/CaptainKAZ/hajimi</a></li>',
+  '      </ul>',
+  '      <p>Enable JavaScript in Chrome or Edge to launch the interactive VS Code Web workbench.</p>',
+  '    </main>',
+  '  </noscript>',
+].join('\n');
+
 function renderStandaloneIndexHtml(extMeta) {
   const plotterDir = extMeta.plotterDir || 'serial-plotter-vscode';
   const mamboDir = extMeta.mamboDir || 'hajimi-vscode';
@@ -1274,6 +1318,7 @@ function renderStandaloneIndexHtml(extMeta) {
   <meta name="apple-mobile-web-app-title" content="HAJIMI Web IDE" />
   <meta name="theme-color" content="#1e1e1e" />
   <title>HAJIMI Web IDE</title>
+${AI_AGENT_DISCOVERY_HEAD_TAGS}
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
   <link rel="alternate icon" href="./assets/icon-192.png" type="image/png" sizes="192x192" />
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
@@ -1316,6 +1361,7 @@ ${bootstrap}
     <h1>HAJIMI Web IDE</h1>
     <p id="hajimi-boot-status">Loading VS Code Web workbench...</p>
   </div>
+${AI_AGENT_DISCOVERY_NOSCRIPT_HTML}
   <script src="./out/nls.messages.js"></script>
   <script>
   (function () {
@@ -1483,12 +1529,15 @@ function renderIndexHtml(html, extMeta) {
       '<link rel="manifest" href="./manifest.webmanifest" />',
     );
   }
-  const headInjection = `${rendered.includes('./manifest.webmanifest') ? '<meta name="theme-color" content="#1e1e1e" />' : pwaHeadTags}\n${bootstrap}\n${swBootstrap}`;
+  const headInjection = `${rendered.includes('./manifest.webmanifest') ? '<meta name="theme-color" content="#1e1e1e" />' : pwaHeadTags}\n${AI_AGENT_DISCOVERY_HEAD_TAGS}\n${bootstrap}\n${swBootstrap}`;
 
   if (rendered.includes('</head>')) {
     rendered = rendered.replace('</head>', `${headInjection}\n</head>`);
   } else {
     rendered = `${headInjection}\n${rendered}`;
+  }
+  if (rendered.includes('</body>')) {
+    rendered = rendered.replace('</body>', `${AI_AGENT_DISCOVERY_NOSCRIPT_HTML}\n</body>`);
   }
 
   return ensureCspAllowsLocalGdbAndSvd(rendered);
@@ -2107,11 +2156,12 @@ function main() {
   writeAssetsManifest(outDir, outAssetsDir, { seedMeta, gdbMeta, svdResult, perfettoMeta });
 
   // 6b. Emit offline-capable PWA shell (manifest.webmanifest + HAJIMI SVG/PNG icons + sw-offline.js)
-  //     and publish plain-text AI Agent direct connection guide at same-origin /ai-connect.txt
+  //     and publish plain-text AI Agent direct connection guide at same-origin /ai-connect.txt & /llms.txt
   const hajimiRepoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
   const aiConnectSrc = path.join(hajimiRepoRoot, 'docs', 'web-ide-ai-connect.txt');
   if (fs.existsSync(aiConnectSrc)) {
     fs.copyFileSync(aiConnectSrc, path.join(outDir, 'ai-connect.txt'));
+    fs.copyFileSync(aiConnectSrc, path.join(outDir, 'llms.txt'));
   }
   const ideAssetsDir = path.join(hajimiRepoRoot, 'assets');
   const iconOutPath = path.join(outAssetsDir, 'icon.svg');

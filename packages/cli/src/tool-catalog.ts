@@ -426,18 +426,21 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
   },
   {
     name: 'hajimi_live_watch',
-    description: '管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。',
+    description:
+      '管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样/导出 CSV 历史波形（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。',
     safetyLevel: 2,
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'add', 'remove', 'sample', 'write'] },
+        action: { type: 'string', enum: ['list', 'add', 'remove', 'sample', 'export_csv', 'write'] },
         expression: { type: 'string' },
         type: {
           type: 'string',
           enum: ['u8', 'i8', 'u16', 'i16', 'u32', 'i32', 'f32', 'f64', 'bool', 'hex32'],
         },
         value: { type: ['string', 'number', 'boolean'] },
+        sampleCount: { type: 'number', description: 'export_csv 可选：先连续采样 N 次（1..100）再导出 CSV' },
+        maxRows: { type: 'number', description: 'export_csv 可选：最大返回数据行数（默认 2000）' },
         runner: { type: 'string', enum: ['stlink', 'cmsis-dap'] },
         board: { type: 'string' },
         powerDisconnectedConfirmed: { type: 'boolean' },
@@ -474,6 +477,52 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
         bundleJson: { type: 'string' },
       },
       required: ['action'],
+    },
+  },
+  {
+    name: 'hajimi_debug_session',
+    description:
+      '控制内置 arm-none-eabi-gdb Wasm 调试会话并直接执行 GDB 控制台/MI 命令（status 与 bt/info/disassemble/x/p 等只读检视走 Level 0；start/stop 及断点/单步/续行/改寄存器写内存走 Level 2 物理安全门禁）。',
+    safetyLevel: 2,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['status', 'start', 'stop', 'exec'] },
+        command: { type: 'string', description: 'exec 单条 GDB 控制台命令或 MI 命令（如 disassemble /m main, x/16i $pc, bt full, info locals）' },
+        commands: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'exec 批量按序执行的 GDB 命令列表',
+        },
+        app: { type: 'string', description: 'start 可选：目标 App 目录' },
+        board: { type: 'string', enum: ['robomaster_board_c', 'dm_mc02', 'robomaster_board_a'] },
+        runner: { type: 'string', enum: ['stlink', 'cmsis-dap'] },
+        request: { type: 'string', enum: ['launch', 'attach'], description: 'start 模式：launch（默认）或 attach（无复位附着）' },
+        buildBeforeDebug: { type: 'boolean' },
+        flashBeforeDebug: { type: 'boolean' },
+        runToEntryPoint: { type: 'string', description: 'launch 入口断点函数名，默认 main' },
+        timeoutMs: { type: 'number', description: '单条 GDB 命令超时时间（毫秒，默认 15000）' },
+        continueOnError: { type: 'boolean' },
+        powerDisconnectedConfirmed: { type: 'boolean' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'hajimi_trace_query',
+    description:
+      '对当前会话最新 Perfetto `.pftrace`（含 Mode A/B/C 录制、导入的 .pftrace/.SVDat 及叠加的 Plotter CSV 波形）执行只读 PerfettoSQL 查询（支持 SHOW TABLES / DESCRIBE / SELECT JOIN GROUP BY ORDER BY，覆盖 slice/sched_slice/counter/thread/track/flow/irq/hotspot 8 张表，Level 0 只读）。',
+    safetyLevel: 0,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sql: {
+          type: 'string',
+          description: '只读 SQL 语句（例如 SHOW TABLES 或 SELECT name, COUNT(*), MAX(dur) FROM slice GROUP BY name ORDER BY 3 DESC LIMIT 20）',
+        },
+        maxRows: { type: 'number', description: '最大返回行数（默认 200，上限 1000）' },
+      },
+      required: ['sql'],
     },
   },
 ];

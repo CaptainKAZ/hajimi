@@ -31,7 +31,7 @@
 - **Full Embedded Inspection Suite**:
   - Native **Web GDB 17.2 (Wasm JSPI)** with source-synced disassembly, hardware breakpoints, bitfield-decoded Registers, CMSIS-SVD peripheral tree, non-intrusive `Live Watch`, `Hex Memory`, and `RTOS Threads` peak stack watermarks;
   - Same-origin **Perfetto v60** (SWD / `mambo_trace.h` / SystemView RTT), **ARES Plotter** (waveforms, FFT, 6D pose), **Build Analyzer** Treemap, real physical-package **Pinout & DTS**, visual **Menuconfig**, and **Crash Inspector**.
-- **AI-Native & GitHub Collaboration**: One-click app & GitHub repo scaffolding, external repo import, local folder mounting, guided PAT / desktop OAuth login, plus **35 standardized MCP tools** for AI agents.
+- **AI-Native & GitHub Collaboration**: One-click app & GitHub repo scaffolding, external repo import, local folder mounting, guided PAT / desktop OAuth login, plus **37 standardized MCP tools** (including Web GDB console, Live Watch CSV export, and PerfettoSQL) for AI agents.
 
 ---
 
@@ -39,7 +39,7 @@
 
 - [Beginner Hands-On Tutorial (中文)](docs/web-ide-tutorial.md)
 - [Architecture & Full User Guide (中文)](docs/web-ide.md)
-- [35 MCP Tools & Terminal Reference (中文)](docs/web-ide-mcp.md)
+- [37 MCP Tools & Terminal Reference (中文)](docs/web-ide-mcp.md)
 - [Plain-Text AI Agent Connect Guide](docs/web-ide-ai-connect.txt)
 - [Contributing Guide](CONTRIBUTING.md)
 

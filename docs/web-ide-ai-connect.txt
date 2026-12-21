@@ -5,14 +5,14 @@ PURPOSE
 -------
 This plain-text document gives any AI coding agent (Claude Code, Cursor, Codex,
 Antigravity, VS Code Copilot, or browser WebMCP agent) the exact commands,
-transport settings, 35-tool contract, safety gates, and bug-triage workflow
+transport settings, 37-tool contract, safety gates, and bug-triage workflow
 needed to connect directly to a live HAJIMI Web IDE instance and debug STM32 /
 Zephyr RTOS robotics firmware.
 
 TARGET WEB IDE URLS
 -------------------
 - Official Web IDE:       https://captainkaz.github.io/hajimi/
-- AI Direct Connect Doc:  https://captainkaz.github.io/hajimi/ai-connect.txt
+- AI Direct Connect Doc:  https://captainkaz.github.io/hajimi/ai-connect.txt (mirror: /llms.txt)
 - Local static preview:   http://localhost:<port>/ or http://127.0.0.1:<port>/
 
 Allowed WebSocket bridge Origins (enforced by @hajimi/cli):
@@ -72,14 +72,14 @@ Connection notes:
 [METHOD B] In-Browser Agent via WebMCP (Zero Local Process)
 -----------------------------------------------------------
 Inside the top-level HAJIMI Web IDE browser page, `webmcp-host-shim.js` exposes:
-  const tools = navigator.modelContext.listTools();   // returns all 35 tools
+  const tools = navigator.modelContext.listTools();   // returns all 37 tools
   const res = await navigator.modelContext.callTool(toolName, argsObject);
 Calls are forwarded to the VS Code Extension Worker via BroadcastChannel('hajimi-mcp').
 
 [METHOD C] Desktop VS Code Built-in Agent via vscode.lm
 -------------------------------------------------------
 Install `hajimi-vscode.vsix` + `serial-plotter-vscode.vsix` from the
-`vscode-ext-latest` GitHub Release. All 35 tools are automatically registered
+`vscode-ext-latest` GitHub Release. All 37 tools are automatically registered
 via `vscode.lm.registerTool(...)` using the exact names below.
 
 =========================================================================
@@ -96,7 +96,7 @@ via `vscode.lm.registerTool(...)` using the exact names below.
    -> Retrieve current Clang `-fsyntax-only` and last build diagnostics.
 
 =========================================================================
-3. COMPLETE 35-TOOL CATALOG (6 DOMAINS)
+3. COMPLETE 37-TOOL CATALOG (6 DOMAINS)
 =========================================================================
 Safety levels:
   L0 = Read-only / workspace / compile / non-halting trace (auto-allowed)
@@ -130,7 +130,7 @@ Safety levels:
 17. hajimi_kconfig_edit   (L0) { action: "list"|"search"|"apply", app?, query?, edits?, regenerate? }
     -> Inspect or update prj.conf and trigger browser Kconfig/DTS hot regeneration.
 
-[Domain 4: Hardware Probe, Pinout, Live Watch & Symbols - 9 tools]
+[Domain 4: Hardware Probe, Debug, Pinout, Live Watch & Symbols - 10 tools]
 18. hajimi_hw_status         (L0) {}
 19. hajimi_west_flash        (L1) { board?, runner?, speed?, verify?, reset? }
 20. hajimi_hw_control        (L2) { action: "reset"|"halt"|"resume", runner?, powerDisconnectedConfirmed? }
@@ -139,23 +139,30 @@ Safety levels:
 23. hajimi_target_io         (L0 read / L2 write) { action: "read"|"write", data?, maxLines?, powerDisconnectedConfirmed? }
 24. hajimi_dts_pinout        (L0) { board?, category?, conflictsOnly? }
     -> Parse zephyr.dts peripherals, pin map, DMA channels, and pin/DMA conflicts.
-25. hajimi_live_watch        (L0 read / L2 write) { action: "list"|"add"|"remove"|"sample"|"write", expression?, type?, value?, runner?, board?, powerDisconnectedConfirmed? }
+25. hajimi_live_watch        (L0 read / L2 write) { action: "list"|"add"|"remove"|"sample"|"export_csv"|"write", expression?, type?, value?, sampleCount?, maxRows?, runner?, board?, powerDisconnectedConfirmed? }
+    -> `export_csv` returns timestamp_ms,id,expression,type,value CSV directly (no file dialog).
 26. hajimi_probe_manage      (L0) { action: "list"|"select"|"alias", kind?: "stlink"|"cmsis-dap", probeId?, alias? }
+27. hajimi_debug_session     (L0 read-only GDB / L2 control) { action: "status"|"start"|"stop"|"exec", command?, commands?, app?, board?, runner?, request?: "launch"|"attach", buildBeforeDebug?, flashBeforeDebug?, runToEntryPoint?, timeoutMs?, continueOnError?, powerDisconnectedConfirmed? }
+    -> Full arm-none-eabi-gdb Wasm console/MI control. Read-only inspection (`status`, `bt`, `info locals/registers/threads`, `disassemble /m main`, `x/16i $pc`, `p g_var`) runs at L0; `start`/`stop`, breakpoints, stepping, continue, `set`, `monitor reset` require L2 confirmation.
 
 [Domain 5: ARES Plotter Oscilloscope Proxy - 4 tools, all L0]
-27. hajimi_plotter_session              (L0) { action: "status"|"open"|"start"|"stop", transport? }
-28. hajimi_plotter_configure_math_views (L0) { expressions?, views? }
-29. hajimi_plotter_get_channel_stats    (L0) { channels?, windowSamples? }
-30. hajimi_plotter_get_fft_report       (L0) { channel, window?, removeDc?, topPeaks? }
+28. hajimi_plotter_session              (L0) { action: "status"|"open"|"start"|"stop", transport? }
+29. hajimi_plotter_configure_math_views (L0) { expressions?, views? }
+30. hajimi_plotter_get_channel_stats    (L0) { channels?, windowSamples? }
+31. hajimi_plotter_get_fft_report       (L0) { channel, window?, removeDc?, topPeaks? }
 
-[Domain 6: Diagnostics, Tracing, Repro & Collaboration - 5 tools, all L0]
-31. hajimi_diagnose_fault (L0) { runner?, swdSpeedKhz? }
+[Domain 6: Diagnostics, Tracing, PerfettoSQL, Repro & Collaboration - 6 tools, all L0]
+32. hajimi_diagnose_fault (L0) { runner?, swdSpeedKhz? }
     -> Reads CFSR/HFSR/DFSR/MMFAR/BFAR/SHCSR + Cortex-M stacked frame + ELF Backtrace + diagnosis.
-32. hajimi_trace_capture  (L0) { app, mode?: "swd-kernel"|"mambo-ring"|"sysview-rtt", durationMs?, board?, runner?, swdSpeedKhz?, watchSymbols? }
+33. hajimi_trace_capture  (L0) { app, mode?: "swd-kernel"|"mambo-ring"|"sysview-rtt", durationMs?, board?, runner?, swdSpeedKhz?, watchSymbols? }
     -> Non-halting Perfetto/SystemView capture; returns CPU%, 0xAA stack watermarks, IRQs, hotspots, wakeup latency.
-33. hajimi_run_precommit  (L0) { allFiles? }
-34. hajimi_git_create_pr  (L0) { title, body?, repo?, base? }
-35. hajimi_repro_bundle   (L0) { action: "export"|"inspect", title?, notes?, includeTrace?, bundleJson? }
+34. hajimi_trace_query    (L0) { sql, maxRows? }
+    -> Read-only PerfettoSQL over the latest in-session `.pftrace` (including overlaid Plotter CSV waveforms).
+    -> Tables: slice, sched_slice, counter, thread, track, flow, irq, hotspot.
+    -> Examples: `SHOW TABLES`, `DESCRIBE slice`, `SELECT name, COUNT(*) AS n, MAX(dur) AS max_ns FROM slice GROUP BY name ORDER BY max_ns DESC LIMIT 20`.
+35. hajimi_run_precommit  (L0) { allFiles? }
+36. hajimi_git_create_pr  (L0) { title, body?, repo?, base? }
+37. hajimi_repro_bundle   (L0) { action: "export"|"inspect", title?, notes?, includeTrace?, bundleJson? }
 
 =========================================================================
 4. STANDARD AI BUG-TRIAGE PLAYBOOKS

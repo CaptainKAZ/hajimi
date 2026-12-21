@@ -345,7 +345,7 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 2. Web IDE 会把你当前的工作区代码 Diff、目标板卡与 App、构建选项以及最近一次崩溃/追踪快照打包成带 SHA-256 完整性校验的 `.mambo-repro.json`（小改动还会自动生成 ≤6 KB 的 `?repro=...` 短链）。
 3. 把链接或文件发给队友，对方点开后先看到清晰的 Diff 文件与增删行数预览，点击确认即可 100% 还原你的代码和故障现场。
 
-### 6.2 接入 AI 副驾驶（35 个受控 MCP 工具）
+### 6.2 接入 AI 副驾驶（37 个受控 MCP 工具）
 
 如果你使用支持 MCP 的本地编程 Agent（如 Claude Code、Cursor、Gemini CLI 等），只需在本机启动一行回环桥接命令：
 
@@ -353,11 +353,11 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
 ```
 
-浏览器工作台会自动连上该本地桥接（页内亦暴露 `navigator.modelContext` WebMCP 与桌面端 `vscode.lm`），向 Agent 开放 **6 大域 35 个标准化工具**（代码读写与 `hajimi_lsp_query`、编译与 `hajimi_build_analyze`、`hajimi_dts_pinout`、`hajimi_kconfig_edit`、非停核 `hajimi_live_watch` / `hajimi_trace_capture` / `hajimi_diagnose_fault`、示波器 FFT 统计、多探针与现场包管理等）。
+浏览器工作台会自动连上该本地桥接（页内亦暴露 `navigator.modelContext` WebMCP 与桌面端 `vscode.lm`），向 Agent 开放 **6 大域 37 个标准化工具**（代码读写与 `hajimi_lsp_query`、编译与 `hajimi_build_analyze`、`hajimi_dts_pinout`、`hajimi_kconfig_edit`、非停核 `hajimi_live_watch`（含 CSV 导出）/ `hajimi_trace_capture` / `hajimi_trace_query`（PerfettoSQL）/ `hajimi_debug_session`（Web GDB 控制台与反汇编）/ `hajimi_diagnose_fault`、示波器 FFT 统计、多探针与现场包管理等）。
 
 > **安全边界**：所有写入目标板、烧录、停核或复位动作均强制经过 `HardwareArbiter` Level 1 / Level 2 浏览器原生模态确认，AI 永远无法在未经你点头的情况下偷偷驱动硬件。
-> - **给 AI 直接阅读的纯文本直连接入与排障手册**（可直接复制或投喂给任意 Agent）：[web-ide-ai-connect.txt](web-ide-ai-connect.txt)
-> - **完整 35 工具 MCP 契约与示例**：[web-ide-mcp.md](web-ide-mcp.md)
+> - **给 AI 直接阅读的纯文本直连接入与排障手册**（可直接复制或投喂给任意 Agent，也可在左侧 `Control Panel` 点击 **`连接 LLM Agent`** 一键复制）：[web-ide-ai-connect.txt](web-ide-ai-connect.txt)
+> - **完整 37 工具 MCP 契约与示例**：[web-ide-mcp.md](web-ide-mcp.md)
 
 ---
 

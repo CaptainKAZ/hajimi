@@ -951,6 +951,28 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
     return this.latestCapture;
   }
 
+  /**
+   * 供 MCP `hajimi_trace_query` 直接获取当前会话最新加载/录制/叠加后的 `.pftrace` 字节与摘要。
+   */
+  getLatestTraceData():
+    | {
+        bytes: Uint8Array;
+        title: string;
+        fileName: string;
+        summary?: TraceSummaryViewModel;
+      }
+    | undefined {
+    if (!this.latestTraceBytes || this.latestTraceBytes.byteLength === 0) {
+      return undefined;
+    }
+    return {
+      bytes: this.latestTraceBytes,
+      title: this.latestTraceTitle,
+      fileName: this.latestFileName,
+      summary: this.latestSummary,
+    };
+  }
+
   dispose(): void {
     if (this.capturing) {
       this.stopCapture();

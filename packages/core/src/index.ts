@@ -17,6 +17,7 @@ export * from './gdb-wasm-host.ts';
 export * from './svd-parser.ts';
 export * from './precommit-checker.ts';
 export * from './perfetto-encoder.ts';
+export * from './perfetto-sql.ts';
 export * from './sysview-decoder.ts';
 export * from './swd-profiler.ts';
 export * from './zephyr-tree-overlay.ts';

@@ -594,7 +594,7 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 
 安全约束：`@hajimi/cli` 强制仅绑定本机回环地址（`127.0.0.1` / `localhost` / `::1`），WebSocket 握手强制校验 Origin 白名单（`https://ttwards.github.io`、`https://*.github.io`、`http://localhost:*`、`http://127.0.0.1:*`）；多 Tab 在线时按 `显式 sessionId > usbAuthorized (优先 focused) > focused > 最新活跃` 自动路由。
 
-#### 6 大域 35 个 MCP 工具完整契约表
+#### 6 大域 37 个 MCP 工具完整契约表
 
 | # | 域 | 工具名 | 说明与关键参数 | 安全级别 |
 | :-: | :--- | :--- | :--- | :---: |
@@ -622,17 +622,19 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 | 22 | `hw` | `hajimi_swd_access_symbol` | SWD 读写目标 SRAM 符号（`mode: "read"\|"write"`, `address`, `size`, `type?`, `value?`, `powerDisconnectedConfirmed?`） | read: L0 / **write: L2** |
 | 23 | `hw` | `hajimi_target_io` | 读写目标板 UART/RTT 控制台 IO（`action: "read"\|"write"`, `payload?`, `powerDisconnectedConfirmed?`） | read: L0 / **write: L2** |
 | 24 | `hw` | `hajimi_dts_pinout` | 查询目标板 DeviceTree 引脚复用映射、外设分类、DMA 分配与冲突检测结果（`board?`, `category?`, `conflictsOnly?`） | Level 0 |
-| 25 | `hw` | `hajimi_live_watch` | 非停核 SWD Live Watch 变量监视管理：列表/增删/采样只读，在线改写目标变量值受物理安全强门禁保护（`action: "list"\|"add"\|"remove"\|"sample"\|"write"`, `expression?`, `type?: "u8"\|"i8"\|"u16"\|"i16"\|"u32"\|"i32"\|"f32"\|"f64"\|"bool"\|"hex32"`, `value?`, `runner?`, `board?`, `powerDisconnectedConfirmed?`） | list/add/remove/sample: L0 / **write: L2** |
+| 25 | `hw` | `hajimi_live_watch` | 非停核 SWD Live Watch 变量监视管理：列表/增删/采样/导出 CSV 只读，在线改写目标变量值受物理安全强门禁保护（`action: "list"\|"add"\|"remove"\|"sample"\|"export_csv"\|"write"`, `expression?`, `type?`, `value?`, `sampleCount?`, `maxRows?`, `runner?`, `board?`, `powerDisconnectedConfirmed?`） | 只读: L0 / **write: L2** |
 | 26 | `hw` | `hajimi_probe_manage` | 枚举、按序列号/ID 切换或别名标记已授权的 ST-Link / CMSIS-DAP 多探针（`action: "list"\|"select"\|"alias"`, `kind?: "stlink"\|"cmsis-dap"`, `probeId?`, `alias?`） | Level 0 |
-| 27 | `plotter` | `hajimi_plotter_session` | 会话控制（`action: "open"\|"status"\|"suspend"\|"resume"`, `mode?: "rtt"\|"serial"\|"swd"`, `board?`, `baudRate?`） | Level 0 |
-| 28 | `plotter` | `hajimi_plotter_configure_math_views` | 配置虚拟数学轴与波形视图（`config`） | Level 0 |
-| 29 | `plotter` | `hajimi_plotter_get_channel_stats` | 读取通道统计（均值、极值、RMS、抖动）（`channels?`） | Level 0 |
-| 30 | `plotter` | `hajimi_plotter_get_fft_report` | 读取通道双时基 FFT 频谱报告（`channel`, `options?`） | Level 0 |
-| 31 | `workflow` | `hajimi_diagnose_fault` | 读取并解码 `CFSR`/`HFSR`/`MMFAR`/`BFAR` 输出排障建议 | Level 0 |
-| 32 | `workflow` | `hajimi_trace_capture` | 非停核采集 Cortex-M 实时追踪并注入 Perfetto UI，返回结构化诊断摘要（`app` [必填], `mode?: "swd-kernel"\|"mambo-ring"\|"sysview-rtt"`, `durationMs?=3000` [500~30000], `watchSymbols?`） | Level 0 |
-| 33 | `workflow` | `hajimi_run_precommit` | 运行内置静态规范检查（SPDX、LF、尾随空白）（`allFiles?`） | Level 0 |
-| 34 | `workflow` | `hajimi_git_create_pr` | 基于 SecretStorage PAT 直调 GitHub REST API 创建 PR（`title`, `repo?`, `base?`, `branch?`, `body?`） | Level 0 |
-| 35 | `workflow` | `hajimi_repro_bundle` | 导出或校验解析一键可复现现场分享包，含补丁、构建与诊断摘要及可选追踪数据（`action: "export"\|"inspect"`, `title?`, `notes?`, `includeTrace?`, `bundleJson?`） | Level 0 |
+| 27 | `hw` | `hajimi_debug_session` | 控制内置 Web GDB 会话并执行控制台/MI 命令（`action: "status"\|"start"\|"stop"\|"exec"`, `command?`, `commands?`, `app?`, `board?`, `runner?`, `request?`） | `status`/只读 GDB: L0 / **控制写命令: L2** |
+| 28 | `plotter` | `hajimi_plotter_session` | 会话控制（`action: "open"\|"status"\|"suspend"\|"resume"`, `mode?: "rtt"\|"serial"\|"swd"`, `board?`, `baudRate?`） | Level 0 |
+| 29 | `plotter` | `hajimi_plotter_configure_math_views` | 配置虚拟数学轴与波形视图（`config`） | Level 0 |
+| 30 | `plotter` | `hajimi_plotter_get_channel_stats` | 读取通道统计（均值、极值、RMS、抖动）（`channels?`） | Level 0 |
+| 31 | `plotter` | `hajimi_plotter_get_fft_report` | 读取通道双时基 FFT 频谱报告（`channel`, `options?`） | Level 0 |
+| 32 | `workflow` | `hajimi_diagnose_fault` | 读取并解码 `CFSR`/`HFSR`/`MMFAR`/`BFAR` 输出排障建议 | Level 0 |
+| 33 | `workflow` | `hajimi_trace_capture` | 非停核采集 Cortex-M 实时追踪并注入 Perfetto UI，返回结构化诊断摘要（`app` [必填], `mode?: "swd-kernel"\|"mambo-ring"\|"sysview-rtt"`, `durationMs?=3000` [500~30000], `watchSymbols?`） | Level 0 |
+| 34 | `workflow` | `hajimi_trace_query` | 对当前会话最新 `.pftrace`（含叠加 Plotter CSV 波形）执行只读 PerfettoSQL 查询（`sql`, `maxRows?=200`） | Level 0 |
+| 35 | `workflow` | `hajimi_run_precommit` | 运行内置静态规范检查（SPDX、LF、尾随空白）（`allFiles?`） | Level 0 |
+| 36 | `workflow` | `hajimi_git_create_pr` | 基于 SecretStorage PAT 直调 GitHub REST API 创建 PR（`title`, `repo?`, `base?`, `branch?`, `body?`） | Level 0 |
+| 37 | `workflow` | `hajimi_repro_bundle` | 导出或校验解析一键可复现现场分享包，含补丁、构建与诊断摘要及可选追踪数据（`action: "export"\|"inspect"`, `title?`, `notes?`, `includeTrace?`, `bundleJson?`） | Level 0 |
 
 ---
 

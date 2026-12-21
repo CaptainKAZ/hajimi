@@ -5,6 +5,7 @@ import { MamboFsProvider, normalizeMamboPath } from './hajimi-fs-provider';
 import { HardwareArbiter } from './hardware-arbiter';
 import { MamboWestTerminal } from './west-terminal';
 import { CSymbolIndexer } from './c-symbol-indexer';
+import { isGdbConsoleCommandReadOnly } from './gdb-debug-adapter';
 import {
   SUPPORTED_BOARDS,
   type BuildOptLevel,
@@ -39,10 +40,12 @@ export interface MamboMcpRouterOptions {
   liveWatchAction?: (params: Record<string, unknown>, initiator: 'agent' | 'user') => Promise<unknown>;
   manageProbes?: (params: Record<string, unknown>) => Promise<unknown>;
   reproBundleAction?: (params: Record<string, unknown>) => Promise<unknown>;
+  debugSessionAction?: (params: Record<string, unknown>, initiator: 'agent' | 'user') => Promise<unknown>;
+  traceQuery?: (params: Record<string, unknown>) => Promise<unknown>;
 }
 
 /**
- * 6 大域 35 个 MCP 工具权威定义
+ * 6 大域 37 个 MCP 工具权威定义
  */
 export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
   // ---- 域 1: 文件系统 (8) ----
@@ -532,18 +535,20 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'hajimi_live_watch',
     domain: 'hw',
     description:
-      '管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。',
+      '管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样/导出 CSV 历史波形（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。',
     safetyLevel: 2,
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'add', 'remove', 'sample', 'write'] },
+        action: { type: 'string', enum: ['list', 'add', 'remove', 'sample', 'export_csv', 'write'] },
         expression: { type: 'string' },
         type: {
           type: 'string',
           enum: ['u8', 'i8', 'u16', 'i16', 'u32', 'i32', 'f32', 'f64', 'bool', 'hex32'],
         },
         value: { type: ['string', 'number', 'boolean'] },
+        sampleCount: { type: 'number', description: 'export_csv 可选：先连续采样 N 次（1..100）再导出 CSV' },
+        maxRows: { type: 'number', description: 'export_csv 可选：最大返回数据行数（默认 2000）' },
         runner: { type: 'string', enum: ['stlink', 'cmsis-dap'] },
         board: { type: 'string' },
         powerDisconnectedConfirmed: { type: 'boolean' },
@@ -585,6 +590,54 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
       required: ['action'],
     },
   },
+  {
+    name: 'hajimi_debug_session',
+    domain: 'hw',
+    description:
+      '控制内置 arm-none-eabi-gdb Wasm 调试会话并直接执行 GDB 控制台/MI 命令（status 与 bt/info/disassemble/x/p 等只读检视走 Level 0；start/stop 及断点/单步/续行/改寄存器写内存走 Level 2 物理安全门禁）。',
+    safetyLevel: 2,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['status', 'start', 'stop', 'exec'] },
+        command: { type: 'string', description: 'exec 单条 GDB 控制台命令或 MI 命令（如 disassemble /m main, x/16i $pc, bt full, info locals）' },
+        commands: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'exec 批量按序执行的 GDB 命令列表',
+        },
+        app: { type: 'string', description: 'start 可选：目标 App 目录' },
+        board: { type: 'string', enum: ['robomaster_board_c', 'dm_mc02', 'robomaster_board_a'] },
+        runner: { type: 'string', enum: ['stlink', 'cmsis-dap'] },
+        request: { type: 'string', enum: ['launch', 'attach'], description: 'start 模式：launch（默认）或 attach（无复位附着）' },
+        buildBeforeDebug: { type: 'boolean' },
+        flashBeforeDebug: { type: 'boolean' },
+        runToEntryPoint: { type: 'string', description: 'launch 入口断点函数名，默认 main' },
+        timeoutMs: { type: 'number', description: '单条 GDB 命令超时时间（毫秒，默认 15000）' },
+        continueOnError: { type: 'boolean' },
+        powerDisconnectedConfirmed: { type: 'boolean' },
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'hajimi_trace_query',
+    domain: 'workflow',
+    description:
+      '对当前会话最新 Perfetto `.pftrace`（含 Mode A/B/C 录制、导入的 .pftrace/.SVDat 及叠加的 Plotter CSV 波形）执行只读 PerfettoSQL 查询（支持 SHOW TABLES / DESCRIBE / SELECT JOIN GROUP BY ORDER BY，覆盖 slice/sched_slice/counter/thread/track/flow/irq/hotspot 8 张表，Level 0 只读）。',
+    safetyLevel: 0,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sql: {
+          type: 'string',
+          description: '只读 SQL 语句（例如 SHOW TABLES 或 SELECT name, COUNT(*), MAX(dur) FROM slice GROUP BY name ORDER BY 3 DESC LIMIT 20）',
+        },
+        maxRows: { type: 'number', description: '最大返回行数（默认 200，上限 1000）' },
+      },
+      required: ['sql'],
+    },
+  },
 ];
 
 function okJson(payload: unknown): McpToolCallResult {
@@ -623,7 +676,7 @@ function generateSessionId(): string {
 
 /**
  * 统一 MCP 路由器 (`MamboMcpRouter`)：
- * - 实现 6 大域 35 个 MCP 工具
+ * - 实现 6 大域 37 个 MCP 工具
  * - 统一执行 Level 0/1/2 三级物理硬件安全门禁
  * - 同时接入 3 条通道：
  *   1. 页内 WebMCP：`BroadcastChannel('hajimi-mcp')`
@@ -1413,6 +1466,72 @@ export class MamboMcpRouter implements vscode.Disposable {
             });
           }
           return wrapHandlerResult(await this.routerOptions.reproBundleAction(args ?? {}));
+        }
+
+        case 'hajimi_debug_session': {
+          const params = args ?? {};
+          const action = String(params.action ?? 'status').trim().toLowerCase();
+
+          let needsLevel2 = false;
+          let gateReason = '';
+          if (action === 'start') {
+            needsLevel2 = true;
+            gateReason = '启动 Web GDB 硬件调试会话（将接管 SWD 探针并可能停核/复位 MCU）';
+          } else if (action === 'stop') {
+            needsLevel2 = true;
+            gateReason = '停止 Web GDB 硬件调试会话并释放 SWD 探针';
+          } else if (action === 'exec') {
+            const cmdList: string[] = [];
+            if (typeof params.command === 'string' && params.command.trim()) {
+              cmdList.push(params.command.trim());
+            }
+            if (Array.isArray(params.commands)) {
+              for (const item of params.commands) {
+                const s = String(item ?? '').trim();
+                if (s) cmdList.push(s);
+              }
+            }
+            const nonReadOnly = cmdList.filter((c) => !isGdbConsoleCommandReadOnly(c));
+            if (nonReadOnly.length > 0) {
+              needsLevel2 = true;
+              const preview = nonReadOnly.slice(0, 3).join('; ');
+              gateReason = `在活跃 GDB 调试会话中执行状态变更/硬件控制命令：${preview}`;
+            }
+          }
+
+          if (needsLevel2) {
+            const gate = await this.arbiter.enforceSafetyGate(
+              2,
+              gateReason,
+              'agent',
+              Boolean(params.powerDisconnectedConfirmed)
+            );
+            if (!gate.allowed) {
+              return failJson({
+                ok: false,
+                blocked: true,
+                error: gate.reason ?? '用户未通过 Level 2 物理安全确认门禁。',
+              });
+            }
+          }
+
+          if (!this.routerOptions.debugSessionAction) {
+            return failJson({
+              ok: false,
+              error: 'GDB 调试会话回调 (debugSessionAction) 尚未配置，请确认扩展已初始化。',
+            });
+          }
+          return wrapHandlerResult(await this.routerOptions.debugSessionAction(params, 'agent'));
+        }
+
+        case 'hajimi_trace_query': {
+          if (!this.routerOptions.traceQuery) {
+            return failJson({
+              ok: false,
+              error: 'Perfetto SQL 查询回调 (traceQuery) 尚未配置，请确认扩展已初始化。',
+            });
+          }
+          return wrapHandlerResult(await this.routerOptions.traceQuery(args ?? {}));
         }
 
         default:

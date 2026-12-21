@@ -426,6 +426,23 @@ function createVscodeHarness() {
           },
         };
       },
+      createWebviewPanel(_viewType: string, title: string) {
+        const disposeEmitter = new MockEventEmitter<void>();
+        const msgEmitter = new MockEventEmitter<unknown>();
+        return {
+          title,
+          webview: {
+            html: '',
+            cspSource: 'https://mock.csp',
+            postMessage: async () => true,
+            onDidReceiveMessage: msgEmitter.event,
+            asWebviewUri: (u: unknown) => u,
+          },
+          reveal: () => {},
+          onDidDispose: disposeEmitter.event,
+          dispose: () => disposeEmitter.fire(),
+        };
+      },
       createStatusBarItem() {
         return {
           text: '',
@@ -516,9 +533,9 @@ function loadBundledModule<T>(entryRelPath: string, mockVscode: unknown): T {
   return mod.exports;
 }
 
-// ==================== 测试 1：三处 MCP 35 工具清单 100% 对齐 ====================
+// ==================== 测试 1：三处 MCP 37 工具清单 100% 对齐 ====================
 
-test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.json) 精确为 35 项且名称、顺序、安全等级 100% 一致', () => {
+test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.json) 精确为 37 项且名称、顺序、安全等级 100% 一致', () => {
   const harness = createVscodeHarness();
   const agentBridgeMod = loadBundledModule<typeof import('../src/agent-bridge.ts')>(
     'packages/vscode-ext/src/agent-bridge.ts',
@@ -534,12 +551,12 @@ test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.js
   const cliTools = MAMBO_CLI_TOOLS;
   const pkgTools = pkg.contributes.languageModelTools;
 
-  assert.equal(extTools.length, 35, 'MAMBO_MCP_TOOLS 必须精确为 35 个工具');
-  assert.equal(cliTools.length, 35, 'MAMBO_CLI_TOOLS 必须精确为 35 个工具');
-  assert.equal(pkgTools.length, 35, 'package.json#languageModelTools 必须精确为 35 个工具');
+  assert.equal(extTools.length, 37, 'MAMBO_MCP_TOOLS 必须精确为 37 个工具');
+  assert.equal(cliTools.length, 37, 'MAMBO_CLI_TOOLS 必须精确为 37 个工具');
+  assert.equal(pkgTools.length, 37, 'package.json#languageModelTools 必须精确为 37 个工具');
 
   const seenNames = new Set<string>();
-  for (let i = 0; i < 35; i++) {
+  for (let i = 0; i < 37; i++) {
     const ext = extTools[i];
     const cli = cliTools[i];
     const lm = pkgTools[i];
@@ -564,7 +581,7 @@ test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.js
     );
   }
 
-  // 确认 7 个新增 MCP 工具均存在且 hajimi_live_watch 为 Level 2 物理安全强门禁
+  // 确认扩展 MCP 工具均存在且安全等级准确
   const requiredNewTools: Array<[string, 0 | 1 | 2]> = [
     ['hajimi_lsp_query', 0],
     ['hajimi_build_analyze', 0],
@@ -573,6 +590,8 @@ test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.js
     ['hajimi_live_watch', 2],
     ['hajimi_probe_manage', 0],
     ['hajimi_repro_bundle', 0],
+    ['hajimi_debug_session', 2],
+    ['hajimi_trace_query', 0],
   ];
   for (const [name, level] of requiredNewTools) {
     const hit = extTools.find((t) => t.name === name);
@@ -709,7 +728,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
 
   try {
     const exportsObj = await extMod.activate(mockContext as never);
-    assert.equal(exportsObj.toolCount, 35, 'activate 导出 toolCount 必须为 35');
+    assert.equal(exportsObj.toolCount, 37, 'activate 导出 toolCount 必须为 37');
 
     // 验证 package.json 全部 38 个命令均已真实注册
     const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
@@ -957,6 +976,13 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     );
     assert.equal(swdCloseCount, swdOpenCount, '写回完成后必须立刻 close() 释放探针');
 
+    // 4.5b hajimi_live_watch (export_csv)：零弹窗直接返回 CSV 历史样本
+    const lwCsv = await callJson('hajimi_live_watch', { action: 'export_csv', maxRows: 50 });
+    assert.equal(lwCsv.isError, false, 'export_csv 必须为 Level 0 只读放行');
+    assert.ok(String(lwCsv.data.csv).startsWith('timestamp_ms,id,expression,type,value'));
+    assert.ok(Number(lwCsv.data.rowCount) >= 2, '应导出前面采样与写回留存的至少 2 条 CSV 记录');
+    assert.ok(String(lwCsv.data.csv).includes('g_yaw_angle'));
+
     // 4.6 hajimi_probe_manage
     const probeList = await callJson('hajimi_probe_manage', { action: 'list' });
     assert.equal(probeList.isError, false);
@@ -1005,6 +1031,58 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     });
     assert.equal(reproInspectTampered.isError, true, '被篡改的现场包必须被 SHA-256 校验拦截');
     assert.equal(reproInspectTampered.data.errorCode, 'CHECKSUM_MISMATCH');
+
+    // 4.8 hajimi_debug_session：status 走 Level 0，start 与写命令走 Level 2 安全门禁
+    const dbgStatus = await callJson('hajimi_debug_session', { action: 'status' });
+    assert.equal(dbgStatus.isError, false, 'debug_session(status) 必须走 Level 0');
+    assert.equal(dbgStatus.data.active, false);
+
+    harness.setNextWarningChoice(undefined);
+    const dbgStartBlocked = await callJson('hajimi_debug_session', { action: 'start' });
+    assert.equal(dbgStartBlocked.isError, true, '用户拒绝 Level 2 门禁时 start 必须被拦截');
+    assert.equal(dbgStartBlocked.data.blocked, true);
+
+    const dbgExecWriteBlocked = await callJson('hajimi_debug_session', {
+      action: 'exec',
+      command: 'monitor reset halt',
+    });
+    assert.equal(dbgExecWriteBlocked.isError, true, '非只读 GDB 命令必须触发 Level 2 拦截');
+    assert.equal(dbgExecWriteBlocked.data.blocked, true);
+
+    const dbgExecReadOnlyNoSession = await callJson('hajimi_debug_session', {
+      action: 'exec',
+      command: 'disassemble /m main',
+    });
+    assert.equal(dbgExecReadOnlyNoSession.isError, true);
+    assert.equal(dbgExecReadOnlyNoSession.data.blocked, undefined, '只读 GDB 命令不应触发 Level 2 门禁拦截');
+
+    // 4.9 hajimi_trace_query：先注入真实 .pftrace，再用标准 SQL 查询
+    const { encodePerfettoTrace } = await import('../../core/src/perfetto-encoder.ts');
+    const samplePftrace = encodePerfettoTrace({
+      title: 'mambo-test',
+      processes: [{ pid: 1, name: 'mambo-test' }],
+      threads: [{ pid: 1, tid: 7, name: 'pid_loop' }],
+      tracks: [{ uuid: 7001, pid: 1, tid: 7, name: 'pid_loop' }],
+      slices: [
+        { trackUuid: 7001, name: 'imu_filter', category: 'ctrl', tsNs: 1000, durNs: 45_000, phase: 'complete' },
+        { trackUuid: 7001, name: 'imu_filter', category: 'ctrl', tsNs: 60_000, durNs: 75_000, phase: 'complete' },
+      ],
+    });
+    await exportsObj.perfettoView.loadTraceBuffer(samplePftrace, 'test-trace');
+
+    const sqlTables = await callJson('hajimi_trace_query', { sql: 'SHOW TABLES' });
+    assert.equal(sqlTables.isError, false);
+    assert.equal(sqlTables.data.rowCount, 8);
+
+    const sqlAgg = await callJson('hajimi_trace_query', {
+      sql: 'SELECT name, COUNT(*) AS cnt, MAX(dur) AS max_dur FROM slice GROUP BY name',
+    });
+    assert.equal(sqlAgg.isError, false);
+    const sqlRows = sqlAgg.data.rows as Array<{ name: string; cnt: number; max_dur: number }>;
+    assert.equal(sqlRows.length, 1);
+    assert.equal(sqlRows[0].name, 'imu_filter');
+    assert.equal(sqlRows[0].cnt, 2);
+    assert.equal(sqlRows[0].max_dur, 75_000);
   } finally {
     extMod.deactivate();
     for (const d of subscriptions) {
@@ -1018,4 +1096,74 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     (globalThis as { WebSocket?: unknown }).WebSocket = origWebSocket;
     (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel = origBroadcastChannel;
   }
+});
+
+test('5. isGdbConsoleCommandReadOnly 严格区分只读检视与写/控制命令', () => {
+  const harness = createVscodeHarness();
+  const gdbMod = loadBundledModule<typeof import('../src/gdb-debug-adapter.ts')>(
+    'packages/vscode-ext/src/gdb-debug-adapter.ts',
+    harness.mockVscode
+  );
+
+  for (const roCmd of [
+    'bt',
+    'bt full',
+    'where',
+    'info registers',
+    'info locals',
+    'info threads',
+    'disassemble /m main',
+    'disas $pc-16,+64',
+    'x/16i $pc',
+    'x/32wx 0x20000000',
+    'p g_tick',
+    'p/x *(uint32_t *)0xE000ED28',
+    'p sizeof(int)',
+    'list main',
+    'ptype g_tick',
+    'monitor threads',
+    '-stack-list-frames',
+    '-data-disassemble -s 0x08000000 -e 0x08000020 -- 0',
+  ]) {
+    assert.equal(gdbMod.isGdbConsoleCommandReadOnly(roCmd), true, `只读命令应判为 true: ${roCmd}`);
+  }
+
+  for (const rwCmd of [
+    'b main',
+    'hbreak src/main.c:12',
+    'c',
+    'continue',
+    'n',
+    'next',
+    'step',
+    'si',
+    'finish',
+    'delete 1',
+    'set var g_tick = 42',
+    'p g_tick = 42',
+    'p g_tick++',
+    'p motor_enable()',
+    'call motor_enable()',
+    'monitor reset halt',
+    'bt; continue',
+    '-exec-continue',
+    '-break-insert main',
+  ]) {
+    assert.equal(gdbMod.isGdbConsoleCommandReadOnly(rwCmd), false, `非只读命令必须判为 false: ${rwCmd}`);
+  }
+});
+
+test('6. build_gh_pages 渲染的 index.html 包含 AI 自发现元数据 (ai-connect.txt / llms.txt / JSON-LD / noscript)', async () => {
+  const pagesMod = await import('../../../scripts/build_gh_pages.mjs');
+  const html = pagesMod.renderStandaloneIndexHtml({
+    mamboId: 'captainkaz.hajimi-vscode',
+    plotterId: 'captainkaz.serial-plotter-vscode',
+    vscodeVersion: '1.151.1',
+  });
+  assert.ok(html.includes('href="./ai-connect.txt"'), 'index.html 必须链接 ./ai-connect.txt');
+  assert.ok(html.includes('href="./llms.txt"'), 'index.html 必须链接 ./llms.txt');
+  assert.ok(html.includes('application/ld+json'), 'index.html 必须包含 JSON-LD 结构化元数据');
+  assert.ok(html.includes('<noscript>'), 'index.html 必须包含供非 JS 抓取器读取的 noscript 区块');
+  assert.ok(html.includes('npx @hajimi/cli mcp'), 'index.html 必须提供 MCP 桥接命令');
+  assert.ok(html.includes('37 MCP Tools'), 'index.html 必须声明 37 个 MCP 工具');
 });

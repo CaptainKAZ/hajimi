@@ -590,6 +590,128 @@ function mapMiStopReasonToDap(miReason: string | undefined, signalName?: string)
 // VS Code 原生内联 GDB Debug Adapter
 // ============================================================================
 
+/**
+ * 判断一条 GDB 控制台或 MI 命令是否为严格只读检视操作（Level 0）。
+ * 任何可能改变目标执行状态、修改寄存器/内存、设置/删除断点、调用目标函数或复位硬件的命令
+ * 一律返回 false，由 MCP 路由层强制触发 Level 2 物理安全确认。
+ */
+export function isGdbConsoleCommandReadOnly(rawCommand: string): boolean {
+  const trimmed = rawCommand.trim();
+  if (!trimmed) return true;
+  // 禁止通过分号、换行拼接多条命令绕过白名单
+  if (/[\r\n;]/.test(trimmed)) return false;
+
+  // MI 命令模式（`-` 开头）
+  if (trimmed.startsWith('-')) {
+    const miVerb = trimmed.split(/\s+/)[0].toLowerCase();
+    const readonlyMiVerbs = new Set([
+      '-stack-list-frames',
+      '-stack-list-locals',
+      '-stack-list-variables',
+      '-stack-list-arguments',
+      '-stack-info-frame',
+      '-stack-info-depth',
+      '-thread-info',
+      '-thread-list-ids',
+      '-data-disassemble',
+      '-data-list-register-names',
+      '-data-list-register-values',
+      '-data-list-changed-registers',
+      '-data-read-memory-bytes',
+      '-break-list',
+      '-symbol-info-functions',
+      '-symbol-info-variables',
+      '-file-list-exec-source-files',
+      '-gdb-version',
+      '-gdb-show',
+    ]);
+    return readonlyMiVerbs.has(miVerb);
+  }
+
+  const parts = trimmed.split(/\s+/);
+  const head = parts[0].toLowerCase();
+  const rest = trimmed.slice(parts[0].length).trim();
+
+  // `x` 或 `x/16i $pc` 内存/指令检视
+  if (head === 'x' || head.startsWith('x/')) {
+    return true;
+  }
+
+  // `p` / `print`（支持 `p/x expr`）：禁止赋值、自增/自减以及目标函数调用
+  if (head === 'p' || head === 'print' || head.startsWith('p/') || head.startsWith('print/')) {
+    if (!rest) return false;
+    // 拦截赋值（排除 ==、!=、<=、>=）与自增自减
+    if (/(?:^|[^=!<>])=(?!=)|\+\+|--/.test(rest)) return false;
+    // 拦截 `ident(` 形式的目标函数调用（排除 C 类型强转如 `(uint32_t *)`、`(int)`、`sizeof(...)`）
+    const fnCallRe = /\b([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/g;
+    let m: RegExpExecArray | null;
+    while ((m = fnCallRe.exec(rest)) !== null) {
+      if (m[1] !== 'sizeof') return false;
+    }
+    return true;
+  }
+
+  // `monitor` 仅允许纯只读子命令，显式拒绝 reset/halt/resume/flash/erase 等
+  if (head === 'monitor' || head === 'mon') {
+    const sub = (parts[1] ?? '').toLowerCase();
+    return sub === 'threads' || sub === 'version' || sub === 'help' || sub === 'status';
+  }
+
+  // `info`、`show`、`help` 均为纯只读状态查询
+  if (head === 'info' || head === 'i' || head === 'show' || head === 'help') {
+    return true;
+  }
+
+  // 反汇编 / 调用栈 / 源码 / 类型检查 / 栈帧浏览（纯查询）
+  if (
+    head === 'bt' ||
+    head === 'backtrace' ||
+    head === 'where' ||
+    head === 'disassemble' ||
+    head === 'disas' ||
+    head === 'list' ||
+    head === 'l' ||
+    head === 'whatis' ||
+    head === 'ptype' ||
+    head === 'pwd' ||
+    head === 'frame' ||
+    head === 'f' ||
+    head === 'up' ||
+    head === 'down'
+  ) {
+    return true;
+  }
+
+  // `thread` 无参数时仅打印当前线程；带参数会切换上下文，保守放行纯查询，有参数需确认或使用 `info threads`
+  if (head === 'thread' && parts.length === 1) {
+    return true;
+  }
+
+  return false;
+}
+
+export interface AgentDebugSessionStatus {
+  active: boolean;
+  running: boolean;
+  stopped: boolean;
+  app: string;
+  board: SupportedBoardId;
+  isAttachMode: boolean;
+  currentThreadId: number;
+  lastStopReason: string;
+}
+
+export interface AgentGdbCommandResult {
+  ok: true;
+  command: string;
+  readOnly: boolean;
+  output: string;
+  running: boolean;
+  stopped: boolean;
+  currentThreadId: number;
+  lastStopReason: string;
+}
+
 export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
   private readonly _onDidSendMessage = new vscode.EventEmitter<vscode.DebugProtocolMessage>();
   readonly onDidSendMessage: vscode.Event<vscode.DebugProtocolMessage> = this._onDidSendMessage.event;
@@ -612,7 +734,10 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
   private targetRunning = false;
   private isAttachMode = false;
   private currentThreadId = 1;
+  private lastStopReason = '';
   private currentApp = '';
+  private agentConsoleCollector: ((text: string) => void) | null = null;
+  private agentCmdQueue: Promise<unknown> = Promise.resolve();
   private currentBoard: SupportedBoardId = 'robomaster_board_c';
   private nextSourceRef = 1;
   private readonly sourceRefByKey = new Map<string, number>();
@@ -657,6 +782,85 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
   /** 当前会话是否处于活跃状态 */
   isActive(): boolean {
     return this.sessionActive && !this.disposed;
+  }
+
+  /** 供 MCP `hajimi_debug_session(status)` 查询当前调试会话状态 */
+  getSessionStatus(): AgentDebugSessionStatus {
+    return {
+      active: this.isActive(),
+      running: this.targetRunning,
+      stopped: this.isActive() && !this.targetRunning,
+      app: this.currentApp,
+      board: this.currentBoard,
+      isAttachMode: this.isAttachMode,
+      currentThreadId: this.currentThreadId,
+      lastStopReason: this.lastStopReason,
+    };
+  }
+
+  /**
+   * 供 MCP `hajimi_debug_session(exec)` 直接执行 GDB 控制台命令或 MI 命令，
+   * 捕获完整的 `~`/`@`/`&` 文本输出返回给 Agent，同时透传到 VS Code Debug Console 保持透明可审计。
+   */
+  async executeAgentConsoleCommand(
+    rawCommand: string,
+    timeoutMs = 15_000
+  ): Promise<AgentGdbCommandResult> {
+    const command = rawCommand.trim();
+    if (!command) {
+      throw new Error('GDB 命令不能为空。');
+    }
+    if (!this.isActive() || !this.gdbProcess) {
+      throw new Error('当前没有活跃的 GDB 调试会话，请先调用 hajimi_debug_session({ action: "start" })。');
+    }
+
+    const runOne = async (): Promise<AgentGdbCommandResult> => {
+      const chunks: string[] = [];
+      const prevCollector = this.agentConsoleCollector;
+      this.agentConsoleCollector = (text: string) => {
+        chunks.push(text);
+        prevCollector?.(text);
+      };
+      const readOnly = isGdbConsoleCommandReadOnly(command);
+      this.emitOutput('console', `[AI GDB] > ${command}\n`);
+      try {
+        if (command.startsWith('-')) {
+          const miRes = await this.sendMiCommand(command, timeoutMs);
+          if (Object.keys(miRes.results).length > 0) {
+            chunks.push(JSON.stringify(miRes.results, null, 2));
+          } else if (chunks.length === 0) {
+            chunks.push(`^${miRes.resultClass}`);
+          }
+        } else {
+          await this.sendMiCommand(
+            `-interpreter-exec console ${quoteMiString(command)}`,
+            timeoutMs
+          );
+        }
+        // 非只读命令（如改写寄存器/内存/栈帧变量）在目标停核时主动刷新 VS Code 与侧边/下边栏面板
+        if (!readOnly && !this.targetRunning && this.isActive()) {
+          this.resetStopState();
+          this.sendEvent('invalidated', { areas: ['variables', 'stacks', 'threads'] });
+          this.deps.onTargetStopped?.('agent-gdb');
+        }
+        return {
+          ok: true,
+          command,
+          readOnly,
+          output: chunks.join('').trimEnd(),
+          running: this.targetRunning,
+          stopped: !this.targetRunning,
+          currentThreadId: this.currentThreadId,
+          lastStopReason: this.lastStopReason,
+        };
+      } finally {
+        this.agentConsoleCollector = prevCollector;
+      }
+    };
+
+    const next = this.agentCmdQueue.then(runOne, runOne);
+    this.agentCmdQueue = next.catch(() => undefined);
+    return next;
   }
 
   /** 目标 CPU 当前是否处于停核状态 */
@@ -2388,6 +2592,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         this.handleMiNotifyAsync(rec);
         return;
       case 'stream':
+        this.agentConsoleCollector?.(rec.text);
         if (rec.streamType === 'target') {
           this.emitOutput('stdout', rec.text);
         } else {
@@ -2449,6 +2654,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       const signalName = miString(rec.results['signal-name']);
       const bkptNo = miNumber(rec.results.bkptno);
       const { dapReason, description } = mapMiStopReasonToDap(miReason, signalName);
+      this.lastStopReason = miReason ?? dapReason;
 
       this.sendEvent('stopped', {
         reason: dapReason,
