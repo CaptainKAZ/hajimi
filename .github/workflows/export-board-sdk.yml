@@ -1,0 +1,203 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Reusable Export Mambo Board SDK
+
+on:
+  workflow_call:
+    inputs:
+      mambo_repo:
+        description: 'Firmware repository slug (defaults to caller repository)'
+        type: string
+        required: false
+        default: ''
+      mambo_ref:
+        description: 'Firmware ref/SHA to build (defaults to caller SHA)'
+        type: string
+        required: false
+        default: ''
+      sdk_release_tag:
+        description: 'Target release tag in caller repository'
+        type: string
+        required: false
+        default: 'web-sdk-latest'
+      build_tracing_sdks:
+        description: 'Also export optional -tracing Board SDK variants with CONFIG_SEGGER_SYSTEMVIEW=y'
+        type: boolean
+        required: false
+        default: true
+      hajimi_ref:
+        description: 'HAJIMI ref providing export_board_sdk.mjs & configs/tracing.conf'
+        type: string
+        required: false
+        default: 'main'
+
+permissions:
+  contents: write
+
+env:
+  HAJIMI_REPO: CaptainKAZ/hajimi
+  WASM_RELEASE_TAG: wasm-toolchain-v1
+
+jobs:
+  build-board-sdk:
+    name: Export Board SDK (${{ matrix.board }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: robomaster_board_c
+            sample: samples/motor/dji_m3508_demo
+          - board: robomaster_board_a
+            sample: samples/motor/dji_m3508_demo
+          - board: dm_mc02
+            sample: samples/motor/dm_demo
+    steps:
+      - name: Checkout HAJIMI exporter scripts
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.HAJIMI_REPO }}
+          ref: ${{ inputs.hajimi_ref || 'main' }}
+          path: hajimi
+          persist-credentials: false
+
+      - name: Checkout firmware repository
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.mambo_repo || github.repository }}
+          ref: ${{ inputs.mambo_ref || github.sha }}
+          path: mambo
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Zephyr host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git cmake ninja-build gperf ccache dfu-util \
+            device-tree-compiler wget python3-dev python3-pip \
+            python3-setuptools python3-wheel xz-utils file make \
+            gcc gcc-multilib g++-multilib libsdl2-dev libmagic1
+          pip install --upgrade pip west
+
+      - name: Cache Zephyr SDK
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/ccache
+            ~/.local/share/zephyr-sdk
+            ~/.cmake/packages/Zephyr-sdk
+          key: ${{ runner.os }}-zephyr-sdk-${{ hashFiles('mambo/west.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-zephyr-sdk-
+
+      - name: Initialize West workspace & install Zephyr SDK
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          west init -l mambo
+          west update
+          pip install -r zephyr/scripts/requirements.txt
+          west zephyr-export
+          sdk_dir="$HOME/.local/share/zephyr-sdk/zephyr-sdk-$(cat zephyr/SDK_VERSION)"
+          if [ -f "$sdk_dir/sdk_version" ]; then
+            export ZEPHYR_SDK_INSTALL_DIR="$sdk_dir"
+          fi
+          west sdk install --install-base ~/.local/share/zephyr-sdk \
+            -t arm-zephyr-eabi \
+            --personal-access-token "$GITHUB_TOKEN"
+
+      - name: Build baseline firmware & export 3-tier Board SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "${{ runner.temp }}/wasm-cache"
+          gh release download "${{ env.WASM_RELEASE_TAG }}" \
+            --repo "${{ env.HAJIMI_REPO }}" \
+            --dir "${{ runner.temp }}/wasm-cache" \
+            --pattern "llvm-arm.wasm.gz" \
+            --pattern "clang-res-bundle.json.gz" \
+            --clobber || true
+
+          WASM_ARGS=()
+          if [ -f "${{ runner.temp }}/wasm-cache/llvm-arm.wasm.gz" ]; then
+            gzip -dc "${{ runner.temp }}/wasm-cache/llvm-arm.wasm.gz" > "${{ runner.temp }}/wasm-cache/llvm-arm.wasm"
+            WASM_ARGS+=(--wasm "${{ runner.temp }}/wasm-cache/llvm-arm.wasm")
+          fi
+          if [ -f "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz" ]; then
+            WASM_ARGS+=(--clang-res "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz")
+          fi
+
+          west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-std
+          node hajimi/scripts/export_board_sdk.mjs \
+            --workspace . \
+            --board ${{ matrix.board }} \
+            --build-dir build-std \
+            --out "out-sdk/${{ matrix.board }}" \
+            "${WASM_ARGS[@]}"
+
+          if [ "${{ inputs.build_tracing_sdks }}" != "false" ]; then
+            west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-trace \
+              -- -DEXTRA_CONF_FILE="${{ github.workspace }}/hajimi/configs/tracing.conf"
+            node hajimi/scripts/export_board_sdk.mjs \
+              --workspace . \
+              --board ${{ matrix.board }} \
+              --build-dir build-trace \
+              --out "out-sdk/${{ matrix.board }}-tracing" \
+              "${WASM_ARGS[@]}"
+          fi
+
+          mkdir -p tarballs
+          for dir in out-sdk/*; do
+            [ -d "$dir" ] || continue
+            name=$(basename "$dir")
+            tar -C out-sdk -czf "tarballs/sdk-${name}.tar.gz" "${name}"
+          done
+
+      - name: Upload Board SDK tarball artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-${{ matrix.board }}
+          path: tarballs/sdk-*.tar.gz
+          retention-days: 7
+
+  publish-board-sdks:
+    name: Publish ${{ inputs.sdk_release_tag || 'web-sdk-latest' }} Release
+    needs: [build-board-sdk]
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Download all Board SDK artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: sdk-all
+          pattern: sdk-*
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS.txt
+        run: |
+          cd sdk-all
+          sha256sum sdk-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Publish Board SDK release in caller repository
+        uses: softprops/action-gh-release@v2
+        with:
+          make_latest: false
+          tag_name: ${{ inputs.sdk_release_tag || 'web-sdk-latest' }}
+          name: Mambo Web Board SDK (Latest)
+          body: |
+            Prebuilt 3-tier Zephyr Board SDKs for `robomaster_board_c`, `robomaster_board_a`, and `dm_mc02` (standard + `-tracing` variants), consumed by [HAJIMI Web IDE](https://github.com/CaptainKAZ/hajimi).
+          files: |
+            sdk-all/sdk-*.tar.gz
+            sdk-all/SHA256SUMS.txt
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

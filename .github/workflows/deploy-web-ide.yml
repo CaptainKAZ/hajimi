@@ -97,16 +97,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           needs_bootstrap="false"
-          sdk_source_repo="${{ github.repository }}"
-          if ! gh release view "${{ env.SDK_RELEASE_TAG }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            if gh release view "${{ env.SDK_RELEASE_TAG }}" --repo "${{ env.UPSTREAM_FALLBACK_REPO }}" >/dev/null 2>&1; then
-              echo "Using mirrored fallback Board SDK release from ${{ env.UPSTREAM_FALLBACK_REPO }}"
-              sdk_source_repo="${{ env.UPSTREAM_FALLBACK_REPO }}"
+          mambo_repo="${{ steps.pins.outputs.mambo_repo }}"
+          sdk_source_repo="${mambo_repo}"
+          # Prefer Board SDK published directly by upstream firmware repo (ttwards/mambo),
+          # falling back to local repository release if upstream has not published yet.
+          if ! gh release view "${{ env.SDK_RELEASE_TAG }}" --repo "${mambo_repo}" >/dev/null 2>&1; then
+            if gh release view "${{ env.SDK_RELEASE_TAG }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+              sdk_source_repo="${{ github.repository }}"
             else
-              echo "Missing Board SDK release: ${{ env.SDK_RELEASE_TAG }}"
+              echo "Missing Board SDK release ${SDK_RELEASE_TAG} in both ${mambo_repo} and ${{ github.repository }}"
               needs_bootstrap="true"
             fi
           fi
+          echo "Using Board SDK release from: ${sdk_source_repo}"
           echo "needs_bootstrap=${needs_bootstrap}" >> "$GITHUB_OUTPUT"
           echo "sdk_source_repo=${sdk_source_repo}" >> "$GITHUB_OUTPUT"
 
