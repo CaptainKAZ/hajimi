@@ -41,6 +41,7 @@
 - [Architecture & Full User Guide (中文)](docs/web-ide.md)
 - [35 MCP Tools & Terminal Reference (中文)](docs/web-ide-mcp.md)
 - [Plain-Text AI Agent Connect Guide](docs/web-ide-ai-connect.txt)
+- [Contributing Guide](CONTRIBUTING.md)
 
 ---
 
@@ -60,4 +61,5 @@ node scripts/verify_clean_provenance.mjs
 
 - **Upstream Firmware**: [ttwards/mambo](https://github.com/ttwards/mambo)
 - **Companion Plotter**: [CaptainKAZ/web-serial-plotter](https://github.com/CaptainKAZ/web-serial-plotter)
+- **Contributing**: Pull requests and issues are welcome — please see [CONTRIBUTING.md](CONTRIBUTING.md).
 - **License**: [Apache License 2.0](LICENSE)

@@ -93,6 +93,7 @@
 | **[完整架构与使用手册](docs/web-ide.md)** | 进阶开发者 / 维护者 | Wasm 工具链、三层 Board SDK、Web Shell、GDB/Perfetto 与离线 PWA 详解 |
 | **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 35 个 MCP 工具协议、安全门禁分级与 `HAJIMI West` / ARM `binutils` 命令大全 |
 | **[AI Agent 直连纯文本手册](docs/web-ide-ai-connect.txt)** | Claude / Cursor / Codex | 可直接投喂给 AI Agent 的无格式接入与排障速查表 |
+| **[贡献指南](CONTRIBUTING.md)** | 贡献者 / 社区开发者 | 开发环境搭建、分支与提交规范、测试验证与供应链红线 |
 
 ---
 
@@ -127,4 +128,5 @@ node scripts/verify_clean_provenance.mjs
 
 - **上游固件框架**：[ttwards/mambo](https://github.com/ttwards/mambo)（Modular Actuator Manager and Bus Orchestrator）
 - **配套示波器扩展**：[CaptainKAZ/web-serial-plotter](https://github.com/CaptainKAZ/web-serial-plotter)（ARES Plotter）
+- **参与贡献**：欢迎提交 Issue 与 Pull Request，提交前请阅读 [贡献指南 (CONTRIBUTING.md)](CONTRIBUTING.md)。
 - **开源协议**：本项目采用 [Apache License 2.0](LICENSE) 开源。
