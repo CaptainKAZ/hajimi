@@ -29,6 +29,10 @@ flowchart LR
 1. 使用桌面端 **Chrome** 或 **Edge**（推荐 Chromium 137+，完整支持 WebUSB、WebHID、File System Access 与 Web GDB 所需 JSPI）。
 2. 直接访问 **[HAJIMI Web IDE](https://captainkaz.github.io/hajimi/)**。站点采用无 COI 首屏直开架构，无需反复刷新即可进入标准 VS Code Web 工作台。
 
+<p align="center">
+  <img src="../assets/web-ide/workbench-overview.png" width="920" alt="HAJIMI Web IDE 开箱工作台总览实拍">
+</p>
+
 花 10 秒认识工作台的 4 个核心区域：
 
 - **最左侧活动栏**：包含资源管理器、搜索、运行与调试（Web GDB + CMSIS-SVD）、**HAJIMI**（`HAJIMI Control` 快捷面板 + `Live Watch (SWD)` 实时变量监视）以及 **ARES Plotter** 示波器侧边栏。
@@ -76,6 +80,10 @@ HAJIMI Web IDE 支持 **三种工作模式**，按你的使用场景任选其一
 
 1. 输入应用名（如 `my_first_motor`），向导会自动在 `apps/my_first_motor/` 生成开箱即可编译且满足仓库规范（带 SPDX 头与 `west.yml`）的标准六件套：`CMakeLists.txt`、`prj.conf`、`app.overlay`、`src/main.c`、`west.yml`、`README.md`；
 2. 可一键选择 **「同时在 GitHub 自动新建公开/私有独立仓库」**（会自动初始化并推送模板，且生成一条队友点开即用的 `?repo=<你的账号>/<仓库名>` Web IDE 直达链接，后续 `Commit & PR` 会自动路由回你的独立仓）或 **「仅在本地工作区新建」**。
+
+<p align="center">
+  <img src="../assets/web-ide/tutorial-new-app-wizard.png" width="920" alt="HAJIMI 一键新建 Mambo App 与自动创建 GitHub 仓库向导实拍">
+</p>
 
 > 如果你偏好纯命令行手动复制模板，也依然可以直接执行：
 > ```shell
@@ -168,6 +176,10 @@ west build -b robomaster_board_c apps/my_first_motor
 6. **跨仓全局符号搜索（`Ctrl+T`）**：横跨 Mambo 与 Zephyr/HAL 源码瞬间检索任意函数或类型。
 7. **全工程引用查找（`Shift+F12`）** + **保存即 Clang 真实语义检查**：每次保存都会自动运行 Wasm Clang `-fsyntax-only` 并把精确行列报错写入底部 `Problems` 面板。
 
+<p align="center">
+  <img src="../assets/web-ide/zephyr-tree-lsp-override.png" width="920" alt="Zephyr 底层只读懒加载树（SD/RO 教学角标）与 k_uptime_get_32 F12 直跳 kernel.h 实拍">
+</p>
+
 ### 3.3 可视化修改 Kconfig 与排查引脚/DMA 冲突
 
 写驱动和调外设时，不必死记几千个配置名和引脚复用表：
@@ -181,7 +193,11 @@ west build -b robomaster_board_c apps/my_first_motor
    - 右侧一眼看清所有启用的外设详情（如 `SPI1 -> bmi08x (8 MHz, PC4 EXTI4)`、`CAN1`、`USART1 DMA2`），**物理引脚复用冲突与 DMA Stream 冲突会直接标红预警**；点击任意引脚或外设卡片即可直跳 `zephyr.dts` 对应源码行。
 
 <p align="center">
-  <img src="../assets/web-ide/menuconfig-console-pwa.png" width="920" alt="Kconfig Menuconfig、Target Console 与 HAJIMI Control 侧边栏实拍">
+  <img src="../assets/web-ide/menuconfig-console-pwa.png" width="920" alt="Kconfig Menuconfig 可视化配置与增量构建终端实拍">
+</p>
+
+<p align="center">
+  <img src="../assets/web-ide/pinout-bga-dts.png" width="920" alt="STM32F407IGH6 UFBGA176+25 真物理封装 Pinout 与 DTS 引脚/DMA 冲突检视实拍">
 </p>
 
 ### 3.4 进阶：怀疑底层驱动有 Bug？一键解锁 SDK Override 验证
@@ -280,17 +296,29 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 如果板子跑着跑着进了 HardFault 死机，先别急着按复位键！点击 **`Crash Inspector`**（或执行 `west fault-dump`）：
 - 一键读取 `CFSR`/`HFSR`/`DFSR`/`MMFAR`/`BFAR`/`SHCSR` 与 Cortex-M 异常压栈帧（自动识别 MSP/PSP 与 FPU 扩展栈帧），结合 `zephyr.elf` 反解多帧可点击源码调用栈，并直接给出中文病因与修复建议（如空指针解引用、栈溢出、除零、非法指令）。
 
-#### ② 浏览器原生 Web GDB 17.2 + CMSIS-SVD + Zephyr RTOS 多线程视图
+<p align="center">
+  <img src="../assets/web-ide/crash-inspector.png" width="920" alt="HAJIMI Crash Inspector 硬件崩溃诊断台实拍">
+</p>
+
+#### ② 浏览器原生 Web GDB 17.2 + 同步反汇编 + CMSIS-SVD + 下边栏 Hex Memory & RTOS Threads
 需要设断点单步跟代码、查外设寄存器或看哪个线程卡死时：
 
 1. 在 `HAJIMI Control` 勾选 **`--debug`**，点击 **`Debug (F5)`**（或在终端执行 `west debug`），确认 24V 断电安全弹窗。
 2. 停核期间自动冻结 STM32 `DBGMCU` 定时器与看门狗，防止 PWM 输出锁死飞车。
 3. 体验完整桌面级硬件调试：
-   - **硬件断点 / DWT 数据观察点 / 复杂 C 悬停**：在编辑器行号左侧打红点，鼠标浮在 `motors[i]->pid.out` 等复杂表达式上直接看真实值；
-   - **Zephyr RTOS 多线程视图**：左侧 `CALL STACK` 列出所有 Zephyr 线程的名称、状态（`RUNNING`/`READY`/`PENDING`/`SLEEPING`）、优先级与实时栈使用率；**直接点击任意休眠线程（如 `main`）即可还原寄存器并展开它的完整 C 调用栈**！在 `Debug Console` 中还能输入 `monitor threads` 打印完整线程表；
-   - **CMSIS-SVD 外设寄存器树**：在 `Run and Debug` 侧边栏展开 **`HAJIMI: Peripherals (SVD)`**，直接解码 TIM / CAN / SPI / DMA / GPIO 每一位域枚举，单步变化自动高亮；
-   - **自动追入 Zephyr 内核源码**：暂停在内核或中断函数时自动打开 `hajimi-fs:/zephyr/...` 并带完整彩色语法高亮。
-4. **退出必做**：按 `Shift+F5` 结束调试后，看一眼左下角 `USB 状态栏`，确认回到 `USB: 探针空闲` 或点击释放确认 `0 个打开句柄`。
+   - **硬件断点 / 源码同步反汇编 / 复杂 C 悬停**：在编辑器行号左侧打红点，点击调试条图标打开并排 `Disassembly` 反汇编与源码联动高亮，鼠标浮在复杂表达式上直接看真实值；
+   - **寄存器变化高亮 & 非停核 Live Watch**：左侧 `HAJIMI: Registers` 支持 Hex/Dec/Bin 切换与单步变化高亮，`HAJIMI: Live Watch` 支持运行时非停核轮询与安全写入；
+   - **Zephyr RTOS 多线程 & 下边栏 `RTOS Threads`**：左侧 `CALL STACK` 与下边栏 `RTOS Threads` 列出全部 Zephyr 线程的状态、优先级与 `0xAA` 历史最高栈水位进度条；直接点击任意休眠线程即可还原寄存器并展开调用栈；
+   - **CMSIS-SVD 外设位域 & 下边栏 `Hex Memory`**：左侧 `HAJIMI: Peripherals (SVD)` 逐位解码 RCC / TIM / CAN / SPI / DMA / GPIO 寄存器位域，下边栏 `Hex Memory` 实时检视 SRAM/外设十六进制与小端解码。
+4. **退出必做**：按 `Shift+F5` 结束调试后，看一眼左下角 `USB 状态栏`，确认回到 `USB: 探针空闲` / `USB: 探针已释放`。
+
+<p align="center">
+  <img src="../assets/web-ide/web-gdb-debug-full.png" width="920" alt="HAJIMI Web GDB 17.2 真机断点、同步反汇编、Registers 高亮与下边栏 RTOS Threads 栈水位实拍">
+</p>
+
+<p align="center">
+  <img src="../assets/web-ide/web-gdb-hex-svd.png" width="920" alt="HAJIMI CMSIS-SVD RCC 外设位域解码与下边栏 Hex Memory SRAM 实时检视实拍">
+</p>
 
 ---
 
@@ -329,7 +357,7 @@ npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
 
 > **安全边界**：所有写入目标板、烧录、停核或复位动作均强制经过 `HardwareArbiter` Level 1 / Level 2 浏览器原生模态确认，AI 永远无法在未经你点头的情况下偷偷驱动硬件。
 > - **给 AI 直接阅读的纯文本直连接入与排障手册**（可直接复制或投喂给任意 Agent）：[web-ide-ai-connect.txt](web-ide-ai-connect.txt)
-> - **完整 35 工具 MCP 契约与示例**：[skills/mambo/references/web-ide-mcp.md](../../skills/mambo/references/web-ide-mcp.md)
+> - **完整 35 工具 MCP 契约与示例**：[web-ide-mcp.md](web-ide-mcp.md)
 
 ---
 

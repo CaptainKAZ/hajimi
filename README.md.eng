@@ -18,6 +18,10 @@
   Zero-install, 100% static, AI-native embedded Web IDE for <a href="https://github.com/ttwards/mambo">Mambo</a> &amp; Zephyr RTOS.
 </p>
 
+<p align="center">
+  <img src="assets/web-ide/workbench-overview.png" width="920" alt="HAJIMI Web IDE Live Workbench">
+</p>
+
 ---
 
 ## Highlights

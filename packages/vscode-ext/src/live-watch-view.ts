@@ -787,25 +787,30 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
       flex-direction: column;
     }
     .toolbar {
-      padding: 8px;
+      padding: 6px 8px;
       border-bottom: 1px solid var(--vscode-panel-border);
       background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
       display: flex;
       flex-direction: column;
-      gap: 6px;
+      gap: 5px;
       flex-shrink: 0;
     }
     .row {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 4px;
+      flex-wrap: nowrap;
+      min-width: 0;
+    }
+    .row.wrap {
       flex-wrap: wrap;
     }
-    .grow { flex: 1 1 120px; min-width: 0; }
+    .spacer { flex: 1 1 auto; min-width: 0; }
+    .grow { flex: 1 1 80px; min-width: 0; }
     input[type="text"], select {
-      height: 24px;
-      padding: 2px 6px;
-      font-size: 11.5px;
+      height: 23px;
+      padding: 1px 5px;
+      font-size: 11px;
       background: var(--vscode-input-background);
       color: var(--vscode-input-foreground);
       border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
@@ -815,21 +820,37 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
     input[type="text"]:focus, select:focus {
       border-color: var(--vscode-focusBorder, #007acc);
     }
+    .rate-sel {
+      width: 68px;
+      flex-shrink: 0;
+      font-variant-numeric: tabular-nums;
+    }
     button {
-      height: 24px;
-      padding: 0 8px;
+      height: 23px;
+      padding: 0 7px;
       border: none;
       border-radius: 3px;
       cursor: pointer;
-      font-size: 11.5px;
+      font-size: 11px;
       font-weight: 500;
       display: inline-flex;
       align-items: center;
       justify-content: center;
       gap: 4px;
       white-space: nowrap;
+      flex-shrink: 0;
       background: var(--vscode-button-secondaryBackground);
       color: var(--vscode-button-secondaryForeground);
+    }
+    button.ghost {
+      padding: 0 5px;
+      background: transparent;
+      color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+      border: 1px solid var(--vscode-panel-border);
+    }
+    button.ghost:hover:not(:disabled) {
+      color: var(--vscode-foreground);
+      background: var(--vscode-list-hoverBackground);
     }
     button:hover:not(:disabled) {
       background: var(--vscode-button-secondaryHoverBackground);
@@ -847,13 +868,13 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
       border: 1px solid rgba(56, 161, 105, 0.55);
     }
     button.icon-btn {
-      width: 22px;
-      height: 22px;
+      width: 20px;
+      height: 20px;
       padding: 0;
-      font-size: 12px;
+      font-size: 11px;
       background: transparent;
       color: var(--vscode-foreground);
-      opacity: 0.78;
+      opacity: 0.72;
     }
     button.icon-btn:hover {
       opacity: 1;
@@ -863,11 +884,12 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
       color: var(--vscode-errorForeground, #f14c4c);
     }
     .pulse-dot {
-      width: 7px;
-      height: 7px;
+      width: 6px;
+      height: 6px;
       border-radius: 50%;
       background: var(--vscode-descriptionForeground, #888);
       display: inline-block;
+      flex-shrink: 0;
     }
     .pulse-dot.active {
       background: var(--vscode-charts-green, #4ec9b0);
@@ -878,28 +900,6 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
       0% { box-shadow: 0 0 0 0 rgba(78, 201, 176, 0.65); }
       70% { box-shadow: 0 0 0 6px rgba(78, 201, 176, 0); }
       100% { box-shadow: 0 0 0 0 rgba(78, 201, 176, 0); }
-    }
-    .rate-pills {
-      flex-wrap: wrap;
-      display: inline-flex;
-      border: 1px solid var(--vscode-panel-border);
-      border-radius: 3px;
-      overflow: hidden;
-    }
-    .rate-pill {
-      height: 22px;
-      padding: 0 6px;
-      border-radius: 0;
-      font-size: 11px;
-      font-variant-numeric: tabular-nums;
-      background: transparent;
-      color: var(--vscode-foreground);
-      opacity: 0.75;
-    }
-    .rate-pill.active {
-      opacity: 1;
-      background: var(--vscode-button-background);
-      color: var(--vscode-button-foreground);
     }
     .notice {
       display: none;
@@ -916,35 +916,29 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
     .main {
       flex: 1;
       min-height: 0;
-      overflow: auto;
+      overflow-y: auto;
+      overflow-x: hidden;
     }
-    table {
-      width: 100%;
-      border-collapse: collapse;
-      table-layout: fixed;
+    .watch-list {
+      display: flex;
+      flex-direction: column;
       font-variant-numeric: tabular-nums;
     }
-    thead th {
-      position: sticky;
-      top: 0;
-      z-index: 2;
-      text-align: left;
-      font-size: 10.5px;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
-      padding: 5px 6px;
-      background: var(--vscode-sideBarSectionHeader-background, var(--vscode-editorWidget-background));
+    .watch-card {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      padding: 6px 8px;
       border-bottom: 1px solid var(--vscode-panel-border);
-      color: var(--vscode-descriptionForeground, var(--vscode-foreground));
     }
-    tbody td {
-      padding: 5px 6px;
-      border-bottom: 1px solid var(--vscode-panel-border);
-      vertical-align: middle;
-    }
-    tbody tr:hover {
+    .watch-card:hover {
       background: var(--vscode-list-hoverBackground);
+    }
+    .watch-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
     }
     .sym-name {
       font-family: var(--mambo-mono-font);
@@ -953,31 +947,55 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
+      flex: 1 1 auto;
+      min-width: 0;
+    }
+    .watch-meta {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      min-width: 0;
     }
     .sym-addr {
       font-family: var(--mambo-mono-font);
       font-size: 10px;
-      opacity: 0.68;
-      margin-top: 1px;
+      opacity: 0.65;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .type-sel {
-      width: 100%;
-      height: 21px;
-      font-size: 10.5px;
+      width: 58px;
+      height: 19px;
+      font-size: 10px;
       padding: 0 3px;
       font-family: var(--mambo-mono-font);
+      flex-shrink: 0;
+    }
+    .speed-btn {
+      height: 19px;
+      padding: 0 5px;
+      font-size: 10px;
+      border-radius: 3px;
+      background: transparent;
+      border: 1px solid var(--vscode-panel-border);
+      color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+      flex-shrink: 0;
+    }
+    .speed-btn.fast {
+      color: var(--vscode-charts-blue, #3794ff);
+      border-color: rgba(55, 148, 255, 0.45);
     }
     .val-cell {
       font-family: var(--mambo-mono-font);
       font-size: 12px;
       font-weight: 600;
       border-radius: 3px;
-      padding: 2px 4px;
-      display: inline-block;
-      max-width: 100%;
+      padding: 1px 4px;
+      max-width: 110px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
+      flex-shrink: 0;
       transition: background-color 0.45s ease;
     }
     .val-cell.changed {
@@ -988,7 +1006,7 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
     .val-cell.err {
       color: var(--vscode-errorForeground, #f14c4c);
       font-weight: 500;
-      font-size: 11px;
+      font-size: 10.5px;
     }
     @keyframes valFlash {
       0% { background: rgba(245, 158, 11, 0.55); }
@@ -996,23 +1014,27 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
     }
     .sparkline-svg {
       display: block;
-      width: 68px;
-      height: 20px;
+      flex: 1 1 36px;
+      min-width: 32px;
+      max-width: 96px;
+      height: 18px;
     }
     .actions-wrap {
       display: inline-flex;
       align-items: center;
-      gap: 2px;
-    }
-    .write-row td {
-      background: var(--vscode-editorWidget-background);
-      padding: 6px 8px;
+      gap: 1px;
+      flex-shrink: 0;
     }
     .write-box {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-wrap: wrap;
+      margin-top: 2px;
+      padding: 5px 6px;
+      border-radius: 3px;
+      background: var(--vscode-editorWidget-background);
+      border: 1px solid var(--vscode-panel-border);
     }
     .l2-tag {
       font-size: 10px;
@@ -1084,59 +1106,47 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
 </head>
 <body>
   <div class="toolbar">
-    <div class="row">
+    <div class="row wrap">
       <button id="togglePollBtn" class="primary" title="非停核 SWD 后台轮询变量值">
         <span id="pollDot" class="pulse-dot"></span>
         <span id="pollBtnLabel">启动轮询</span>
       </button>
-      <div class="rate-pills" id="ratePills" role="group" aria-label="采样频率">
-        <button class="rate-pill" data-rate="1">1 Hz</button>
-        <button class="rate-pill" data-rate="5">5 Hz</button>
-        <button class="rate-pill active" data-rate="10">10 Hz</button>
-        <button class="rate-pill" data-rate="20">20 Hz</button>
-        <button class="rate-pill" data-rate="50">50 Hz</button>
-        <button class="rate-pill" data-rate="100">100 Hz</button>
-        <button class="rate-pill" data-rate="200">200 Hz</button>
-        <button class="rate-pill" data-rate="max">Max</button>
-      </div>
-      <div class="row">
-        <button id="plot" title="高速变量按表格顺序转发至 Plotter 的 Default 协议">Plotter</button>
-        <button id="csv">导出 CSV</button>
-      </div>
-      <button id="clearBtn" title="清空所有监视项">清空</button>
+      <select id="rateSelect" class="rate-sel" aria-label="采样频率" title="采样频率">
+        <option value="1">1 Hz</option>
+        <option value="5">5 Hz</option>
+        <option value="10" selected>10 Hz</option>
+        <option value="20">20 Hz</option>
+        <option value="50">50 Hz</option>
+        <option value="100">100 Hz</option>
+        <option value="200">200 Hz</option>
+        <option value="max">Max</option>
+      </select>
+      <span class="spacer"></span>
+      <button id="plot" class="ghost" title="高速变量按列表顺序转发至 Plotter 的 Default 协议">Plotter</button>
+      <button id="csv" class="ghost" title="导出已采样的 CSV 数据">CSV</button>
+      <button id="clearBtn" class="ghost" title="清空所有监视项">清空</button>
     </div>
     <div class="row">
       <input
         id="exprInput"
         class="grow"
         type="text"
-        placeholder="输入表达式，如 g_imu_hz、motors[0].rpm"
+        placeholder="输入符号或地址，如 g_tick"
       />
-      <button id="addBtn" class="primary">添加</button>
-      <button id="pickElfBtn" title="从已编译 zephyr.elf 符号表中检索添加">从 ELF 选择符号</button>
+      <button id="addBtn" class="primary" title="添加表达式">添加</button>
+      <button id="pickElfBtn" title="从 ELF 选择符号">ELF</button>
     </div>
   </div>
 
   <div id="noticeBar" class="notice"></div>
 
   <div class="main">
-    <table id="watchTable">
-      <thead>
-        <tr>
-          <th style="width: 34%;">变量 / 地址</th>
-          <th style="width: 17%;">类型</th>
-          <th style="width: 21%;">实时值</th>
-          <th style="width: 16%;">趋势</th>
-          <th style="width: 12%;">操作</th>
-        </tr>
-      </thead>
-      <tbody id="watchBody"></tbody>
-    </table>
+    <div id="watchList" class="watch-list"></div>
 
     <div id="emptyState" class="empty-state">
       <div class="empty-title">Live Watch 非停核实时监视</div>
       <p class="empty-desc">
-        在电机与 IMU 高速运行期间通过 SWD 零停核读取 SRAM 符号值，支持实时 Sparkline 趋势曲线与 Level 2 安全写入。
+        在运行期间通过 SWD 零停核读取 SRAM 符号值，支持 Sparkline 趋势曲线与 Level 2 安全写入。
       </p>
       <button id="emptyPickBtn" class="primary">从 ELF 选择符号</button>
       <div class="quick-chips">
@@ -1148,7 +1158,7 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
   </div>
 
   <div class="statusbar">
-    <span class="status-pill" id="rateStatus">采样频率: 10 Hz · 空闲</span>
+    <span class="status-pill" id="rateStatus">10 Hz · 空闲</span>
     <span class="status-pill" id="probeStatus">探针: 未连接探针</span>
   </div>
 
@@ -1160,15 +1170,14 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
         togglePollBtn: document.getElementById('togglePollBtn'),
         pollDot: document.getElementById('pollDot'),
         pollBtnLabel: document.getElementById('pollBtnLabel'),
-        ratePills: document.getElementById('ratePills'),
+        rateSelect: document.getElementById('rateSelect'),
         clearBtn: document.getElementById('clearBtn'),
         exprInput: document.getElementById('exprInput'),
         addBtn: document.getElementById('addBtn'),
         pickElfBtn: document.getElementById('pickElfBtn'),
         emptyPickBtn: document.getElementById('emptyPickBtn'),
         noticeBar: document.getElementById('noticeBar'),
-        watchTable: document.getElementById('watchTable'),
-        watchBody: document.getElementById('watchBody'),
+        watchList: document.getElementById('watchList'),
         emptyState: document.getElementById('emptyState'),
         rateStatus: document.getElementById('rateStatus'),
         probeStatus: document.getElementById('probeStatus'),
@@ -1191,10 +1200,8 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
         vscode.postMessage({ type: 'togglePolling' });
       });
 
-      els.ratePills.querySelectorAll('.rate-pill').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          vscode.postMessage({ type: 'setRate', rateHz: btn.dataset.rate });
-        });
+      els.rateSelect.addEventListener('change', () => {
+        vscode.postMessage({ type: 'setRate', rateHz: els.rateSelect.value });
       });
 
       els.clearBtn.addEventListener('click', () => {
@@ -1280,9 +1287,7 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
         document.getElementById('plot').textContent = st.plotting ? '停止转发' : 'Plotter';
         els.pollBtnLabel.textContent = st.polling ? '停止轮询' : '启动轮询';
 
-        els.ratePills.querySelectorAll('.rate-pill').forEach((btn) => {
-          btn.classList.toggle('active', btn.dataset.rate === String(st.rateHz));
-        });
+        els.rateSelect.value = String(st.rateHz);
 
         if (st.statusMessage) {
           els.noticeBar.className = 'notice visible ' + (st.statusLevel || 'info');
@@ -1298,47 +1303,25 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
         els.probeStatus.textContent = '探针: ' + (st.probeName || '未连接探针');
 
         const entries = Array.isArray(st.entries) ? st.entries : [];
-        els.watchTable.style.display = entries.length > 0 ? 'table' : 'none';
+        els.watchList.style.display = entries.length > 0 ? 'flex' : 'none';
         els.emptyState.style.display = entries.length > 0 ? 'none' : 'block';
 
-        if (editingId && entries.some(e => e.id === editingId) && els.watchBody.querySelector('input')) return;
-        els.watchBody.textContent = '';
+        if (editingId && entries.some(e => e.id === editingId) && els.watchList.querySelector('input')) return;
+        els.watchList.textContent = '';
         for (const item of entries) {
-          const tr = document.createElement('tr');
+          const card = document.createElement('div');
+          card.className = 'watch-card';
 
-          // 1. 变量名 / 地址
-          const tdName = document.createElement('td');
+          // 第 1 行：变量名 | 醒目实时值 | 编辑/删除
+          const top = document.createElement('div');
+          top.className = 'watch-top';
+
           const nameEl = document.createElement('div');
           nameEl.className = 'sym-name';
           nameEl.textContent = item.expression;
           nameEl.title = item.expression;
-          const addrEl = document.createElement('div');
-          addrEl.className = 'sym-addr';
-          addrEl.textContent = item.addressHex || '未解析';
-          tdName.appendChild(nameEl);
-          tdName.appendChild(addrEl);
-          tr.appendChild(tdName);
+          top.appendChild(nameEl);
 
-          // 2. 类型下拉
-          const tdType = document.createElement('td');
-          const sel = document.createElement('select');
-          sel.className = 'type-sel';
-          sel.setAttribute('aria-label', '数据类型');
-          for (const t of TYPES) {
-            const opt = document.createElement('option');
-            opt.value = t;
-            opt.textContent = t;
-            if (t === item.type) opt.selected = true;
-            sel.appendChild(opt);
-          }
-          sel.addEventListener('change', () => {
-            vscode.postMessage({ type: 'changeType', id: item.id, valueType: sel.value });
-          });
-          tdType.appendChild(sel);
-          tr.appendChild(tdType);
-
-          // 3. 实时值
-          const tdVal = document.createElement('td');
           const valSpan = document.createElement('span');
           if (item.error) {
             valSpan.className = 'val-cell err';
@@ -1349,21 +1332,8 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
             valSpan.textContent = item.formattedValue || '—';
             valSpan.title = item.rawHex ? 'Raw: ' + item.rawHex : valSpan.textContent;
           }
-          tdVal.appendChild(valSpan);
-          tr.appendChild(tdVal);
+          top.appendChild(valSpan);
 
-          // 4. Sparkline 趋势线
-          const tdSpark = document.createElement('td');
-          tdSpark.appendChild(createSparklineSvg(item.history));
-          const speed = document.createElement('button');
-          speed.textContent = item.slow ? '慢' : '快';
-          speed.title = '快：跟随采样率并转发到 Plotter，慢：最高 20 Hz';
-          speed.onclick = () => vscode.postMessage({ type: 'speed', id: item.id });
-          tdSpark.appendChild(speed);
-          tr.appendChild(tdSpark);
-
-          // 5. 操作（编辑写入 / 删除）
-          const tdAct = document.createElement('td');
           const wrap = document.createElement('div');
           wrap.className = 'actions-wrap';
 
@@ -1387,16 +1357,44 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
 
           wrap.appendChild(editBtn);
           wrap.appendChild(delBtn);
-          tdAct.appendChild(wrap);
-          tr.appendChild(tdAct);
-          els.watchBody.appendChild(tr);
+          top.appendChild(wrap);
+          card.appendChild(top);
+
+          // 第 2 行：地址 | 类型下拉 | 快慢速 | 自适应 Sparkline
+          const meta = document.createElement('div');
+          meta.className = 'watch-meta';
+
+          const addrEl = document.createElement('span');
+          addrEl.className = 'sym-addr';
+          addrEl.textContent = item.addressHex || '未解析';
+          meta.appendChild(addrEl);
+
+          const sel = document.createElement('select');
+          sel.className = 'type-sel';
+          sel.setAttribute('aria-label', '数据类型');
+          for (const t of TYPES) {
+            const opt = document.createElement('option');
+            opt.value = t;
+            opt.textContent = t;
+            if (t === item.type) opt.selected = true;
+            sel.appendChild(opt);
+          }
+          sel.addEventListener('change', () => {
+            vscode.postMessage({ type: 'changeType', id: item.id, valueType: sel.value });
+          });
+          meta.appendChild(sel);
+
+          const speed = document.createElement('button');
+          speed.className = 'speed-btn' + (item.slow ? '' : ' fast');
+          speed.textContent = item.slow ? '慢' : '快';
+          speed.title = '快：跟随采样率并转发到 Plotter，慢：最高 20 Hz';
+          speed.onclick = () => vscode.postMessage({ type: 'speed', id: item.id });
+          meta.appendChild(speed);
+
+          meta.appendChild(createSparklineSvg(item.history));
+          card.appendChild(meta);
 
           if (editingId === item.id) {
-            const wTr = document.createElement('tr');
-            wTr.className = 'write-row';
-            const wTd = document.createElement('td');
-            wTd.colSpan = 5;
-
             const box = document.createElement('div');
             box.className = 'write-box';
 
@@ -1439,11 +1437,11 @@ export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, v
             box.appendChild(input);
             box.appendChild(applyBtn);
             box.appendChild(cancelBtn);
-            wTd.appendChild(box);
-            wTr.appendChild(wTd);
-            els.watchBody.appendChild(wTr);
+            card.appendChild(box);
             setTimeout(() => input.focus(), 0);
           }
+
+          els.watchList.appendChild(card);
         }
       }
 

@@ -8,6 +8,10 @@ HAJIMI Web IDE 是基于官方 `vscode-web` standalone、纯静态 Wasm 工具�
 - **`captainkaz.hajimi-vscode`**：`hajimi-fs` 虚拟/本地混合文件系统、两级懒加载 Zephyr/HAL 只读树与 SDK Override 闭环、`web-tree-sitter` 7 大 C LSP 与 WASI `.clang-format`、三层透明 Board SDK 加载、Wasm 增量编译、WebUSB/WebHID 多探针原子烧录、浏览器原生 Web GDB 17.2 / CMSIS-SVD 调试、Google Perfetto / SEGGER SystemView 三模实时追踪、7 大原生嵌入式诊断工作台、无 COI 纯离线 PWA 壳、`HAJIMI West` 终端与 **35 工具** MCP 路由器。
 - **`captainkaz.serial-plotter-vscode`**：ARES Plotter 原生多标签示波器，支持串口 AresPlot、SEGGER RTT、SWD 符号观测、RPN 虚拟数学轴与双时基抗抖动 FFT 分析。
 
+<p align="center">
+  <img src="../assets/web-ide/workbench-overview.png" width="920" alt="HAJIMI Web IDE 实机工作台总览">
+</p>
+
 | 分区 | 对应组件 | 主要作用 |
 | :-: | :--- | :--- |
 | **左侧活动栏** | Explorer / Mambo / Plotter / Run & Debug | 快速切换文件浏览器（含 Zephyr/HAL 懒加载只读树与 `SDK`/`RO`/`OVR` 教学角标）、Mambo 快捷面板与 Live Watch、ARES Plotter 示波器、Web GDB / CMSIS-SVD 外设树与源代码管理 |
@@ -345,6 +349,14 @@ gyro_z abs 57.2958 *
   - 自动优先扫描工作区 `boards/**/<board>/**/*.svd`（支持自定义新板卡零配置适配），未命中则按需加载同源 `.svd.gz`（`STM32F407` / `STM32F427` / `STM32H723`）；
   - **未调试态**：作为离线芯片参考手册显示外设地址、寄存器偏移与位域说明（全部值显示 `—`，绝不偷占 USB）；
   - **调试暂停态**：展开外设自动合并连续块读避免 BusFault，完整解码位域枚举与单步变化高亮（`●` + `was 0x...`），支持搜索过滤、置顶、HEX/BIN/DEC 切换与受安全门禁保护的位域写回；退出调试瞬间自动清空全部过期缓存值。
+
+<p align="center">
+  <img src="../assets/web-ide/web-gdb-debug-full.png" width="920" alt="HAJIMI Web GDB 17.2 真机断点、同步反汇编、Registers 高亮与下边栏 RTOS Threads 实机截图">
+</p>
+
+<p align="center">
+  <img src="../assets/web-ide/web-gdb-hex-svd.png" width="920" alt="HAJIMI CMSIS-SVD 外设位域解码与下边栏 Hex Memory 内存检视实机截图">
+</p>
 
 ### 2.8 Google Perfetto 与 SEGGER SystemView 实时追踪（三模采集）
 

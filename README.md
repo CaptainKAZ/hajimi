@@ -18,6 +18,11 @@
   面向 <a href="https://github.com/ttwards/mambo">Mambo</a> 与 Zephyr RTOS 的零安装、纯静态、AI 原生嵌入式 Web IDE。
 </p>
 
+<p align="center">
+  <img src="assets/web-ide/workbench-overview.png" width="920" alt="HAJIMI Web IDE 实机工作台截图">
+</p>
+<p align="center"><sub>HAJIMI Web IDE 实机运行截图：左侧 <b>HAJIMI Control</b>（一键新建 App / 导入 GitHub / 本地目录 / 登录 / 构建烧录）、中间格式化后的 Zephyr C 代码编辑器、底部 <b>HAJIMI West</b> 交互终端</sub></p>
+
 ---
 
 ## 为什么做 HAJIMI？
@@ -38,6 +43,16 @@
 <table>
   <tr>
     <td align="center" width="50%">
+      <img src="assets/web-ide/web-gdb-debug-full.png" alt="Web GDB 17.2 真机断点调试、同步反汇编与 RTOS 线程栈水位"/><br/>
+      <sub><b>Web GDB 真机调试 &amp; 同步反汇编</b>：硬件断点、寄存器变化高亮、实时监视与下边栏 <code>RTOS Threads</code> 0xAA 栈水位</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/web-ide/web-gdb-hex-svd.png" alt="CMSIS-SVD 外设位域解码与下边栏 Hex Memory 内存检视"/><br/>
+      <sub><b>CMSIS-SVD 位域解码 &amp; Hex Memory</b>：外设寄存器逐位解码、下边栏 SRAM 十六进制与小端实时检视</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
       <img src="assets/web-ide/pinout-bga-dts.png" alt="UFBGA176+25 真物理封装 Pinout 与 DTS 冲突检视"/><br/>
       <sub><b>真物理封装 Pinout &amp; DTS</b>：201 颗 BGA 焊球实渲染、拖拽缩放与引脚/DMA 冲突高亮</sub>
     </td>
@@ -52,8 +67,8 @@
       <sub><b>Build Analyzer 内存剖析</b>：Flash/DTCM/SRAM 分区条、Squarified Treemap 与 Top 符号榜</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/web-ide/menuconfig-console-pwa.png" alt="Kconfig Menuconfig 可视化配置"/><br/>
-      <sub><b>Kconfig Menuconfig</b>：1100+ 配置项分类搜索、热重生成与 Tier-2 增量构建</sub>
+      <img src="assets/web-ide/zephyr-tree-lsp-override.png" alt="Zephyr 底层只读懒加载树与 LSP 定义跳转"/><br/>
+      <sub><b>Zephyr 底层源码树 &amp; C LSP</b>：<code>SD</code>/<code>RO</code> 教学角标、<code>k_uptime_get_32</code> 直跳 <code>kernel.h</code> 与一键 SDK 解锁覆写</sub>
     </td>
   </tr>
 </table>
