@@ -43,22 +43,32 @@
 <table>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/web-ide/web-gdb-svd-paused.png" alt="Web GDB 单步调试与 SVD 外设寄存器"/><br/>
-      <sub><b>Web GDB 真机调试</b>：硬件断点、同步反汇编、SVD 外设树与 RTOS 线程栈</sub>
+      <img src="assets/web-ide/pinout-bga-dts.png" alt="UFBGA176+25 真物理封装 Pinout 与 DTS 冲突检视"/><br/>
+      <sub><b>真物理封装 Pinout &amp; DTS</b>：201 颗 BGA 焊球实渲染、拖拽缩放与引脚/DMA 冲突高亮</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/web-ide/perfetto-mode-c-sysview-flow.png" alt="Perfetto 实时追踪与中断唤醒流"/><br/>
-      <sub><b>Perfetto v60 追踪</b>：SWD / 纳秒埋点 / SystemView 三模与中断唤醒因果流</sub>
+      <img src="assets/web-ide/perfetto-mode-a-swd-live.png" alt="Perfetto 实时追踪与火焰图"/><br/>
+      <sub><b>Perfetto v60 追踪</b>：SWD / 纳秒埋点 / SystemView 三模采集、栈水位红警与火焰图</sub>
     </td>
   </tr>
   <tr>
     <td align="center" width="50%">
-      <img src="assets/web-ide/build-analyzer-pinout-dts.png" alt="Build Analyzer 与真物理封装 Pinout"/><br/>
-      <sub><b>Build Analyzer &amp; Pinout</b>：Flash/RAM Treemap 与官方真物理 BGA/LQFP 封装冲突检视</sub>
+      <img src="assets/web-ide/build-analyzer-pinout-dts.png" alt="Build Analyzer Flash/SRAM Treemap"/><br/>
+      <sub><b>Build Analyzer 内存剖析</b>：Flash/DTCM/SRAM 分区条、Squarified Treemap 与 Top 符号榜</sub>
     </td>
     <td align="center" width="50%">
-      <img src="assets/web-ide/plotter-waveform-fft.png" alt="ARES Plotter 实时波形与 FFT"/><br/>
-      <sub><b>ARES Plotter 示波器</b>：RTT/串口实时多通道曲线、RPN 数学轴、FFT 与 6D 姿态</sub>
+      <img src="assets/web-ide/menuconfig-console-pwa.png" alt="Kconfig Menuconfig 可视化配置"/><br/>
+      <sub><b>Kconfig Menuconfig</b>：1100+ 配置项分类搜索、热重生成与 Tier-2 增量构建</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="assets/web-ide/zephyr-tree-lsp-override.png" alt="Zephyr 底层只读懒加载树与 SDK Override"/><br/>
+      <sub><b>Zephyr 底层源码树 &amp; LSP</b>：蓝/灰教学角标（SD/RO）、跨层跳转与一键 SDK 解锁覆写</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="assets/web-ide/web-gdb-svd-paused.png" alt="Web GDB 单步调试与 SVD 外设寄存器"/><br/>
+      <sub><b>Web GDB 真机调试</b>：硬件断点、同步反汇编、SVD 外设树与 RTOS 线程栈</sub>
     </td>
   </tr>
 </table>
