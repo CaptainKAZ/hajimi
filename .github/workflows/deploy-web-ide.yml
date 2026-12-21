@@ -241,6 +241,7 @@ jobs:
             --assets-dir "${{ runner.temp }}/assets" \
             --perfetto-dir "${{ runner.temp }}/perfetto-ui" \
             --repo-root "${{ github.workspace }}/mambo" \
+            --site-commit "${{ needs.check-releases.outputs.source_sha }}" \
             --out-dir "${{ runner.temp }}/pages-dist"
 
       - name: Transfer build to the trusted publisher

@@ -1152,7 +1152,7 @@ function detectRepoCommit(repoRoot) {
   }
 }
 
-function buildWorkspaceSeed(repoRoot, outFile) {
+function buildWorkspaceSeed(repoRoot, outFile, siteCommit) {
   const files = {};
   const rootResolved = path.resolve(repoRoot);
 
@@ -1189,7 +1189,7 @@ function buildWorkspaceSeed(repoRoot, outFile) {
 
   const seed = {
     schemaVersion: 1,
-    commit: detectRepoCommit(rootResolved),
+    commit: siteCommit || detectRepoCommit(rootResolved),
     fileCount: Object.keys(sorted).length,
     files: sorted,
   };
@@ -1947,6 +1947,9 @@ function main() {
     : path.join(assetsDir, 'toolchain');
   const repoRoot = path.resolve(args['repo-root']);
   const outDir = path.resolve(args['out-dir']);
+  const siteCommit = typeof args['site-commit'] === 'string' && args['site-commit'].trim()
+    ? args['site-commit'].trim()
+    : undefined;
 
   const mamboId = readExtensionId(mamboExtDir, 'ttwards.mambo-vscode');
   const plotterId = readExtensionId(plotterExtDir, 'captainkaz.serial-plotter-vscode');
@@ -2072,7 +2075,7 @@ function main() {
   //    package per-board gzipped SVDs, emit PWA offline shell & assets-manifest.json
   const outAssetsDir = path.join(outDir, 'assets');
   fs.mkdirSync(outAssetsDir, { recursive: true });
-  const seedMeta = buildWorkspaceSeed(repoRoot, path.join(outAssetsDir, 'workspace-seed.json.gz'));
+  const seedMeta = buildWorkspaceSeed(repoRoot, path.join(outAssetsDir, 'workspace-seed.json.gz'), siteCommit);
   copyAssetsTree(assetsDir, outAssetsDir);
   copyAuxiliaryToolchainAssets(toolchainDir, outAssetsDir);
   const sdkIndex = writeSdkIndex(outAssetsDir);

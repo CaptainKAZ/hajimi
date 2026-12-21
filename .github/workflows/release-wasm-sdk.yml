@@ -189,24 +189,42 @@ jobs:
             --personal-access-token "$GITHUB_TOKEN"
 
       - name: Build baseline firmware & export 3-tier Board SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          mkdir -p "${{ runner.temp }}/wasm-cache"
+          gh release download "${{ env.WASM_RELEASE_TAG }}" \
+            --repo "${{ github.repository }}" \
+            --dir "${{ runner.temp }}/wasm-cache" \
+            --pattern "llvm-arm.wasm.gz" \
+            --pattern "clang-res-bundle.json.gz" \
+            --clobber || true
+          WASM_ARGS=()
+          if [ -f "${{ runner.temp }}/wasm-cache/llvm-arm.wasm.gz" ]; then
+            gzip -dc "${{ runner.temp }}/wasm-cache/llvm-arm.wasm.gz" > "${{ runner.temp }}/wasm-cache/llvm-arm.wasm"
+            WASM_ARGS+=(--wasm "${{ runner.temp }}/wasm-cache/llvm-arm.wasm")
+          fi
+          if [ -f "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz" ]; then
+            WASM_ARGS+=(--clang-res "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz")
+          fi
+
           west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-std
           node hajimi/scripts/export_board_sdk.mjs \
+            --workspace . \
             --board ${{ matrix.board }} \
             --build-dir build-std \
-            --workspace-root . \
-            --mambo-dir mambo \
-            --out-dir out-sdk
+            --out "out-sdk/${{ matrix.board }}" \
+            "${WASM_ARGS[@]}"
+
           if [ "${{ inputs.build_tracing_sdks }}" != "false" ]; then
             west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-trace \
               -- -DEXTRA_CONF_FILE="${{ github.workspace }}/hajimi/configs/tracing.conf"
             node hajimi/scripts/export_board_sdk.mjs \
+              --workspace . \
               --board ${{ matrix.board }} \
-              --variant tracing \
               --build-dir build-trace \
-              --workspace-root . \
-              --mambo-dir mambo \
-              --out-dir out-sdk
+              --out "out-sdk/${{ matrix.board }}-tracing" \
+              "${WASM_ARGS[@]}"
           fi
           mkdir -p tarballs
           for dir in out-sdk/*; do
