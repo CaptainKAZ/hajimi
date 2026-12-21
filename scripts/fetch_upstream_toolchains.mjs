@@ -854,7 +854,7 @@ function fetchAndBuildStm32Packages({ pin, outDir, releaseCacheDir, tmpRoot }) {
     '--retry',
     '3',
     '-H',
-    'User-Agent: mambo-ide-fetch',
+    'User-Agent: hajimi-ide-fetch',
     '-o',
     tarPath,
     tarUrl,
@@ -983,7 +983,7 @@ async function runSmokeTest({ outDir, coreDistPath, hasGdb }) {
 
   if (!fs.existsSync(coreDistPath)) {
     throw new Error(
-      `Smoke test requires built @mambo/core bundle at ${coreDistPath}; run 'npm run build' first.`
+      `Smoke test requires built @hajimi/core bundle at ${coreDistPath}; run 'npm run build' first.`
     );
   }
   const coreMod = await import(pathToFileURL(coreDistPath).href);

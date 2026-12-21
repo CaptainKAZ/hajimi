@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Mambo Web IDE Cortex-M4 / M7 崩溃异常深度诊断与调用栈反解引擎
+ * HAJIMI Web IDE Cortex-M4 / M7 崩溃异常深度诊断与调用栈反解引擎
  *
  * 零外部依赖，纯 TypeScript 实现：
  * 1. 支持在线 SWD (`SwdTraceTransport` + 可选停核 `readCoreReg`) 与离线 `.mambo-repro.json` 快照双模式

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import * as vscode from 'vscode';
-import { MamboFsProvider, normalizeMamboPath } from './mambo-fs-provider';
+import { MamboFsProvider, normalizeMamboPath } from './hajimi-fs-provider';
 import { HardwareArbiter } from './hardware-arbiter';
 import { MamboWestTerminal } from './west-terminal';
 import { CSymbolIndexer } from './c-symbol-indexer';
@@ -47,9 +47,9 @@ export interface MamboMcpRouterOptions {
 export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
   // ---- 域 1: 文件系统 (8) ----
   {
-    name: 'mambo_fs_tree',
+    name: 'hajimi_fs_tree',
     domain: 'fs',
-    description: '列出 mambo-fs 工作区目录树结构。',
+    description: '列出 hajimi-fs 工作区目录树结构。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -60,7 +60,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_read_file',
+    name: 'hajimi_fs_read_file',
     domain: 'fs',
     description: '读取工作区指定文本文件内容。',
     safetyLevel: 0,
@@ -75,7 +75,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_write_file',
+    name: 'hajimi_fs_write_file',
     domain: 'fs',
     description: '创建或覆盖工作区指定文件内容。',
     safetyLevel: 0,
@@ -89,7 +89,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_edit_file',
+    name: 'hajimi_fs_edit_file',
     domain: 'fs',
     description: '对工作区文件执行精确文本替换编辑。',
     safetyLevel: 0,
@@ -105,7 +105,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_move_or_delete',
+    name: 'hajimi_fs_move_or_delete',
     domain: 'fs',
     description: '重命名/移动或删除工作区中的文件或目录。',
     safetyLevel: 0,
@@ -121,7 +121,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_search',
+    name: 'hajimi_fs_search',
     domain: 'fs',
     description: '在工作区执行内存级文本或正则 grep 搜索。',
     safetyLevel: 0,
@@ -138,7 +138,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_export_patch',
+    name: 'hajimi_fs_export_patch',
     domain: 'fs',
     description: '导出工作区相对基线的 unified diff 补丁。',
     safetyLevel: 0,
@@ -150,7 +150,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_apply_patch',
+    name: 'hajimi_fs_apply_patch',
     domain: 'fs',
     description: '应用标准 unified diff 补丁到工作区。',
     safetyLevel: 0,
@@ -165,14 +165,14 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
 
   // ---- 域 2: 编辑器与诊断 (3) ----
   {
-    name: 'mambo_editor_get_context',
+    name: 'hajimi_editor_get_context',
     domain: 'editor',
     description: '获取当前活动编辑器文件、光标位置、选区与已打开文档列表。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_editor_open_location',
+    name: 'hajimi_editor_open_location',
     domain: 'editor',
     description: '在编辑器中打开指定文件并跳转到指定行列。',
     safetyLevel: 0,
@@ -187,7 +187,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_editor_get_diagnostics',
+    name: 'hajimi_editor_get_diagnostics',
     domain: 'editor',
     description: '获取当前 VS Code 诊断集合（含 Wasm -fsyntax-only C 诊断）。',
     safetyLevel: 0,
@@ -201,16 +201,16 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
 
   // ---- 域 3: 构建与终端 (3) ----
   {
-    name: 'mambo_list_targets',
+    name: 'hajimi_list_targets',
     domain: 'build',
     description: '列出支持的开发板、烧录器与可用 Mambo 应用目录。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_west_build',
+    name: 'hajimi_west_build',
     domain: 'build',
-    description: '在 Mambo West 终端回显并执行真实 west build 构建（支持 --debug、--opt/--opt-all 与 --tracing SystemView SDK）。',
+    description: '在 HAJIMI West 终端回显并执行真实 west build 构建（支持 --debug、--opt/--opt-all 与 --tracing SystemView SDK）。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -229,9 +229,9 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_terminal_run',
+    name: 'hajimi_terminal_run',
     domain: 'build',
-    description: '在 Mambo West 交互终端执行命令并返回输出。',
+    description: '在 HAJIMI West 交互终端执行命令并返回输出。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -244,14 +244,14 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
 
   // ---- 域 4: 硬件与符号 (6) ----
   {
-    name: 'mambo_hw_status',
+    name: 'hajimi_hw_status',
     domain: 'hw',
     description: '查询硬件探针锁状态、授权模式、示波器连接与最近烧录结果（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_west_flash',
+    name: 'hajimi_west_flash',
     domain: 'hw',
     description: '原子化执行 west flash（暂停示波器探针 -> 烧录校验复位 -> loadElf -> 恢复探针，支持 SWD 频率、回读校验与复位开关，Level 1 安全门禁）。',
     safetyLevel: 1,
@@ -267,7 +267,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_hw_control',
+    name: 'hajimi_hw_control',
     domain: 'hw',
     description: '执行硬件控制指令（如 reset / halt / resume），受 Level 2 物理安全门禁保护。',
     safetyLevel: 2,
@@ -282,7 +282,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_elf_query_symbols',
+    name: 'hajimi_elf_query_symbols',
     domain: 'hw',
     description: '查询最近构建生成的 zephyr.elf 符号表（名称、地址、大小、段名，Level 0 只读）。',
     safetyLevel: 0,
@@ -295,7 +295,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_swd_access_symbol',
+    name: 'hajimi_swd_access_symbol',
     domain: 'hw',
     description: '通过 SWD 读取（Level 0）或写入（Level 2 强门禁）目标 SRAM 符号值。',
     safetyLevel: 2,
@@ -313,7 +313,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_target_io',
+    name: 'hajimi_target_io',
     domain: 'hw',
     description: '读取（Level 0）或写入（Level 2）目标板 UART/RTT 控制台 IO。',
     safetyLevel: 2,
@@ -330,7 +330,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
 
   // ---- 域 5: 示波器跨插件代理 (4) ----
   {
-    name: 'mambo_plotter_session',
+    name: 'hajimi_plotter_session',
     domain: 'plotter',
     description: '跨插件代理给 serial-plotter-vscode：打开或查询 RTT/Serial 示波器会话。',
     safetyLevel: 0,
@@ -346,7 +346,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_plotter_configure_math_views',
+    name: 'hajimi_plotter_configure_math_views',
     domain: 'plotter',
     description: '跨插件代理给 serial-plotter-vscode：配置示波器数学运算/波形视图。',
     safetyLevel: 0,
@@ -359,7 +359,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_plotter_get_channel_stats',
+    name: 'hajimi_plotter_get_channel_stats',
     domain: 'plotter',
     description: '跨插件代理给 serial-plotter-vscode：读取通道统计指标（均值/极值/RMS/抖动）。',
     safetyLevel: 0,
@@ -371,7 +371,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_plotter_get_fft_report',
+    name: 'hajimi_plotter_get_fft_report',
     domain: 'plotter',
     description: '跨插件代理给 serial-plotter-vscode：读取指定通道 FFT 频谱报告。',
     safetyLevel: 0,
@@ -387,14 +387,14 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
 
   // ---- 域 6: 诊断与协作 (4) ----
   {
-    name: 'mambo_diagnose_fault',
+    name: 'hajimi_diagnose_fault',
     domain: 'workflow',
     description: '读取并解码 Cortex-M Fault 寄存器 (CFSR/HFSR/MMFAR/BFAR) 输出排障建议。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_trace_capture',
+    name: 'hajimi_trace_capture',
     domain: 'workflow',
     description:
       '非停核采集 Cortex-M 实时追踪（Mode A 零改动 SWD 线程/栈水位/IRQ/热点、Mode B mambo_trace.h 纳秒埋点、Mode C SystemView RTT），自动注入 Perfetto UI 并返回结构化诊断摘要（Level 0 只读）。',
@@ -419,7 +419,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_run_precommit',
+    name: 'hajimi_run_precommit',
     domain: 'workflow',
     description: '运行内置 pre-commit 静态规范检查（SPDX、LF 换行、尾随空白）。',
     safetyLevel: 0,
@@ -431,7 +431,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_git_create_pr',
+    name: 'hajimi_git_create_pr',
     domain: 'workflow',
     description: '基于 SecretStorage Fine-grained PAT 直调 GitHub API Fork -> Tree -> PR。',
     safetyLevel: 0,
@@ -450,7 +450,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
 
   // ---- 扩展能力: LSP / 构建与引脚分析 / Kconfig / Live Watch / 探针与复现包 (7) ----
   {
-    name: 'mambo_lsp_query',
+    name: 'hajimi_lsp_query',
     domain: 'editor',
     description:
       '通过内置 Clangd/Wasm LSP 与符号引擎查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。',
@@ -482,7 +482,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_build_analyze',
+    name: 'hajimi_build_analyze',
     domain: 'build',
     description:
       '分析最近构建的 zephyr.elf 内存占用（Flash/RAM 分区、段分布与 Top-N 体积符号排行，Level 0 只读）。',
@@ -496,7 +496,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_dts_pinout',
+    name: 'hajimi_dts_pinout',
     domain: 'hw',
     description:
       '查询目标开发板 DeviceTree 引脚复用映射、外设分类与引脚冲突检测结果（Level 0 只读）。',
@@ -511,7 +511,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_kconfig_edit',
+    name: 'hajimi_kconfig_edit',
     domain: 'build',
     description:
       '浏览、搜索或修改应用 Kconfig (prj.conf) 配置项，并支持按需重新生成构建配置（Level 0）。',
@@ -529,7 +529,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_live_watch',
+    name: 'hajimi_live_watch',
     domain: 'hw',
     description:
       '管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。',
@@ -552,7 +552,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_probe_manage',
+    name: 'hajimi_probe_manage',
     domain: 'hw',
     description: '枚举、切换或别名标记已授权的 ST-Link / CMSIS-DAP 调试探针（Level 0）。',
     safetyLevel: 0,
@@ -568,7 +568,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_repro_bundle',
+    name: 'hajimi_repro_bundle',
     domain: 'workflow',
     description:
       '导出或解析一键可复现现场分享包（含补丁、构建与诊断摘要及可选追踪数据，Level 0）。',
@@ -626,7 +626,7 @@ function generateSessionId(): string {
  * - 实现 6 大域 35 个 MCP 工具
  * - 统一执行 Level 0/1/2 三级物理硬件安全门禁
  * - 同时接入 3 条通道：
- *   1. 页内 WebMCP：`BroadcastChannel('mambo-mcp')`
+ *   1. 页内 WebMCP：`BroadcastChannel('hajimi-mcp')`
  *   2. 桌面端 `vscode.lm.registerTool`
  *   3. Loopback WebSocket Client 自动重连 `ws://127.0.0.1:17890`
  */
@@ -726,10 +726,10 @@ export class MamboMcpRouter implements vscode.Disposable {
     for (const d of this.disposables) d.dispose();
   }
 
-  // ---- 通道 1: 页内 WebMCP BroadcastChannel('mambo-mcp') ----
+  // ---- 通道 1: 页内 WebMCP BroadcastChannel('hajimi-mcp') ----
   private startBroadcastChannel(): void {
     if (typeof BroadcastChannel === 'undefined') return;
-    const ch = new BroadcastChannel('mambo-mcp');
+    const ch = new BroadcastChannel('hajimi-mcp');
     this.broadcastChannel = ch;
 
     const announce = () => {
@@ -809,7 +809,7 @@ export class MamboMcpRouter implements vscode.Disposable {
       LanguageModelTextPart?: new (text: string) => unknown;
     }).LanguageModelTextPart;
 
-    const contributedRaw = vscode.extensions.getExtension('ttwards.mambo-vscode')?.packageJSON?.contributes?.languageModelTools;
+    const contributedRaw = vscode.extensions.getExtension('captainkaz.hajimi-vscode')?.packageJSON?.contributes?.languageModelTools;
     const contributedNames = new Set<string>(
       Array.isArray(contributedRaw)
         ? contributedRaw.map((t: { name?: string }) => String(t?.name ?? '')).filter(Boolean)
@@ -908,13 +908,13 @@ export class MamboMcpRouter implements vscode.Disposable {
     try {
       switch (name) {
         // 域 1: 文件系统
-        case 'mambo_fs_tree':
+        case 'hajimi_fs_tree':
           return okJson({
             mode: this.fs.getWorkspaceMode(),
             tree: this.fs.listTree(String(args.path ?? ''), Number(args.maxDepth ?? 4)),
           });
 
-        case 'mambo_fs_read_file': {
+        case 'hajimi_fs_read_file': {
           const path = normalizeMamboPath(String(args.path ?? ''));
           const text = this.fs.readTextFile(path);
           if (args.startLine !== undefined || args.endLine !== undefined) {
@@ -926,13 +926,13 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ path, content: text });
         }
 
-        case 'mambo_fs_write_file': {
+        case 'hajimi_fs_write_file': {
           const path = normalizeMamboPath(String(args.path ?? ''));
           await this.fs.writeTextFile(path, String(args.content ?? ''));
           return okJson({ ok: true, path });
         }
 
-        case 'mambo_fs_edit_file': {
+        case 'hajimi_fs_edit_file': {
           const res = await this.fs.editTextFile(
             String(args.path ?? ''),
             String(args.oldText ?? ''),
@@ -942,7 +942,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, ...res });
         }
 
-        case 'mambo_fs_move_or_delete': {
+        case 'hajimi_fs_move_or_delete': {
           const path = normalizeMamboPath(String(args.path ?? ''));
           if (args.action === 'move') {
             const target = normalizeMamboPath(String(args.targetPath ?? ''));
@@ -954,7 +954,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, action: 'delete', path });
         }
 
-        case 'mambo_fs_search':
+        case 'hajimi_fs_search':
           return okJson({
             matches: this.fs.searchFiles(String(args.pattern ?? ''), {
               isRegex: Boolean(args.isRegex),
@@ -964,18 +964,18 @@ export class MamboMcpRouter implements vscode.Disposable {
             }),
           });
 
-        case 'mambo_fs_export_patch':
+        case 'hajimi_fs_export_patch':
           return okJson({
             patch: this.fs.exportUnifiedDiff(
               Array.isArray(args.paths) ? args.paths.map(String) : undefined
             ),
           });
 
-        case 'mambo_fs_apply_patch':
+        case 'hajimi_fs_apply_patch':
           return okJson(await this.fs.applyUnifiedDiff(String(args.patch ?? '')));
 
         // 域 2: 编辑器与诊断
-        case 'mambo_editor_get_context': {
+        case 'hajimi_editor_get_context': {
           const editor = vscode.window.activeTextEditor;
           return okJson({
             activeFile: editor ? normalizeMamboPath(editor.document.uri.path) : null,
@@ -987,7 +987,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           });
         }
 
-        case 'mambo_editor_open_location': {
+        case 'hajimi_editor_open_location': {
           const path = normalizeMamboPath(String(args.path ?? ''));
           const doc = await vscode.workspace.openTextDocument(this.fs.toUri(path));
           const line = Math.max(0, Number(args.line ?? 1) - 1);
@@ -997,7 +997,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, path, line: line + 1, column: col + 1 });
         }
 
-        case 'mambo_editor_get_diagnostics': {
+        case 'hajimi_editor_get_diagnostics': {
           const filter = typeof args.path === 'string' ? normalizeMamboPath(args.path) : null;
           const entries = vscode.languages.getDiagnostics();
           const out: Array<Record<string, unknown>> = [];
@@ -1019,7 +1019,7 @@ export class MamboMcpRouter implements vscode.Disposable {
         }
 
         // 域 3: 构建与终端
-        case 'mambo_list_targets':
+        case 'hajimi_list_targets':
           return okJson({
             boards: Object.values(SUPPORTED_BOARDS),
             runners: ['stlink', 'cmsis-dap'],
@@ -1027,7 +1027,7 @@ export class MamboMcpRouter implements vscode.Disposable {
             defaults: this.getDefaults(),
           });
 
-        case 'mambo_west_build': {
+        case 'hajimi_west_build': {
           const defaults = this.getDefaults();
           const app = normalizeMamboPath(String(args.app ?? defaults.app));
           const board = (args.board ?? defaults.board) as SupportedBoardId;
@@ -1083,17 +1083,17 @@ export class MamboMcpRouter implements vscode.Disposable {
           });
         }
 
-        case 'mambo_terminal_run': {
+        case 'hajimi_terminal_run': {
           const cmd = String(args.command ?? '').trim();
           if (!cmd) return errJson('command is required');
           return okJson(await this.terminal.runCommand(cmd, true));
         }
 
         // 域 4: 硬件与符号
-        case 'mambo_hw_status':
+        case 'hajimi_hw_status':
           return okJson(await this.arbiter.getStatus());
 
-        case 'mambo_west_flash': {
+        case 'hajimi_west_flash': {
           const defaults = this.getDefaults();
           const board = (args.board ?? defaults.board) as SupportedBoardId;
           const runner = (args.runner ?? defaults.runner) as FlashRunnerId;
@@ -1118,7 +1118,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return res.success ? okJson(res) : errJson(res.message, res);
         }
 
-        case 'mambo_hw_control': {
+        case 'hajimi_hw_control': {
           const action = String(args.action ?? '');
           if (action !== 'reset' && action !== 'halt' && action !== 'resume') {
             return errJson('action must be one of reset, halt, resume');
@@ -1139,7 +1139,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, action, runner });
         }
 
-        case 'mambo_elf_query_symbols': {
+        case 'hajimi_elf_query_symbols': {
           const core = this.getCoreAdapter();
           const elf = this.terminal.getLastBuild()?.elfBytes;
           if (!core?.queryElfSymbols || !elf) {
@@ -1156,7 +1156,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ total: syms.length, symbols: syms.slice(0, limit) });
         }
 
-        case 'mambo_swd_access_symbol': {
+        case 'hajimi_swd_access_symbol': {
           const mode = args.mode === 'write' ? 'write' : 'read';
           const core = this.getCoreAdapter();
           const runner = ((args.runner as string | undefined) ?? this.getDefaults().runner) as FlashRunnerId;
@@ -1182,7 +1182,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, value: await core.readSwdSymbol(address, size, args.type as string | undefined, runner) });
         }
 
-        case 'mambo_target_io': {
+        case 'hajimi_target_io': {
           const action = args.action === 'write' ? 'write' : 'read';
           const core = this.getCoreAdapter();
           if (action === 'write') {
@@ -1215,7 +1215,7 @@ export class MamboMcpRouter implements vscode.Disposable {
         }
 
         // 域 5: 示波器跨插件代理 (captainkaz.serial-plotter-vscode)
-        case 'mambo_plotter_session': {
+        case 'hajimi_plotter_session': {
           const api = await this.arbiter.ensurePlotterApi();
           if (!api) return errJson('Extension captainkaz.serial-plotter-vscode is not available');
           const action = String(args.action ?? 'status');
@@ -1238,7 +1238,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, status: (await api.getStatus?.()) ?? null });
         }
 
-        case 'mambo_plotter_configure_math_views': {
+        case 'hajimi_plotter_configure_math_views': {
           const api = await this.arbiter.ensurePlotterApi();
           if (!api?.configureMathViews) {
             return errJson('serial-plotter-vscode configureMathViews API not available');
@@ -1247,7 +1247,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ ok: true, result: out ?? null });
         }
 
-        case 'mambo_plotter_get_channel_stats': {
+        case 'hajimi_plotter_get_channel_stats': {
           const api = await this.arbiter.ensurePlotterApi();
           if (!api?.getChannelStats) {
             return errJson('serial-plotter-vscode getChannelStats API not available');
@@ -1256,7 +1256,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson({ stats: await api.getChannelStats(channels) });
         }
 
-        case 'mambo_plotter_get_fft_report': {
+        case 'hajimi_plotter_get_fft_report': {
           const api = await this.arbiter.ensurePlotterApi();
           if (!api?.getFftReport) {
             return errJson('serial-plotter-vscode getFftReport API not available');
@@ -1270,7 +1270,7 @@ export class MamboMcpRouter implements vscode.Disposable {
         }
 
         // 域 6: 诊断与协作
-        case 'mambo_diagnose_fault': {
+        case 'hajimi_diagnose_fault': {
           const defaults = this.getDefaults();
           const runner = ((args.runner as string | undefined) ?? defaults.runner) as FlashRunnerId;
           const swdSpeedKhz =
@@ -1278,13 +1278,13 @@ export class MamboMcpRouter implements vscode.Disposable {
           return okJson(await this.terminal.runFaultDump(runner, swdSpeedKhz));
         }
 
-        case 'mambo_trace_capture': {
+        case 'hajimi_trace_capture': {
           if (!this.traceHost) {
             return errJson('Perfetto Trace 视图宿主尚未就绪');
           }
           const rawApp = typeof args.app === 'string' ? normalizeMamboPath(args.app) : '';
           if (!rawApp) {
-            return errJson('mambo_trace_capture 需要显式提供 app 参数，绝不自动推断目标应用。');
+            return errJson('hajimi_trace_capture 需要显式提供 app 参数，绝不自动推断目标应用。');
           }
           const rawMode = typeof args.mode === 'string' ? args.mode : 'swd-kernel';
           const mode: 'swd-kernel' | 'mambo-ring' | 'sysview-rtt' =
@@ -1313,10 +1313,10 @@ export class MamboMcpRouter implements vscode.Disposable {
           });
         }
 
-        case 'mambo_run_precommit':
+        case 'hajimi_run_precommit':
           return okJson(await this.terminal.runPrecommit(Boolean(args.allFiles)));
 
-        case 'mambo_git_create_pr': {
+        case 'hajimi_git_create_pr': {
           const res = await this.terminal.createGitHubPr({
             repo: typeof args.repo === 'string' ? args.repo : undefined,
             base: typeof args.base === 'string' ? args.base : undefined,
@@ -1328,7 +1328,7 @@ export class MamboMcpRouter implements vscode.Disposable {
         }
 
         // 扩展能力: LSP / 构建与引脚分析 / Kconfig / Live Watch / 探针与复现包 (7)
-        case 'mambo_lsp_query': {
+        case 'hajimi_lsp_query': {
           if (!this.routerOptions.queryLsp) {
             return failJson({
               ok: false,
@@ -1338,7 +1338,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return wrapHandlerResult(await this.routerOptions.queryLsp(args ?? {}));
         }
 
-        case 'mambo_build_analyze': {
+        case 'hajimi_build_analyze': {
           if (!this.routerOptions.analyzeBuild) {
             return failJson({
               ok: false,
@@ -1348,7 +1348,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return wrapHandlerResult(await this.routerOptions.analyzeBuild(args ?? {}));
         }
 
-        case 'mambo_dts_pinout': {
+        case 'hajimi_dts_pinout': {
           if (!this.routerOptions.analyzePinout) {
             return failJson({
               ok: false,
@@ -1358,7 +1358,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return wrapHandlerResult(await this.routerOptions.analyzePinout(args ?? {}));
         }
 
-        case 'mambo_kconfig_edit': {
+        case 'hajimi_kconfig_edit': {
           if (!this.routerOptions.editKconfig) {
             return failJson({
               ok: false,
@@ -1368,7 +1368,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return wrapHandlerResult(await this.routerOptions.editKconfig(args ?? {}));
         }
 
-        case 'mambo_live_watch': {
+        case 'hajimi_live_watch': {
           const params = args ?? {};
           const action = String(params.action ?? '').trim().toLowerCase();
           if (action === 'write') {
@@ -1395,7 +1395,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return wrapHandlerResult(await this.routerOptions.liveWatchAction(params, 'agent'));
         }
 
-        case 'mambo_probe_manage': {
+        case 'hajimi_probe_manage': {
           if (!this.routerOptions.manageProbes) {
             return failJson({
               ok: false,
@@ -1405,7 +1405,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           return wrapHandlerResult(await this.routerOptions.manageProbes(args ?? {}));
         }
 
-        case 'mambo_repro_bundle': {
+        case 'hajimi_repro_bundle': {
           if (!this.routerOptions.reproBundleAction) {
             return failJson({
               ok: false,

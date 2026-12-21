@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Mambo Web IDE 设备树（zephyr.dts）外设、引脚占用与 DMA 冲突分析引擎
+ * HAJIMI Web IDE 设备树（zephyr.dts）外设、引脚占用与 DMA 冲突分析引擎
  *
  * 零外部依赖，纯 TypeScript 递归下降 DTS 解析器：
  * 1. 兼容 Zephyr 展平后的 `build/zephyr/zephyr.dts` 及未展平板级 `.dts`/`.overlay`

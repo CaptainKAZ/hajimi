@@ -9,7 +9,7 @@
  * - 按最长 `mountPrefix` 自动路由 `git status` / `git diff` / `gh pr create` 并剥离路径前缀。
  */
 
-import type { MamboFsProvider } from './mambo-fs-provider';
+import type { MamboFsProvider } from './hajimi-fs-provider';
 import type { SdkMetadataSnapshot } from './types';
 
 export interface ParsedWestRemote {
@@ -308,7 +308,7 @@ function decodeGitHubBase64(b64: string): string {
 }
 
 /**
- * 零后端直调 GitHub API 拉取任意公开或私有仓库并挂载到 `mambo-fs:`
+ * 零后端直调 GitHub API 拉取任意公开或私有仓库并挂载到 `hajimi-fs:`
  */
 export async function importGitHubRepo(options: ImportRepoOptions): Promise<ImportRepoResult> {
   const parsed = parseRepoSpec(options.repoSpec, options.ref);
@@ -598,7 +598,7 @@ export function buildNewAppScaffoldFiles(opts: NewAppScaffoldOptions): Record<st
       '',
       desc,
       '',
-      '## 在 Mambo Web IDE 中打开',
+      '## 在 HAJIMI Web IDE 中打开',
       '',
       `点击直达链接即可零安装编译、烧录与调试（默认板卡 \`${board}\`）：`,
       '',

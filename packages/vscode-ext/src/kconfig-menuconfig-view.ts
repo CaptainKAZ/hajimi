@@ -96,11 +96,11 @@ export function normalizeKconfigInputValue(
 }
 
 /**
- * VS Code Editor Tab：`Mambo: Kconfig Menuconfig` (`mambo.menuconfig`)
+ * VS Code Editor Tab：`HAJIMI: Kconfig Menuconfig` (`hajimi.menuconfig`)
  * 左侧分类树 + 右侧符号编辑表，支持按 CONFIG_* 搜索、仅看已修改、依赖标签、help 折叠与一键应用到 prj.conf 并热重生成。
  */
 export class MamboMenuconfigPanel implements vscode.Disposable {
-  static readonly viewType = 'mambo.menuconfig';
+  static readonly viewType = 'hajimi.menuconfig';
 
   private panel: vscode.WebviewPanel | undefined;
   private appPath = '';
@@ -129,7 +129,7 @@ export class MamboMenuconfigPanel implements vscode.Disposable {
     } else {
       const panel = vscode.window.createWebviewPanel(
         MamboMenuconfigPanel.viewType,
-        'Mambo: Kconfig Menuconfig',
+        'HAJIMI: Kconfig Menuconfig',
         vscode.ViewColumn.One,
         {
           enableScripts: true,
@@ -364,7 +364,7 @@ export class MamboMenuconfigPanel implements vscode.Disposable {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Kconfig Menuconfig</title>
+  <title>HAJIMI: Kconfig Menuconfig</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

@@ -6,7 +6,7 @@
  * Usage:
  *   node build_gh_pages.mjs \
  *     --vscode-web-dir <dir> \
- *     --mambo-ext-dir <dir> \
+ *     --hajimi-ext-dir <dir> \
  *     --plotter-ext-dir <dir> \
  *     --assets-dir <dir> \
  *     [--perfetto-dir <dir>] \
@@ -75,11 +75,30 @@ const BOARD_SVD_SOURCES = [
   },
 ];
 
-const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
-  <rect width="128" height="128" rx="24" fill="#1e1e1e"/>
-  <rect x="8" y="8" width="112" height="112" rx="18" fill="none" stroke="#38bdf8" stroke-width="4" stroke-opacity="0.45"/>
-  <path d="M28 94V34h14l22 33 22-33h14v60H86V57L64 89 42 57v37H28z" fill="#38bdf8"/>
-  <circle cx="64" cy="24" r="5" fill="#22c55e"/>
+const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="HAJIMI icon">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="8" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#17202A"/>
+      <stop offset="1" stop-color="#0A1118"/>
+    </linearGradient>
+    <linearGradient id="tr" x1="34" y1="30" x2="94" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#58D5FF"/>
+      <stop offset="1" stop-color="#1B8CFF"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="34" y1="30" x2="94" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB94A"/>
+      <stop offset="1" stop-color="#FF6B3D"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#bg)"/>
+  <path d="M36 34L44 20L52 34M76 34L84 20L92 34" fill="none" stroke="#2E4B62" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 36V94M92 36V94M36 65H53L60 54L68 76L75 65H92" fill="none" stroke="#EAF4FF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 36V94M92 36V94M36 65H53L60 54L68 76L75 65H92" fill="none" stroke="url(#tr)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="36" cy="36" r="7" fill="#0A1118" stroke="url(#ac)" stroke-width="3.8"/>
+  <circle cx="92" cy="36" r="7" fill="#0A1118" stroke="url(#ac)" stroke-width="3.8"/>
+  <circle cx="36" cy="94" r="6" fill="#58D5FF"/>
+  <circle cx="92" cy="94" r="6" fill="#58D5FF"/>
+  <circle cx="64" cy="65" r="5" fill="#FF8A3D"/>
 </svg>
 `;
 
@@ -91,10 +110,10 @@ const AUXILIARY_TOOLCHAIN_FILES = [
   'stm32-packages.json.gz',
 ];
 
-const MAMBO_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
+const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
 (function () {
   "use strict";
-  const CHANNEL_NAME = "mambo-hw-bridge";
+  const CHANNEL_NAME = "hajimi-hw-bridge";
   if (typeof BroadcastChannel !== "function") return;
   const ch = new BroadcastChannel(CHANNEL_NAME);
   const hidSessions = new Map();
@@ -104,7 +123,7 @@ const MAMBO_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
     navigator.serviceWorker.addEventListener("message", (ev) => {
       const data = ev && ev.data;
       if (!data || typeof data !== "object") return;
-      if (data.type === "mambo.pwa.precacheProgress") {
+      if (data.type === "hajimi.pwa.precacheProgress") {
         const reqId = data.requestId || "";
         ch.postMessage({
           type: "host.pwaPrecacheProgress",
@@ -228,7 +247,7 @@ const MAMBO_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       try {
         const keys = await caches.keys();
         for (const key of keys) {
-          if (!String(key).startsWith("mambo-ide-offline-")) continue;
+          if (!String(key).startsWith("hajimi-ide-offline-")) continue;
           cacheNames.push(key);
           try {
             const cache = await caches.open(key);
@@ -583,7 +602,7 @@ const MAMBO_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           }, timeoutMs);
           pendingPrecache.set(reqId, { resolve, reject, timer });
           worker.postMessage({
-            type: "mambo.pwa.precacheAll",
+            type: "hajimi.pwa.precacheAll",
             requestId: reqId,
             urls: Array.isArray(msg.urls) ? msg.urls : undefined,
           });
@@ -642,28 +661,26 @@ function buildPwaManifest(outDir) {
       purpose: 'any maskable',
     },
   ];
-  if (outDir) {
-    if (fs.existsSync(path.join(outDir, 'code-192.png'))) {
-      icons.push({
-        src: './code-192.png',
-        sizes: '192x192',
-        type: 'image/png',
-        purpose: 'any',
-      });
-    }
-    if (fs.existsSync(path.join(outDir, 'code-512.png'))) {
-      icons.push({
-        src: './code-512.png',
-        sizes: '512x512',
-        type: 'image/png',
-        purpose: 'any',
-      });
-    }
+  if (!outDir || fs.existsSync(path.join(outDir, 'assets', 'icon-192.png'))) {
+    icons.push({
+      src: './assets/icon-192.png',
+      sizes: '192x192',
+      type: 'image/png',
+      purpose: 'any maskable',
+    });
+  }
+  if (!outDir || fs.existsSync(path.join(outDir, 'assets', 'icon-512.png'))) {
+    icons.push({
+      src: './assets/icon-512.png',
+      sizes: '512x512',
+      type: 'image/png',
+      purpose: 'any maskable',
+    });
   }
   return {
-    name: 'Mambo Web IDE',
-    short_name: 'Mambo IDE',
-    description: 'Offline-capable Mambo Zephyr & RoboMaster Web IDE',
+    name: 'HAJIMI Web IDE',
+    short_name: 'HAJIMI',
+    description: 'Hostless AI-native JTAG & Inspection Mambo IDE for Zephyr & RoboMaster',
     start_url: './',
     scope: './',
     display: 'standalone',
@@ -676,19 +693,21 @@ function buildPwaManifest(outDir) {
 function renderOfflineServiceWorkerJs(buildVersion) {
   const safeVersion = String(buildVersion || 'dev').replace(/[^a-zA-Z0-9._-]/g, '-');
   return `// SPDX-License-Identifier: Apache-2.0
-// Minimal same-origin offline shell service worker for Mambo Web IDE.
+// Minimal same-origin offline shell service worker for HAJIMI Web IDE.
 // Strictly preserves original HTTP responses without altering security headers.
 (function () {
   "use strict";
   const BUILD_VERSION = ${JSON.stringify(safeVersion)};
-  const CACHE_PREFIX = "mambo-ide-offline-";
+  const CACHE_PREFIX = "hajimi-ide-offline-";
   const CACHE_NAME = CACHE_PREFIX + BUILD_VERSION;
   const CORE_SHELL_URLS = [
     "./",
     "./index.html",
     "./manifest.webmanifest",
     "./assets/icon.svg",
-    "./mambo-hw-bridge.js",
+    "./assets/icon-192.png",
+    "./assets/icon-512.png",
+    "./hajimi-hw-bridge.js",
     "./webmcp-host-shim.js",
     "./assets-manifest.json",
     "./assets/assets-manifest.json",
@@ -888,7 +907,7 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     const msg = event && event.data;
     if (!msg || typeof msg !== "object") return;
 
-    if (msg.type === "mambo.pwa.precacheAll") {
+    if (msg.type === "hajimi.pwa.precacheAll") {
       const requestId = msg.requestId || "";
       event.waitUntil(
         (async () => {
@@ -919,7 +938,7 @@ function renderOfflineServiceWorkerJs(buildVersion) {
                 if (ok) cached++;
                 else failed++;
                 await broadcastProgress(event.source, {
-                  type: "mambo.pwa.precacheProgress",
+                  type: "hajimi.pwa.precacheProgress",
                   requestId,
                   done,
                   total,
@@ -933,7 +952,7 @@ function renderOfflineServiceWorkerJs(buildVersion) {
           }
 
           await broadcastProgress(event.source, {
-            type: "mambo.pwa.precacheProgress",
+            type: "hajimi.pwa.precacheProgress",
             requestId,
             done,
             total,
@@ -947,14 +966,14 @@ function renderOfflineServiceWorkerJs(buildVersion) {
       return;
     }
 
-    if (msg.type === "mambo.pwa.status") {
+    if (msg.type === "hajimi.pwa.status") {
       const requestId = msg.requestId || "";
       event.waitUntil(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
           const entries = await cache.keys();
           await broadcastProgress(event.source, {
-            type: "mambo.pwa.statusResult",
+            type: "hajimi.pwa.statusResult",
             requestId,
             cacheVersion: BUILD_VERSION,
             cacheName: CACHE_NAME,
@@ -994,7 +1013,7 @@ function buildServiceWorkerRegistrationCode() {
 const WEBMCP_HOST_SHIM_JS = `// SPDX-License-Identifier: Apache-2.0
 (function () {
   "use strict";
-  const CHANNEL_NAME = "mambo-mcp";
+  const CHANNEL_NAME = "hajimi-mcp";
   const RPC_TIMEOUT_MS = 15000;
   const tools = new Map();
   const pending = new Map();
@@ -1093,7 +1112,7 @@ const WEBMCP_HOST_SHIM_JS = `// SPDX-License-Identifier: Apache-2.0
       writable: true,
     });
   } catch (_) {
-    window.__MAMBO_WEBMCP__ = shim;
+    window.__HAJIMI_WEBMCP__ = shim;
   }
 })();
 `;
@@ -1211,9 +1230,9 @@ function buildRuntimeBootstrapScript(extMeta) {
   const basePath = baseUrl.pathname.replace(/\\/+$/, "");
   const extPaths = [
     { path: basePath + "/extensions/serial-plotter-vscode", id: ${JSON.stringify(extMeta.plotterId)} },
-    { path: basePath + "/extensions/mambo-vscode", id: ${JSON.stringify(extMeta.mamboId)} }
+    { path: basePath + "/extensions/hajimi-vscode", id: ${JSON.stringify(extMeta.mamboId)} }
   ];
-  window.__MAMBO_IDE_CONFIG__ = {
+  window.__HAJIMI_IDE_CONFIG__ = {
     baseUrl: baseUrl.href,
     additionalBuiltinExtensions: extPaths.map(function (e) {
       return {
@@ -1229,19 +1248,19 @@ function buildRuntimeBootstrapScript(extMeta) {
   if (cfgMeta) {
     try {
       const cfg = JSON.parse(cfgMeta.getAttribute("data-settings") || "{}");
-      cfg.additionalBuiltinExtensions = window.__MAMBO_IDE_CONFIG__.additionalBuiltinExtensions;
+      cfg.additionalBuiltinExtensions = window.__HAJIMI_IDE_CONFIG__.additionalBuiltinExtensions;
       cfgMeta.setAttribute("data-settings", JSON.stringify(cfg));
     } catch (_) { /* keep static fallback */ }
   }
 })();
 </script>
 <script src="./webmcp-host-shim.js"></script>
-<script src="./mambo-hw-bridge.js"></script>`;
+<script src="./hajimi-hw-bridge.js"></script>`;
 }
 
 function renderStandaloneIndexHtml(extMeta) {
   const plotterDir = extMeta.plotterDir || 'serial-plotter-vscode';
-  const mamboDir = extMeta.mamboDir || 'mambo-vscode';
+  const mamboDir = extMeta.mamboDir || 'hajimi-vscode';
   const vscodeVersion = extMeta.vscodeVersion || '1.151.1';
   const bootstrap = buildRuntimeBootstrapScript(extMeta);
 
@@ -1252,12 +1271,12 @@ function renderStandaloneIndexHtml(extMeta) {
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="Mambo Web IDE" />
+  <meta name="apple-mobile-web-app-title" content="HAJIMI Web IDE" />
   <meta name="theme-color" content="#1e1e1e" />
-  <title>Mambo Web IDE</title>
+  <title>HAJIMI Web IDE</title>
   <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
-  <link rel="alternate icon" href="./favicon.ico" type="image/x-icon" />
-  <link rel="apple-touch-icon" href="./code-192.png" />
+  <link rel="alternate icon" href="./assets/icon-192.png" type="image/png" sizes="192x192" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./out/vs/workbench/workbench.web.main.internal.css" />
   <style>
@@ -1271,7 +1290,7 @@ function renderStandaloneIndexHtml(extMeta) {
       color: #cccccc;
       font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     }
-    #mambo-boot-splash {
+    #hajimi-boot-splash {
       position: fixed;
       inset: 0;
       display: flex;
@@ -1283,24 +1302,24 @@ function renderStandaloneIndexHtml(extMeta) {
       z-index: 999999;
       transition: opacity 180ms ease;
     }
-    #mambo-boot-splash.hidden {
+    #hajimi-boot-splash.hidden {
       opacity: 0;
       pointer-events: none;
     }
-    #mambo-boot-splash h1 { font-size: 16px; margin: 0; font-weight: 600; color: #e2e8f0; }
-    #mambo-boot-splash p { font-size: 12px; margin: 0; color: #94a3b8; }
+    #hajimi-boot-splash h1 { font-size: 16px; margin: 0; font-weight: 600; color: #e2e8f0; }
+    #hajimi-boot-splash p { font-size: 12px; margin: 0; color: #94a3b8; }
   </style>
 ${bootstrap}
 </head>
 <body>
-  <div id="mambo-boot-splash">
-    <h1>Mambo Web IDE</h1>
-    <p id="mambo-boot-status">Loading VS Code Web workbench...</p>
+  <div id="hajimi-boot-splash">
+    <h1>HAJIMI Web IDE</h1>
+    <p id="hajimi-boot-status">Loading VS Code Web workbench...</p>
   </div>
   <script src="./out/nls.messages.js"></script>
   <script>
   (function () {
-    const statusEl = document.getElementById('mambo-boot-status');
+    const statusEl = document.getElementById('hajimi-boot-status');
     const setStatus = (msg) => { if (statusEl) statusEl.textContent = msg; };
 
 ${buildServiceWorkerRegistrationCode()}
@@ -1308,7 +1327,7 @@ ${buildServiceWorkerRegistrationCode()}
     function bootWorkbench() {
       const base = new URL('.', window.location.href);
       globalThis._VSCODE_FILE_ROOT = new URL('./out/', base).toString();
-      window.__MAMBO_SITE_ROOT__ = base.toString();
+      window.__HAJIMI_SITE_ROOT__ = base.toString();
       setStatus('Loading VS Code Web workbench...');
 
       const script = document.createElement('script');
@@ -1318,20 +1337,20 @@ ${buildServiceWorkerRegistrationCode()}
         "const siteBase = new URL('.', window.location.href);",
         "const plotterUrl = new URL('./extensions/${plotterDir}', siteBase).toString();",
         "const mamboUrl = new URL('./extensions/${mamboDir}', siteBase).toString();",
-        "const splash = document.getElementById('mambo-boot-splash');",
+        "const splash = document.getElementById('hajimi-boot-splash');",
         "try {",
         "  await create(document.body, {",
         "    workspaceProvider: {",
-        "      workspace: { folderUri: URI.from({ scheme: 'mambo-fs', path: '/mambo' }) },",
+        "      workspace: { folderUri: URI.from({ scheme: 'hajimi-fs', path: '/mambo' }) },",
         "      trusted: true,",
         "      open: async () => true,",
         "    },",
         "    additionalBuiltinExtensions: [URI.parse(plotterUrl), URI.parse(mamboUrl)],",
         "    productConfiguration: {",
-        "      nameShort: 'Mambo Web IDE',",
-        "      nameLong: 'Mambo Web IDE',",
-        "      applicationName: 'mambo-web',",
-        "      dataFolderName: '.mambo-web',",
+        "      nameShort: 'HAJIMI Web IDE',",
+        "      nameLong: 'HAJIMI Web IDE',",
+        "      applicationName: 'hajimi-web',",
+        "      dataFolderName: '.hajimi-web',",
         "      version: '${vscodeVersion}',",
         "      quality: 'stable',",
         "      webEndpointUrlTemplate: siteBase.toString().replace(/[/]+$/, ''),",
@@ -1346,8 +1365,8 @@ ${buildServiceWorkerRegistrationCode()}
         "  });",
         "  if (splash) { splash.classList.add('hidden'); setTimeout(() => splash.remove(), 220); }",
         "} catch (err) {",
-        "  console.error('[mambo-web] Failed to start VS Code workbench:', err);",
-        "  const el = document.getElementById('mambo-boot-status');",
+        "  console.error('[hajimi-web] Failed to start VS Code workbench:', err);",
+        "  const el = document.getElementById('hajimi-boot-status');",
         "  if (el) el.textContent = 'Startup error: ' + (err && err.message ? err.message : String(err));",
         "}",
       ].join('\\n');
@@ -1433,11 +1452,11 @@ function renderIndexHtml(html, extMeta) {
   const defaultConfig = {
     additionalBuiltinExtensions: [
       { path: './extensions/serial-plotter-vscode' },
-      { path: './extensions/mambo-vscode' },
+      { path: './extensions/hajimi-vscode' },
     ],
     productConfiguration: {
-      nameShort: 'Mambo Web IDE',
-      nameLong: 'Mambo Web IDE',
+      nameShort: 'HAJIMI Web IDE',
+      nameLong: 'HAJIMI Web IDE',
     },
   };
   if (rendered.includes('{{WORKBENCH_WEB_CONFIGURATION}}')) {
@@ -1580,7 +1599,7 @@ function copyPerfettoUiBundle(perfettoDir, outDir) {
     } catch (_) {
       // Ignore storage quota / sandbox restrictions
     }
-    var styleId = "mambo-perfetto-boot-bg";
+    var styleId = "hajimi-perfetto-boot-bg";
     var bg = theme === "dark" ? "#1e1e1e" : "#f3f3f3";
     var style = document.getElementById(styleId);
     if (!style) {
@@ -1594,7 +1613,7 @@ function copyPerfettoUiBundle(perfettoDir, outDir) {
 
   try {
     var params = new URLSearchParams(window.location.search);
-    var initTheme = params.get("mamboTheme");
+    var initTheme = params.get("hajimiTheme");
     if (initTheme === "dark" || initTheme === "light") {
       applyThemeToStorage(initTheme);
     }
@@ -1602,7 +1621,7 @@ function copyPerfettoUiBundle(perfettoDir, outDir) {
 
   window.addEventListener("message", function (ev) {
     var msg = ev.data;
-    if (!msg || typeof msg !== "object" || msg.type !== "mambo:setTheme") return;
+    if (!msg || typeof msg !== "object" || msg.type !== "hajimi:setTheme") return;
     var targetTheme = msg.theme === "dark" ? "dark" : "light";
     var changed = applyThemeToStorage(targetTheme);
     var alreadyDark = !!document.querySelector(".pf-theme-provider--dark");
@@ -1611,12 +1630,12 @@ function copyPerfettoUiBundle(perfettoDir, outDir) {
     if (changed || ((alreadyDark || alreadyLight) && !domMatches)) {
       try {
         if (window.parent && window.parent !== window) {
-          window.parent.postMessage({ type: "mambo:themeReloading", theme: targetTheme }, "*");
+          window.parent.postMessage({ type: "hajimi:themeReloading", theme: targetTheme }, "*");
         }
       } catch (_) {}
       try {
         var nextUrl = new URL(window.location.href);
-        nextUrl.searchParams.set("mamboTheme", targetTheme);
+        nextUrl.searchParams.set("hajimiTheme", targetTheme);
         window.location.replace(nextUrl.toString());
       } catch (_) {
         window.location.reload();
@@ -1625,13 +1644,13 @@ function copyPerfettoUiBundle(perfettoDir, outDir) {
   });
 })();
 `;
-  fs.writeFileSync(path.join(targetDir, 'mambo-theme-bridge.js'), themeBridgeJs, 'utf8');
+  fs.writeFileSync(path.join(targetDir, 'hajimi-theme-bridge.js'), themeBridgeJs, 'utf8');
   const outIndexPath = path.join(targetDir, 'index.html');
   const rawHtml = fs.readFileSync(outIndexPath, 'utf8');
-  if (!rawHtml.includes('mambo-theme-bridge.js')) {
+  if (!rawHtml.includes('hajimi-theme-bridge.js')) {
     const patchedHtml = rawHtml.replace(
       /<head([^>]*)>/i,
-      '<head$1>\n  <script src="mambo-theme-bridge.js"></script>'
+      '<head$1>\n  <script src="hajimi-theme-bridge.js"></script>'
     );
     fs.writeFileSync(outIndexPath, patchedHtml, 'utf8');
   }
@@ -1930,7 +1949,10 @@ function verifyStaticLimits(outDir) {
 
 function main() {
   const args = parseArgs(process.argv);
-  const required = ['vscode-web-dir', 'mambo-ext-dir', 'plotter-ext-dir', 'assets-dir', 'repo-root', 'out-dir'];
+  if (!args['hajimi-ext-dir'] && args['mambo-ext-dir']) {
+    args['hajimi-ext-dir'] = args['mambo-ext-dir'];
+  }
+  const required = ['vscode-web-dir', 'hajimi-ext-dir', 'plotter-ext-dir', 'assets-dir', 'repo-root', 'out-dir'];
   for (const key of required) {
     if (!args[key]) {
       throw new Error(`Missing required argument --${key}`);
@@ -1938,7 +1960,7 @@ function main() {
   }
 
   const vscodeWebDir = path.resolve(args['vscode-web-dir']);
-  const mamboExtDir = path.resolve(args['mambo-ext-dir']);
+  const mamboExtDir = path.resolve(args['hajimi-ext-dir']);
   const plotterExtDir = path.resolve(args['plotter-ext-dir']);
   const assetsDir = path.resolve(args['assets-dir']);
   const perfettoDir = args['perfetto-dir'] ? path.resolve(args['perfetto-dir']) : null;
@@ -1951,7 +1973,7 @@ function main() {
     ? args['site-commit'].trim()
     : undefined;
 
-  const mamboId = readExtensionId(mamboExtDir, 'ttwards.mambo-vscode');
+  const mamboId = readExtensionId(mamboExtDir, 'captainkaz.hajimi-vscode');
   const plotterId = readExtensionId(plotterExtDir, 'captainkaz.serial-plotter-vscode');
 
   fs.rmSync(outDir, { recursive: true, force: true });
@@ -1961,7 +1983,7 @@ function main() {
   copyDirRecursive(vscodeWebDir, outDir);
 
   // 2. Embed both independent VS Code Web extensions (ensure package.nls.json exists to avoid 404s)
-  const mamboOut = path.join(outDir, 'extensions', 'mambo-vscode');
+  const mamboOut = path.join(outDir, 'extensions', 'hajimi-vscode');
   const plotterOut = path.join(outDir, 'extensions', 'serial-plotter-vscode');
   copyDirRecursive(mamboExtDir, mamboOut, EXT_SKIP_DIRS);
   copyDirRecursive(plotterExtDir, plotterOut, EXT_SKIP_DIRS);
@@ -1980,7 +2002,7 @@ function main() {
 
   // 3. Emit WebMCP host shim and top-level Window <-> Worker hardware/FS bridge
   fs.writeFileSync(path.join(outDir, 'webmcp-host-shim.js'), WEBMCP_HOST_SHIM_JS, 'utf8');
-  fs.writeFileSync(path.join(outDir, 'mambo-hw-bridge.js'), MAMBO_HW_BRIDGE_JS, 'utf8');
+  fs.writeFileSync(path.join(outDir, 'hajimi-hw-bridge.js'), HAJIMI_HW_BRIDGE_JS, 'utf8');
 
   // 4. Render workbench.html -> index.html (prefer direct ES module bootstrap for standalone vscode-web)
   let vscodeVersion = '1.151.1';
@@ -2084,10 +2106,11 @@ function main() {
   const svdResult = packageCompressedSvds(repoRoot, outDir, outAssetsDir);
   writeAssetsManifest(outDir, outAssetsDir, { seedMeta, gdbMeta, svdResult, perfettoMeta });
 
-  // 6b. Emit offline-capable PWA shell (manifest.webmanifest + assets/icon.svg + sw-offline.js)
+  // 6b. Emit offline-capable PWA shell (manifest.webmanifest + HAJIMI SVG/PNG icons + sw-offline.js)
+  const ideAssetsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
   const iconOutPath = path.join(outAssetsDir, 'icon.svg');
   const srcIconPath = path.join(assetsDir, 'icon.svg');
-  const ideIconPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'icon.svg');
+  const ideIconPath = path.join(ideAssetsDir, 'icon.svg');
   if (!fs.existsSync(iconOutPath)) {
     if (fs.existsSync(srcIconPath)) {
       fs.copyFileSync(srcIconPath, iconOutPath);
@@ -2095,6 +2118,18 @@ function main() {
       fs.copyFileSync(ideIconPath, iconOutPath);
     } else {
       fs.writeFileSync(iconOutPath, DEFAULT_PWA_ICON_SVG, 'utf8');
+    }
+  }
+  for (const pngIcon of ['icon-192.png', 'icon-512.png']) {
+    const outPng = path.join(outAssetsDir, pngIcon);
+    const srcPng = path.join(assetsDir, pngIcon);
+    const idePng = path.join(ideAssetsDir, pngIcon);
+    if (!fs.existsSync(outPng)) {
+      if (fs.existsSync(srcPng)) {
+        fs.copyFileSync(srcPng, outPng);
+      } else if (fs.existsSync(idePng)) {
+        fs.copyFileSync(idePng, outPng);
+      }
     }
   }
   const pwaManifest = buildPwaManifest(outDir);
@@ -2120,7 +2155,7 @@ function main() {
 
 export {
   DEFAULT_PWA_ICON_SVG,
-  MAMBO_HW_BRIDGE_JS,
+  HAJIMI_HW_BRIDGE_JS,
   buildPwaManifest,
   buildServiceWorkerRegistrationCode,
   renderIndexHtml,

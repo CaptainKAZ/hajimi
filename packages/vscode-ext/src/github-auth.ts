@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Mambo IDE 统一 GitHub 认证与 PAT 预填引导模块（纯静态零后端方案 A）。
+ * HAJIMI 统一 GitHub 认证与 PAT 预填引导模块（纯静态零后端方案 A）。
  *
  * 行为原则：
  * - 桌面版 VS Code (VSIX)：优先提供原生 `vscode.authentication.getSession('github', ...)` 一键 OAuth 登录；
@@ -11,8 +11,8 @@
 
 import * as vscode from 'vscode';
 
-export const GITHUB_TOKEN_SECRET_KEY = 'mambo.github.fineGrainedPat';
-export const GITHUB_ACCOUNT_META_KEY = 'mambo.github.accountMeta.v1';
+export const GITHUB_TOKEN_SECRET_KEY = 'hajimi.github.fineGrainedPat';
+export const GITHUB_ACCOUNT_META_KEY = 'hajimi.github.accountMeta.v1';
 
 export type GitHubPatPreset = 'public-pr' | 'full-repo' | 'fine-grained';
 
@@ -82,7 +82,7 @@ export function buildGitHubPatCreateUrl(
   preset: GitHubPatPreset,
   options?: { note?: string; expiresInDays?: number }
 ): string {
-  const note = (options?.note || 'Mambo Web IDE').trim();
+  const note = (options?.note || 'HAJIMI Web IDE').trim();
   if (preset === 'public-pr') {
     const params = new URLSearchParams([
       ['description', note],

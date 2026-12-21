@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Supply-chain cleanliness hard gate for Mambo Web IDE.
+ * Supply-chain cleanliness hard gate for HAJIMI Web IDE.
  *
  * Usage:
  *   node verify_clean_provenance.mjs [--repo <dir>]

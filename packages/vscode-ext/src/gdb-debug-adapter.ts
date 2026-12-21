@@ -16,7 +16,7 @@ import {
   type MiValue,
 } from './gdb-mi-parser';
 import { HardwareArbiter } from './hardware-arbiter';
-import { MamboFsProvider, normalizeMamboPath } from './mambo-fs-provider';
+import { MamboFsProvider, normalizeMamboPath } from './hajimi-fs-provider';
 import type {
   FlashRunnerId,
   RtosThreadSnapshot,
@@ -386,8 +386,8 @@ function extractOverlaySourceCandidates(rawPaths: Array<string | undefined>): st
     // 统一 POSIX 风格并清理 `.` / `..` 与盘符
     const normalizedSlashes = raw
       .replace(/\\/g, '/')
-      .replace(/^mambo-fs:\/\/[^/]*/i, '')
-      .replace(/^mambo-fs:/i, '')
+      .replace(/^hajimi-fs:\/\/[^/]*/i, '')
+      .replace(/^hajimi-fs:/i, '')
       .replace(/^[A-Za-z]:/, '')
       .replace(/\/+/g, '/');
 
@@ -921,7 +921,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       if (!this.deps.hasJspi()) {
         const msg =
           '当前浏览器不支持 WebAssembly JSPI (JavaScript Promise Integration)，无法运行 arm-none-eabi-gdb-wasm。请使用 Chrome 137+ 或 Edge 137+ 后重试。';
-        this.emitOutput('stderr', `[Mambo GDB] ${msg}\n`);
+        this.emitOutput('stderr', `[HAJIMI GDB] ${msg}\n`);
         throw new Error(msg);
       }
 
@@ -1014,14 +1014,14 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         }
       }
       if (this.plotterApi?.suspendHardwareProbe) {
-        this.emitOutput('console', '[Mambo GDB] 正在暂停 ARES Plotter RTT 探针以独占硬件调试口...\n');
+        this.emitOutput('console', '[HAJIMI GDB] 正在暂停 ARES Plotter RTT 探针以独占硬件调试口...\n');
         await this.plotterApi.suspendHardwareProbe();
         this.probeSuspended = true;
       }
 
       // (5) 打开物理探针 RSP 会话并启动 arm-none-eabi-gdb-wasm
       const earlyReplies: Uint8Array[] = [];
-      this.emitOutput('console', `[Mambo GDB] 正在连接 ${board} (${runner}) 物理调试探针...\n`);
+      this.emitOutput('console', `[HAJIMI GDB] 正在连接 ${board} (${runner}) 物理调试探针...\n`);
       this.rspSession = await this.deps.openRspSession({
         board,
         runner,
@@ -1039,7 +1039,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         },
       });
 
-      this.emitOutput('console', '[Mambo GDB] 正在启动 arm-none-eabi-gdb-wasm (--interpreter=mi3)...\n');
+      this.emitOutput('console', '[HAJIMI GDB] 正在启动 arm-none-eabi-gdb-wasm (--interpreter=mi3)...\n');
       this.gdbProcess = await this.deps.startGdb({
         files: {
           [GDB_VIRTUAL_ELF_PATH]: elfBytes,
@@ -1075,7 +1075,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
           if (!this.disposed) {
             this.emitOutput(
               'stderr',
-              `[Mambo GDB] GDB 进程异常退出: ${err instanceof Error ? err.message : String(err)}\n`
+              `[HAJIMI GDB] GDB 进程异常退出: ${err instanceof Error ? err.message : String(err)}\n`
             );
             this.sendEvent('terminated');
             void this.cleanup();
@@ -1127,7 +1127,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         } catch (err) {
           this.emitOutput(
             'console',
-            `[Mambo GDB] 设置入口临时硬件断点 ${this.entryPoint} 失败（将直接停在复位点）: ${
+            `[HAJIMI GDB] 设置入口临时硬件断点 ${this.entryPoint} 失败（将直接停在复位点）: ${
               err instanceof Error ? err.message : String(err)
             }\n`
           );
@@ -1173,7 +1173,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     ) {
       this.emitOutput(
         'console',
-        `[Mambo GDB] 正在准备调试固件 (${opts.board} / ${opts.app}${opts.flashBeforeDebug ? ' + 烧录' : ''})...\n`
+        `[HAJIMI GDB] 正在准备调试固件 (${opts.board} / ${opts.app}${opts.flashBeforeDebug ? ' + 烧录' : ''})...\n`
       );
       const built = await this.deps.ensureBuiltElf({
         board: opts.board,
@@ -1221,7 +1221,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     }
 
     const gdbPath = this.toGdbSourcePath(rawPath);
-    if (rawPath.startsWith('mambo-fs:')) {
+    if (rawPath.startsWith('hajimi-fs:')) {
       this.sourceUriCache.set(gdbPath, rawPath);
     }
 
@@ -1438,7 +1438,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         this.targetRunning = false;
         this.emitOutput(
           'stderr',
-          `[Mambo GDB] 启动执行 (-exec-continue) 失败: ${err instanceof Error ? err.message : String(err)}\n`
+          `[HAJIMI GDB] 启动执行 (-exec-continue) 失败: ${err instanceof Error ? err.message : String(err)}\n`
         );
       });
     } else {
@@ -1499,7 +1499,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
   }
 
   // --------------------------------------------------------------------------
-  // 6. stackTrace（fullname/file -> mambo-fs:/... URI）
+  // 6. stackTrace（fullname/file -> hajimi-fs:/... URI）
   // --------------------------------------------------------------------------
 
   private async handleStackTrace(req: DapRequest, args: Record<string, unknown>): Promise<void> {
@@ -2287,8 +2287,8 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       this.emitOutput(
         'console',
         handedBackToPlotter
-          ? '[Mambo GDB] 调试已退出，USB 探针已交还给 ARES Plotter RTT（如需彻底释放给本地工具，请点击左下角 USB 状态栏）。\n'
-          : '[Mambo GDB] 调试已退出，ST-Link / CMSIS-DAP USB 接口已彻底释放（本地工具或其他网页现可直接使用）。\n'
+          ? '[HAJIMI GDB] 调试已退出，USB 探针已交还给 ARES Plotter RTT（如需彻底释放给本地工具，请点击左下角 USB 状态栏）。\n'
+          : '[HAJIMI GDB] 调试已退出，ST-Link / CMSIS-DAP USB 接口已彻底释放（本地工具或其他网页现可直接使用）。\n'
       );
     }
 
@@ -2476,25 +2476,25 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
   }
 
   // --------------------------------------------------------------------------
-  // 双向源文件路径映射（mambo-fs:/... <-> Wasm Clang DWARF 相对路径）
+  // 双向源文件路径映射（hajimi-fs:/... <-> Wasm Clang DWARF 相对路径）
   // --------------------------------------------------------------------------
 
   /**
-   * 将 VS Code 路径（如 `mambo-fs:/samples/...`、`/workspace/samples/...`）映射为
+   * 将 VS Code 路径（如 `hajimi-fs:/samples/...`、`/workspace/samples/...`）映射为
    * Wasm Clang 编译写入 DWARF 的工作区相对路径（如 `samples/...`）。
    */
   toGdbSourcePath(rawPath: string): string {
     const cleaned = rawPath
       .replace(/\\/g, '/')
-      .replace(/^mambo-fs:\/\/[^/]*/i, '')
-      .replace(/^mambo-fs:/i, '')
+      .replace(/^hajimi-fs:\/\/[^/]*/i, '')
+      .replace(/^hajimi-fs:/i, '')
       .replace(/^\/+workspace(?=\/|$)/i, '')
       .replace(/^workspace(?=\/|$)/i, '');
     return normalizeMamboPath(cleaned);
   }
 
   /**
-   * 将 GDB 返回的 `file` / `fullname` 映射回 `mambo-fs:/...` URI，
+   * 将 GDB 返回的 `file` / `fullname` 映射回 `hajimi-fs:/...` URI，
    * 使 VS Code Web 可直接打开对应 `.c` 源文件并高亮当前执行行。
    */
   toVscodeSource(file?: string, fullname?: string): DapSource | undefined {
@@ -2522,7 +2522,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       }
     }
 
-    // 优先命中 mambo-fs 工作区中真实存在的文件
+    // 优先命中 hajimi-fs 工作区中真实存在的文件
     for (const rel of candidates) {
       if (this.deps.fs.hasFile(rel)) {
         const uriStr = this.sourceUriCache.get(rel) ?? this.deps.fs.toUri(rel).toString();
@@ -2533,7 +2533,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       }
     }
 
-    // 其次匹配已挂载的 ZephyrTreeOverlay（剥离 CI / 容器绝对路径前缀后映射到统一的 mambo-fs:/zephyr/... 或 mambo-fs:/modules/...）
+    // 其次匹配已挂载的 ZephyrTreeOverlay（剥离 CI / 容器绝对路径前缀后映射到统一的 hajimi-fs:/zephyr/... 或 hajimi-fs:/modules/...）
     const overlay = this.deps.fs.getZephyrOverlay?.();
     if (overlay) {
       const overlayCandidates = extractOverlaySourceCandidates([fullname, file, ...candidates]);
@@ -2552,7 +2552,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       }
     }
 
-    // 未在 mambo-fs 命中（例如 Zephyr 内核/驱动预编译静态库中的路径）：
+    // 未在 hajimi-fs 命中（例如 Zephyr 内核/驱动预编译静态库中的路径）：
     // 1. 分配 sourceReference > 0 并同时保留以 .c/.h 结尾的虚拟 path：按 DAP 规范 VS Code 会强制通过
     //    `source` 请求加载内容（绝不报 file not found），同时保留路径后缀以触发语法高亮；
     // 2. 不设置 deemphasize，确保停在内核/中断栈帧时自动打开并高亮定位当前执行行。
@@ -2608,7 +2608,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     this.sendResponse(req, {
       content: [
         `/*`,
-        ` * Mambo Web GDB 只读源码占位视图`,
+        ` * HAJIMI Web GDB 只读源码占位视图`,
         ` *`,
         ` * DWARF 原始路径 : ${meta.rawPath}`,
         ` * 归一化路径     : ${meta.relPath}`,

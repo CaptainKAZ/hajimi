@@ -355,7 +355,7 @@ export class MamboWsBridge {
   ): Promise<unknown> {
     const client = this.selectSession(options?.sessionId);
     if (!client) {
-      throw new Error('No active Mambo IDE WebSocket session connected on 127.0.0.1:' + this.actualPort);
+      throw new Error('No active HAJIMI WebSocket session connected on 127.0.0.1:' + this.actualPort);
     }
 
     const reqId = `bridge-${this.nextReqSeq++}`;
@@ -426,7 +426,7 @@ export class MamboStdioMcpServer {
                 resources: { listChanged: false },
               },
               serverInfo: {
-                name: 'mambo-cli-mcp',
+                name: 'hajimi-cli-mcp',
                 version: '1.0.0',
               },
             },
@@ -488,7 +488,7 @@ export class MamboStdioMcpServer {
                     text: JSON.stringify(
                       {
                         error: err instanceof Error ? err.message : String(err),
-                        hint: '请先打开 Mambo Web IDE 或 VS Code 扩展，并确保其连接到本机回环 WebSocket Bridge。',
+                        hint: '请先打开 HAJIMI Web IDE 或 VS Code 扩展，并确保其连接到本机回环 WebSocket Bridge。',
                         sessions: this.bridge.listSessions(),
                       },
                       null,
@@ -616,7 +616,7 @@ export class MamboStdioMcpServer {
   async runStdio(): Promise<void> {
     const port = await this.bridge.start();
     process.stderr.write(
-      `[mambo-cli] stdio MCP server ready; WS bridge listening on ws://127.0.0.1:${port}\n`
+      `[hajimi-cli] stdio MCP server ready; WS bridge listening on ws://127.0.0.1:${port}\n`
     );
 
     process.stdin.on('data', (chunk: Buffer) => {

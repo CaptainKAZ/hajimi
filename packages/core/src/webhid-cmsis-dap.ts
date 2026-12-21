@@ -230,7 +230,7 @@ async function listBridgedCmsisDapDevices(timeoutMs = 1500): Promise<AuthorizedC
 
 /**
  * 枚举当前环境已授权的 CMSIS-DAP WebHID 设备（不弹窗，安全捕获异常永不抛出）。
- * 支持主线程 `navigator.hid.getDevices()` 与 Worker 桥接 `mambo-hw-bridge` `hid.list`。
+ * 支持主线程 `navigator.hid.getDevices()` 与 Worker 桥接 `hajimi-hw-bridge` `hid.list`。
  */
 export async function listAuthorizedCmsisDapDevices(
   hidImpl?: WebHidListLike

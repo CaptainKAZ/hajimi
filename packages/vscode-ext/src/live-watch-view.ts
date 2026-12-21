@@ -182,11 +182,11 @@ export function inferWatchTypeFromName(expression: string, size?: number): LiveW
 }
 
 /**
- * 左侧边栏 Live Watch 实时监视视图 (`mambo.liveWatch`)。
+ * 左侧边栏 Live Watch 实时监视视图 (`hajimi.liveWatch`)。
  * 支持非停核 SWD 实时轮询（1–200 Hz / Max）、微型 Sparkline 趋势图与受 Level 2 确认保护的变量写入。
  */
 export class MamboLiveWatchViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly viewType = 'mambo.liveWatch';
+  static readonly viewType = 'hajimi.liveWatch';
 
   private view: vscode.WebviewView | undefined;
   private readonly entries: LiveWatchEntry[] = [];

@@ -351,7 +351,7 @@ function createMockVscode(options?: { warningResponse?: string; plotter?: Record
     Uri: {
       parse(raw: string) {
         const m = /^([^:]+):(.*)$/.exec(raw);
-        const scheme = m ? m[1] : 'mambo-fs';
+        const scheme = m ? m[1] : 'hajimi-fs';
         const p = m ? m[2] : raw;
         return { scheme, path: p, toString: () => `${scheme}:${p}` };
       },
@@ -413,8 +413,8 @@ test('MamboGdbDebugAdapter: 完整 DAP 生命周期（门禁、断点、栈帧�
     },
   });
 
-  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/mambo-fs-provider.ts')>(
-    'packages/vscode-ext/src/mambo-fs-provider.ts',
+  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
     mockVscode
   );
   const arbiterMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hardware-arbiter.ts')>(
@@ -589,9 +589,9 @@ test('MamboGdbDebugAdapter: 完整 DAP 生命周期（门禁、断点、栈帧�
   assert.ok(miLog.some((l) => l.includes('monitor reset halt')));
   assert.ok(miLog.some((l) => l.endsWith('-break-insert -t -h main')));
 
-  // 3. setBreakpoints（mambo-fs:/... -> 相对路径 + 强制 -h 硬件断点）
+  // 3. setBreakpoints（hajimi-fs:/... -> 相对路径 + 强制 -h 硬件断点）
   const bpResp = await sendDap('setBreakpoints', {
-    source: { path: 'mambo-fs:/samples/chassis/mecanum/src/main.c' },
+    source: { path: 'hajimi-fs:/samples/chassis/mecanum/src/main.c' },
     breakpoints: [{ line: 12 }],
   });
   assert.equal(bpResp.success, true);
@@ -606,14 +606,14 @@ test('MamboGdbDebugAdapter: 完整 DAP 生命周期（门禁、断点、栈帧�
   assert.equal(cfgResp.success, true);
   assert.ok(stoppedReasons.includes('breakpoint-hit'));
 
-  // 5. threads & stackTrace（验证 fullname 映射回 mambo-fs:/...）
+  // 5. threads & stackTrace（验证 fullname 映射回 hajimi-fs:/...）
   const thResp = await sendDap('threads');
   assert.equal((thResp.body as { threads: unknown[] }).threads.length, 1);
 
   const stResp = await sendDap('stackTrace', { threadId: 1 });
   const frames = (stResp.body as { stackFrames: Array<Record<string, unknown>> }).stackFrames;
   assert.equal(frames.length, 1);
-  assert.equal((frames[0].source as { path: string }).path, 'mambo-fs:/samples/chassis/mecanum/src/main.c');
+  assert.equal((frames[0].source as { path: string }).path, 'hajimi-fs:/samples/chassis/mecanum/src/main.c');
 
   // 6. scopes & variables（两层结构体无限递归展开 + Cortex-M Registers）
   const scResp = await sendDap('scopes', { frameId: frames[0].id });
@@ -688,8 +688,8 @@ test('MamboGdbDebugAdapter: 完整 DAP 生命周期（门禁、断点、栈帧�
 
 test('MamboGdbDebugAdapter: 不支持 JSPI 时拒绝启动并给出中文提示', async () => {
   const { mockVscode } = createMockVscode();
-  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/mambo-fs-provider.ts')>(
-    'packages/vscode-ext/src/mambo-fs-provider.ts',
+  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
     mockVscode
   );
   const arbiterMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hardware-arbiter.ts')>(
@@ -728,8 +728,8 @@ test('MamboGdbDebugAdapter: 不支持 JSPI 时拒绝启动并给出中文提示'
 
 test('MamboGdbDebugAdapter: 缺失的 Zephyr 内核文件分配 sourceReference 并经 DAP source 按需返回只读源码', async () => {
   const { mockVscode } = createMockVscode();
-  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/mambo-fs-provider.ts')>(
-    'packages/vscode-ext/src/mambo-fs-provider.ts',
+  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
     mockVscode
   );
   const arbiterMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hardware-arbiter.ts')>(
@@ -767,7 +767,7 @@ test('MamboGdbDebugAdapter: 缺失的 Zephyr 内核文件分配 sourceReference 
     },
   });
 
-  // 1. 不在 mambo-fs 中的 Zephyr 内核文件应分配 sourceReference > 0、保留后缀 path 供语法上色，且为 normal 自动聚焦
+  // 1. 不在 hajimi-fs 中的 Zephyr 内核文件应分配 sourceReference > 0、保留后缀 path 供语法上色，且为 normal 自动聚焦
   const srcHit = adapter.toVscodeSource(
     'zephyr/drivers/timer/cortex_m_systick.c',
     '/workspace/zephyr/drivers/timer/cortex_m_systick.c'

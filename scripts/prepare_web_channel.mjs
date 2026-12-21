@@ -30,24 +30,24 @@ export function prepareChannel(root, channel, commit) {
   if (preview) {
     // Production and preview share a Pages origin. Separate application data
     // and bridge traffic. Browser device grants still belong to the origin.
-    const names = keys => keys.map(key => [key, key.replace('mambo-', 'mambo-preview-')]);
-    patch('extensions/mambo-vscode/dist/web/extension.js', names([
-      'mambo-fs-v', 'mambo-assets-v', 'mambo-assets-cache-v', 'mambo-zephyr-tree-v',
-      'mambo-ide-object-cache', 'mambo-hw-bridge', 'mambo-mcp',
+    const names = keys => keys.map(key => [key, key.replace('hajimi-', 'hajimi-preview-')]);
+    patch('extensions/hajimi-vscode/dist/web/extension.js', names([
+      'hajimi-fs-v', 'hajimi-assets-v', 'hajimi-assets-cache-v', 'hajimi-zephyr-tree-v',
+      'hajimi-ide-object-cache', 'hajimi-hw-bridge', 'hajimi-mcp',
     ]));
-    patch('mambo-hw-bridge.js', names(['mambo-hw-bridge', 'mambo-ide-offline-']));
-    patch('webmcp-host-shim.js', names(['mambo-mcp']));
-    patch('sw-offline.js', names(['mambo-ide-offline-']));
+    patch('hajimi-hw-bridge.js', names(['hajimi-hw-bridge', 'hajimi-ide-offline-']));
+    patch('webmcp-host-shim.js', names(['hajimi-mcp']));
+    patch('sw-offline.js', names(['hajimi-ide-offline-']));
     patch('index.html', [
-      ['Mambo Web IDE', 'Mambo Web IDE · ' + label],
-      ["scheme: 'mambo-fs', path: '/mambo'", "scheme: 'mambo-fs', authority: 'preview', path: '/mambo'"],
+      ['HAJIMI Web IDE', 'HAJIMI Web IDE · ' + label],
+      ["scheme: 'hajimi-fs', path: '/mambo'", "scheme: 'hajimi-fs', authority: 'preview', path: '/mambo'"],
       ['</head>', '<style>body::after{content:"' + label +
         '";position:fixed;top:1px;right:15%;z-index:99999;background:#fbd369;color:#18202b;' +
         'padding:2px 7px;border-radius:3px;font:600 11px/16px monospace;pointer-events:none}</style></head>'],
     ]);
     const pwa = JSON.parse(read('manifest.webmanifest'));
-    pwa.name = 'Mambo Web IDE · ' + label;
-    pwa.short_name = 'Mambo Preview';
+    pwa.name = 'HAJIMI Web IDE · ' + label;
+    pwa.short_name = 'HAJIMI Preview';
     write('manifest.webmanifest', JSON.stringify(pwa, null, 2) + '\n');
   } else {
     // The root worker also controls initial navigation to the nested preview.

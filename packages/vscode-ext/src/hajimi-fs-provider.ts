@@ -17,9 +17,9 @@ export interface HostBridgeState {
   offlineReady: boolean;
 }
 
-export const MAMBO_FS_SCHEME = 'mambo-fs';
+export const MAMBO_FS_SCHEME = 'hajimi-fs';
 
-const IDB_NAME = 'mambo-fs-v4';
+const IDB_NAME = 'hajimi-fs-v4';
 const IDB_STORE = 'files';
 
 interface StoredFileRecord {
@@ -92,8 +92,8 @@ const textDecoder = new TextDecoder();
 export function normalizeMamboPath(rawPath: string): string {
   const cleaned = rawPath
     .replace(/\\/g, '/')
-    .replace(/^mambo-fs:\/\/[^/]*/i, '')
-    .replace(/^mambo-fs:/i, '')
+    .replace(/^hajimi-fs:\/\/[^/]*/i, '')
+    .replace(/^hajimi-fs:/i, '')
     .replace(/^\/+/, '')
     .replace(/\/+/g, '/');
   const parts: string[] = [];
@@ -105,7 +105,7 @@ export function normalizeMamboPath(rawPath: string): string {
       parts.push(part);
     }
   }
-  // Map workspace root URI `mambo-fs:/mambo` (and `/mambo/...`) seamlessly to the seeded repo root `""`.
+  // Map workspace root URI `hajimi-fs:/mambo` (and `/mambo/...`) seamlessly to the seeded repo root `""`.
   if (parts.length > 0 && parts[0] === 'mambo') {
     parts.shift();
   }
@@ -163,7 +163,7 @@ export function parseDeepLinkParams(search?: string): ExtendedDeepLinkParams {
 }
 
 /**
- * 通过 `BroadcastChannel('mambo-hw-bridge')` 向顶层宿主页面请求当前 URL 查询参数与离线就绪状态。
+ * 通过 `BroadcastChannel('hajimi-hw-bridge')` 向顶层宿主页面请求当前 URL 查询参数与离线就绪状态。
  * 非浏览器环境或超过 1200ms 无响应时安全返回 `null`。
  */
 export async function requestHostBridgeState(timeoutMs = 1200): Promise<HostBridgeState | null> {
@@ -188,7 +188,7 @@ export async function requestHostBridgeState(timeoutMs = 1200): Promise<HostBrid
 
     const timer = setTimeout(() => finish(null), Math.max(100, timeoutMs));
     try {
-      ch = new BroadcastChannel('mambo-hw-bridge');
+      ch = new BroadcastChannel('hajimi-hw-bridge');
       ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
         const msg = ev.data;
         if (!msg || typeof msg !== 'object') return;
@@ -390,7 +390,7 @@ function parseUnifiedDiff(patchText: string): ParsedFilePatch[] {
 }
 
 /**
- * Mambo 虚拟文件系统提供者（`mambo-fs:`）。
+ * Mambo 虚拟文件系统提供者（`hajimi-fs:`）。
  * - IndexedDB 持久化（无 IndexedDB 时自动回退内存 Map）
  * - 首开挂载同源 `workspace-seed.json.gz`
  * - 上游更新脏文件保护（baseSha + isDirty）
@@ -768,7 +768,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     } else if (typeof BroadcastChannel === 'function') {
       const id = `dir-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       rootHandle = await new Promise<FileSystemDirectoryHandleLike>((resolve, reject) => {
-        const ch = new BroadcastChannel('mambo-hw-bridge');
+        const ch = new BroadcastChannel('hajimi-hw-bridge');
         const timer = setTimeout(() => {
           ch.close();
           reject(new Error('等待选择本地目录超时，请在页面顶部提示条点击“选择本地文件夹”后重试。'));

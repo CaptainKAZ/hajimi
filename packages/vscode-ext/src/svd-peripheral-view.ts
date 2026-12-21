@@ -144,7 +144,7 @@ function buildReadableReadBlocks(registers: readonly SvdRegister[]): MemoryReadB
 }
 
 /**
- * VS Code 原生 Run & Debug 外设寄存器树视图提供者 (`mambo.peripherals`)。
+ * VS Code 原生 Run & Debug 外设寄存器树视图提供者 (`hajimi.peripherals`)。
  *
  * 三层结构：
  * 1. 外设节点（置顶 `★`、过滤搜索、展开自动批量块读）
@@ -154,7 +154,7 @@ function buildReadableReadBlocks(registers: readonly SvdRegister[]): MemoryReadB
 export class SvdPeripheralViewProvider
   implements vscode.TreeDataProvider<SvdTreeNode>, vscode.Disposable
 {
-  static readonly viewType = 'mambo.peripherals';
+  static readonly viewType = 'hajimi.peripherals';
 
   private readonly callbacks: SvdPeripheralHostCallbacks;
   private readonly _onDidChangeTreeData = new vscode.EventEmitter<
@@ -491,7 +491,7 @@ export class SvdPeripheralViewProvider
       if (element.icon) {
         item.iconPath = new vscode.ThemeIcon(element.icon);
       }
-      item.contextValue = 'mambo.svd.info';
+      item.contextValue = 'hajimi.svd.info';
       return item;
     }
 
@@ -506,7 +506,7 @@ export class SvdPeripheralViewProvider
       const item = new vscode.TreeItem(label, vscode.TreeItemCollapsibleState.Collapsed);
       item.id = `periph:${boardTag}:${p.name}`;
       item.description = `${formatHexAddress(p.baseAddress)}${hasChanges ? ' ●' : ''}`;
-      item.contextValue = pinned ? 'mambo.svd.peripheral.pinned' : 'mambo.svd.peripheral';
+      item.contextValue = pinned ? 'hajimi.svd.peripheral.pinned' : 'hajimi.svd.peripheral';
       item.iconPath = pinned
         ? new vscode.ThemeIcon('pinned', new vscode.ThemeColor('charts.yellow'))
         : hasChanges
@@ -549,7 +549,7 @@ export class SvdPeripheralViewProvider
         item.description = `— (${offsetStr})`;
       }
 
-      item.contextValue = readOnly ? 'mambo.svd.register.readonly' : 'mambo.svd.register.writable';
+      item.contextValue = readOnly ? 'hajimi.svd.register.readonly' : 'hajimi.svd.register.writable';
       item.iconPath = changed
         ? new vscode.ThemeIcon('symbol-property', new vscode.ThemeColor('charts.blue'))
         : writeOnly
@@ -597,7 +597,7 @@ export class SvdPeripheralViewProvider
       item.description = '= —';
     }
 
-    item.contextValue = readOnly ? 'mambo.svd.field.readonly' : 'mambo.svd.field.writable';
+    item.contextValue = readOnly ? 'hajimi.svd.field.readonly' : 'hajimi.svd.field.writable';
     item.iconPath = fieldChanged
       ? new vscode.ThemeIcon('symbol-enum-member', new vscode.ThemeColor('charts.blue'))
       : field.enumeratedValues && field.enumeratedValues.length > 0

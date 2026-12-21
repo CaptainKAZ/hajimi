@@ -67,11 +67,11 @@ function makeNonce(): string {
 }
 
 /**
- * 左侧 Mambo 快捷面板 WebviewViewProvider (`mambo.sidebar`)。
- * 硬性契约：所有一键大按钮均委托给主扩展在底部 `Mambo West` 终端同步回显并执行真实命令。
+ * 左侧 Mambo 快捷面板 WebviewViewProvider (`hajimi.sidebar`)。
+ * 硬性契约：所有一键大按钮均委托给主扩展在底部 `HAJIMI West` 终端同步回显并执行真实命令。
  */
 export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
-  static readonly viewType = 'mambo.sidebar';
+  static readonly viewType = 'hajimi.sidebar';
   private view: vscode.WebviewView | undefined;
 
   constructor(private readonly handlers: SidebarActionHandlers) {}

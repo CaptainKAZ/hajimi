@@ -401,7 +401,7 @@ function createVscodeHarness() {
       terminals: [] as unknown[],
       createTerminal(opts: { name?: string }) {
         return {
-          name: opts.name ?? 'Mambo West',
+          name: opts.name ?? 'HAJIMI West',
           show: () => {},
           dispose: () => {},
         };
@@ -564,15 +564,15 @@ test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.js
     );
   }
 
-  // 确认 7 个新增 MCP 工具均存在且 mambo_live_watch 为 Level 2 物理安全强门禁
+  // 确认 7 个新增 MCP 工具均存在且 hajimi_live_watch 为 Level 2 物理安全强门禁
   const requiredNewTools: Array<[string, 0 | 1 | 2]> = [
-    ['mambo_lsp_query', 0],
-    ['mambo_build_analyze', 0],
-    ['mambo_dts_pinout', 0],
-    ['mambo_kconfig_edit', 0],
-    ['mambo_live_watch', 2],
-    ['mambo_probe_manage', 0],
-    ['mambo_repro_bundle', 0],
+    ['hajimi_lsp_query', 0],
+    ['hajimi_build_analyze', 0],
+    ['hajimi_dts_pinout', 0],
+    ['hajimi_kconfig_edit', 0],
+    ['hajimi_live_watch', 2],
+    ['hajimi_probe_manage', 0],
+    ['hajimi_repro_bundle', 0],
   ];
   for (const [name, level] of requiredNewTools) {
     const hit = extTools.find((t) => t.name === name);
@@ -601,32 +601,32 @@ test('2. package.json 声明的全部命令与 5 个视图均在 extension.ts �
   const allViewIds = Object.values(pkg.contributes.views).flatMap((list) => list.map((v) => v.id));
   assert.deepEqual(
     allViewIds.sort(),
-    ['mambo.hexMemory', 'mambo.liveWatch', 'mambo.peripherals', 'mambo.registers', 'mambo.rtosThreads', 'mambo.sidebar'],
+    ['hajimi.hexMemory', 'hajimi.liveWatch', 'hajimi.peripherals', 'hajimi.registers', 'hajimi.rtosThreads', 'hajimi.sidebar'],
     'package.json 应声明全部 6 个核心视图'
   );
   assert.ok(
     src.includes('registerWebviewViewProvider(MamboSidebarViewProvider.viewType'),
-    'extension.ts 必须注册 mambo.sidebar 视图'
+    'extension.ts 必须注册 hajimi.sidebar 视图'
   );
   assert.ok(
     src.includes('registerWebviewViewProvider(MamboLiveWatchViewProvider.viewType'),
-    'extension.ts 必须注册 mambo.liveWatch 视图'
+    'extension.ts 必须注册 hajimi.liveWatch 视图'
   );
   assert.ok(
     src.includes('registerWebviewViewProvider(MamboHexMemoryPanel.viewType'),
-    'extension.ts 必须注册下边栏 mambo.hexMemory 视图'
+    'extension.ts 必须注册下边栏 hajimi.hexMemory 视图'
   );
   assert.ok(
     src.includes('registerWebviewViewProvider(MamboRtosThreadsViewProvider.viewType'),
-    'extension.ts 必须注册下边栏 mambo.rtosThreads 视图'
+    'extension.ts 必须注册下边栏 hajimi.rtosThreads 视图'
   );
   assert.ok(
     src.includes('registerWebviewViewProvider(MamboRegistersViewProvider.viewType'),
-    'extension.ts 必须注册侧边栏 mambo.registers 视图'
+    'extension.ts 必须注册侧边栏 hajimi.registers 视图'
   );
   assert.ok(
     src.includes('createTreeView(SvdPeripheralViewProvider.viewType'),
-    'extension.ts 必须注册 mambo.peripherals 视图'
+    'extension.ts 必须注册 hajimi.peripherals 视图'
   );
   // 确认三处硬件写入（SVD / Live Watch / Hex Memory）全部走 enforceHardwareWriteGate
   const writeGateCount = (src.match(/arbiter\.enforceHardwareWriteGate\(/g) ?? []).length;
@@ -688,7 +688,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
   const globalStateStore = new Map<string, unknown>();
   const subscriptions: Array<{ dispose(): void }> = [];
   const mockContext = {
-    extensionUri: harness.mockVscode.Uri.parse('file:///mambo-ide/packages/vscode-ext'),
+    extensionUri: harness.mockVscode.Uri.parse('file:///hajimi-ide/packages/vscode-ext'),
     subscriptions,
     secrets: {
       get: async () => undefined,
@@ -716,9 +716,9 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
         `激活后命令未注册到 VS Code: ${cmd.command}`
       );
     }
-    assert.ok(harness.registeredWebviewViews.has('mambo.sidebar'), '激活后应注册 mambo.sidebar');
-    assert.ok(harness.registeredWebviewViews.has('mambo.liveWatch'), '激活后应注册 mambo.liveWatch');
-    assert.ok(harness.registeredTreeViews.has('mambo.peripherals'), '激活后应注册 mambo.peripherals');
+    assert.ok(harness.registeredWebviewViews.has('hajimi.sidebar'), '激活后应注册 hajimi.sidebar');
+    assert.ok(harness.registeredWebviewViews.has('hajimi.liveWatch'), '激活后应注册 hajimi.liveWatch');
+    assert.ok(harness.registeredTreeViews.has('hajimi.peripherals'), '激活后应注册 hajimi.peripherals');
 
     // 准备真实工作区源码、prj.conf、zephyr.dts、zephyr.map 与最小合法 ELF32
     await exportsObj.fs.writeTextFile(
@@ -852,61 +852,61 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
       return { isError: Boolean(res.isError), data: parsed };
     };
 
-    // 4.1 mambo_lsp_query
-    const lspRes = await callJson('mambo_lsp_query', {
+    // 4.1 hajimi_lsp_query
+    const lspRes = await callJson('hajimi_lsp_query', {
       action: 'documentSymbols',
       path: 'apps/chassis/src/main.c',
     });
     assert.equal(lspRes.isError, false);
     const docSyms = lspRes.data.documentSymbols as Array<{ name: string }>;
-    assert.ok(docSyms.some((s) => s.name === 'chassis_step'), 'mambo_lsp_query 应解析出 chassis_step 函数');
+    assert.ok(docSyms.some((s) => s.name === 'chassis_step'), 'hajimi_lsp_query 应解析出 chassis_step 函数');
 
-    // 4.2 mambo_build_analyze
-    const buildRes = await callJson('mambo_build_analyze', {
+    // 4.2 hajimi_build_analyze
+    const buildRes = await callJson('hajimi_build_analyze', {
       board: 'robomaster_board_c',
       topN: 10,
     });
     assert.equal(buildRes.isError, false);
     assert.equal(buildRes.data.ok, true);
     const topSyms = buildRes.data.topSymbols as Array<{ name: string; size: number }>;
-    assert.ok(topSyms.some((s) => s.name === 'chassis_step' && s.size === 32), 'mambo_build_analyze 应解析出 ELF 符号体积');
+    assert.ok(topSyms.some((s) => s.name === 'chassis_step' && s.size === 32), 'hajimi_build_analyze 应解析出 ELF 符号体积');
 
-    // 4.3 mambo_dts_pinout（含删除 build/zephyr/zephyr.dts 后回退 sdk/generated/zephyr.dts）
-    const pinRes1 = await callJson('mambo_dts_pinout', { board: 'robomaster_board_c' });
+    // 4.3 hajimi_dts_pinout（含删除 build/zephyr/zephyr.dts 后回退 sdk/generated/zephyr.dts）
+    const pinRes1 = await callJson('hajimi_dts_pinout', { board: 'robomaster_board_c' });
     assert.equal(pinRes1.isError, false);
     assert.equal(pinRes1.data.dtsPath, 'build/zephyr/zephyr.dts');
     const pins1 = pinRes1.data.pins as Array<{ pin: string }>;
-    assert.ok(pins1.some((p) => p.pin === 'PA5'), 'mambo_dts_pinout 应提取出 PA5 引脚');
+    assert.ok(pins1.some((p) => p.pin === 'PA5'), 'hajimi_dts_pinout 应提取出 PA5 引脚');
 
     await exportsObj.fs.delete(exportsObj.fs.toUri('build/zephyr/zephyr.dts'), { recursive: false });
-    const pinRes2 = await callJson('mambo_dts_pinout', { board: 'robomaster_board_c' });
+    const pinRes2 = await callJson('hajimi_dts_pinout', { board: 'robomaster_board_c' });
     assert.equal(pinRes2.isError, false);
     assert.equal(pinRes2.data.dtsPath, 'sdk/generated/zephyr.dts', '未构建时必须自动回退读 sdk/generated/zephyr.dts');
 
-    // 4.4 mambo_kconfig_edit
-    const kcSearch = await callJson('mambo_kconfig_edit', {
+    // 4.4 hajimi_kconfig_edit
+    const kcSearch = await callJson('hajimi_kconfig_edit', {
       action: 'search',
       app: 'apps/chassis',
       query: 'LOG_DEFAULT_LEVEL',
     });
     assert.equal(kcSearch.isError, false);
-    assert.ok((kcSearch.data.totalMatches as number) >= 1, 'mambo_kconfig_edit search 应命中 CONFIG_LOG_DEFAULT_LEVEL');
+    assert.ok((kcSearch.data.totalMatches as number) >= 1, 'hajimi_kconfig_edit search 应命中 CONFIG_LOG_DEFAULT_LEVEL');
 
-    const kcApply = await callJson('mambo_kconfig_edit', {
+    const kcApply = await callJson('hajimi_kconfig_edit', {
       action: 'apply',
       app: 'apps/chassis',
       edits: { CONFIG_LOG_DEFAULT_LEVEL: 3 },
       regenerate: true,
     });
     assert.equal(kcApply.isError, false);
-    assert.equal(regenCalled, 1, 'mambo_kconfig_edit apply 应触发 Pyodide 热重生成');
+    assert.equal(regenCalled, 1, 'hajimi_kconfig_edit apply 应触发 Pyodide 热重生成');
     assert.ok(
       exportsObj.fs.readTextFile('apps/chassis/prj.conf').includes('CONFIG_LOG_DEFAULT_LEVEL=3'),
       'prj.conf 应已原地更新'
     );
 
-    // 4.5 mambo_live_watch：add + sample + Level 2 写拦截 + Level 2 写放行
-    const lwAdd = await callJson('mambo_live_watch', {
+    // 4.5 hajimi_live_watch：add + sample + Level 2 写拦截 + Level 2 写放行
+    const lwAdd = await callJson('hajimi_live_watch', {
       action: 'add',
       expression: 'g_yaw_angle',
       type: 'f32',
@@ -914,7 +914,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     assert.equal(lwAdd.isError, false);
     assert.equal((lwAdd.data.entry as { address: number }).address, 0x20000100);
 
-    const lwSample = await callJson('mambo_live_watch', { action: 'sample' });
+    const lwSample = await callJson('hajimi_live_watch', { action: 'sample' });
     assert.equal(lwSample.isError, false);
     const samples = lwSample.data.samples as Array<{ expression: string; value: number }>;
     assert.equal(samples[0].expression, 'g_yaw_angle');
@@ -923,13 +923,13 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
 
     // Level 2 门禁拦截测试：用户未点击确认按钮
     harness.setNextWarningChoice(undefined);
-    const lwWriteBlocked = await callJson('mambo_live_watch', {
+    const lwWriteBlocked = await callJson('hajimi_live_watch', {
       action: 'write',
       expression: 'g_yaw_angle',
       type: 'f32',
       value: 9.5,
     });
-    assert.equal(lwWriteBlocked.isError, true, '用户拒绝 Level 2 门禁时 mambo_live_watch write 必须返回错误');
+    assert.equal(lwWriteBlocked.isError, true, '用户拒绝 Level 2 门禁时 hajimi_live_watch write 必须返回错误');
     assert.equal(lwWriteBlocked.data.blocked, true, '响应必须标明 blocked: true');
     assert.ok(
       Math.abs(new DataView(sramMem.buffer).getFloat32(0x100, true) - 1.25) < 1e-5,
@@ -938,7 +938,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
 
     // Level 2 门禁放行测试：用户显式点击确认断电按钮
     harness.setNextWarningChoice('我已断开动力电源并允许执行');
-    const lwWriteAllowed = await callJson('mambo_live_watch', {
+    const lwWriteAllowed = await callJson('hajimi_live_watch', {
       action: 'write',
       expression: 'g_yaw_angle',
       type: 'f32',
@@ -952,14 +952,14 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     );
     assert.equal(swdCloseCount, swdOpenCount, '写回完成后必须立刻 close() 释放探针');
 
-    // 4.6 mambo_probe_manage
-    const probeList = await callJson('mambo_probe_manage', { action: 'list' });
+    // 4.6 hajimi_probe_manage
+    const probeList = await callJson('hajimi_probe_manage', { action: 'list' });
     assert.equal(probeList.isError, false);
     const probes = probeList.data.probes as Array<{ id: string; serialNumber: string }>;
     assert.equal(probes.length, 2, '应枚举到 ST-Link 与 CMSIS-DAP 共 2 台探针');
     const stProbe = probes.find((p) => p.serialNumber === 'ST-GIMBAL-001')!;
 
-    const probeAlias = await callJson('mambo_probe_manage', {
+    const probeAlias = await callJson('hajimi_probe_manage', {
       action: 'alias',
       probeId: stProbe.id,
       alias: '云台-STLink',
@@ -967,17 +967,17 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     assert.equal(probeAlias.isError, false);
     assert.ok(String(probeAlias.data.label).includes('云台-STLink'));
 
-    const probeSelect = await callJson('mambo_probe_manage', {
+    const probeSelect = await callJson('hajimi_probe_manage', {
       action: 'select',
       kind: 'stlink',
       probeId: stProbe.id,
     });
     assert.equal(probeSelect.isError, false);
     assert.equal(preferredSerials.stlink, 'ST-GIMBAL-001', '切换探针后必须同步 preferredSerial 到 adapter');
-    assert.ok(globalStateStore.has('mambo.probeRegistry.v1'), 'ProbeRegistry 必须持久化至 context.globalState');
+    assert.ok(globalStateStore.has('hajimi.probeRegistry.v1'), 'ProbeRegistry 必须持久化至 context.globalState');
 
-    // 4.7 mambo_repro_bundle：export + inspect + 篡改检测
-    const reproExport = await callJson('mambo_repro_bundle', {
+    // 4.7 hajimi_repro_bundle：export + inspect + 篡改检测
+    const reproExport = await callJson('hajimi_repro_bundle', {
       action: 'export',
       title: '底盘电机异常复现',
     });
@@ -986,7 +986,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     const exportedBundle = reproExport.data.bundle as Record<string, unknown>;
     assert.equal(exportedBundle.schemaVersion, 1);
 
-    const reproInspectOk = await callJson('mambo_repro_bundle', {
+    const reproInspectOk = await callJson('hajimi_repro_bundle', {
       action: 'inspect',
       bundleJson: JSON.stringify(exportedBundle),
     });
@@ -994,7 +994,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     assert.equal((reproInspectOk.data.summary as { title: string }).title, '底盘电机异常复现');
 
     const tampered = { ...exportedBundle, title: '被恶意篡改的标题' };
-    const reproInspectTampered = await callJson('mambo_repro_bundle', {
+    const reproInspectTampered = await callJson('hajimi_repro_bundle', {
       action: 'inspect',
       bundleJson: JSON.stringify(tampered),
     });

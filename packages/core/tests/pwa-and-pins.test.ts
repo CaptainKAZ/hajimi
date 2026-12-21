@@ -133,8 +133,8 @@ test('PWA 离线壳 (sw-offline.js / manifest.webmanifest / HTML): 绝不注入 
 
   // 1. manifest.webmanifest 模板校验
   const manifest = pagesMod.buildPwaManifest(null);
-  assert.equal(manifest.name, 'Mambo Web IDE');
-  assert.equal(manifest.short_name, 'Mambo IDE');
+  assert.equal(manifest.name, 'HAJIMI Web IDE');
+  assert.equal(manifest.short_name, 'HAJIMI');
   assert.equal(manifest.display, 'standalone');
   assert.equal(manifest.start_url, './');
   assert.equal(manifest.theme_color, '#1e1e1e');
@@ -150,25 +150,25 @@ test('PWA 离线壳 (sw-offline.js / manifest.webmanifest / HTML): 绝不注入 
   assert.doesNotMatch(swCode, /Cross-Origin-Opener-Policy/i, 'sw-offline.js 严禁注入 COOP 响应头');
   assert.doesNotMatch(swCode, /Cross-Origin-Embedder-Policy/i, 'sw-offline.js 严禁注入 COEP 响应头');
   assert.doesNotMatch(swCode, /require-corp/i, 'sw-offline.js 严禁注入 require-corp');
-  assert.match(swCode, /mambo-ide-offline-/);
+  assert.match(swCode, /hajimi-ide-offline-/);
   assert.match(swCode, /addEventListener\("install"/);
   assert.match(swCode, /addEventListener\("activate"/);
   assert.match(swCode, /caches\.delete\(/);
-  assert.match(swCode, /mambo\.pwa\.precacheAll/);
-  assert.match(swCode, /mambo\.pwa\.precacheProgress/);
+  assert.match(swCode, /hajimi\.pwa\.precacheAll/);
+  assert.match(swCode, /hajimi\.pwa\.precacheProgress/);
   // 验证生成的 SW 语法合法
   assert.doesNotThrow(() => new Function(swCode));
 
   // 3. renderStandaloneIndexHtml & renderIndexHtml 校验
   const standaloneHtml: string = pagesMod.renderStandaloneIndexHtml({
-    mamboId: 'ttwards.mambo-vscode',
+    mamboId: 'captainkaz.hajimi-vscode',
     plotterId: 'captainkaz.serial-plotter-vscode',
     vscodeVersion: '1.151.1',
   });
   const fallbackHtml: string = pagesMod.renderIndexHtml(
     '<!DOCTYPE html><html><head><link rel="manifest" href="./manifest.json" /></head><body></body></html>',
     {
-      mamboId: 'ttwards.mambo-vscode',
+      mamboId: 'captainkaz.hajimi-vscode',
       plotterId: 'captainkaz.serial-plotter-vscode',
     },
   );
@@ -192,11 +192,11 @@ test('PWA 离线壳 (sw-offline.js / manifest.webmanifest / HTML): 绝不注入 
   }
 });
 
-test('mambo-hw-bridge.js: 多探针列表/选择器、URL 透传与 PWA 桥接能力完整', async () => {
+test('hajimi-hw-bridge.js: 多探针列表/选择器、URL 透传与 PWA 桥接能力完整', async () => {
   const pagesMod = await import(pathToFileURL(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs')).href);
-  const bridgeJs: string = pagesMod.MAMBO_HW_BRIDGE_JS;
+  const bridgeJs: string = pagesMod.HAJIMI_HW_BRIDGE_JS;
 
-  assert.doesNotThrow(() => new Function(bridgeJs), 'mambo-hw-bridge.js 必须通过 JS 语法校验');
+  assert.doesNotThrow(() => new Function(bridgeJs), 'hajimi-hw-bridge.js 必须通过 JS 语法校验');
 
   for (const requiredToken of [
     'usb.list',
@@ -216,9 +216,9 @@ test('mambo-hw-bridge.js: 多探针列表/选择器、URL 透传与 PWA 桥接�
     'host.pwaPrecache',
     'host.pwaPrecacheProgress',
     'host.pwaPrecacheResult',
-    'mambo.pwa.precacheAll',
+    'hajimi.pwa.precacheAll',
   ]) {
-    assert.ok(bridgeJs.includes(requiredToken), `mambo-hw-bridge.js 缺少关键桥接协议字段: ${requiredToken}`);
+    assert.ok(bridgeJs.includes(requiredToken), `hajimi-hw-bridge.js 缺少关键桥接协议字段: ${requiredToken}`);
   }
 });
 

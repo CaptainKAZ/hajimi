@@ -1150,7 +1150,7 @@ test('MultiProbe/ST-Link: listAuthorizedStLinkDevices VID 过滤、桥接合并�
   });
   assert.deepEqual(safeEmpty, []);
 
-  // 4. Worker 桥接环境：合并本地 getDevices 与 BroadcastChannel('mambo-hw-bridge') usb.list
+  // 4. Worker 桥接环境：合并本地 getDevices 与 BroadcastChannel('hajimi-hw-bridge') usb.list
   const hostCh = new BroadcastChannel(HW_BRIDGE_CHANNEL);
   let sawUsbList = false;
   hostCh.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
@@ -1211,7 +1211,7 @@ test('MultiProbe/ST-Link: listAuthorizedStLinkDevices VID 过滤、桥接合并�
   }
 });
 
-test('MultiProbe/CMSIS-DAP: listAuthorizedCmsisDapDevices 直接枚举与 mambo-hw-bridge hid.list', async () => {
+test('MultiProbe/CMSIS-DAP: listAuthorizedCmsisDapDevices 直接枚举与 hajimi-hw-bridge hid.list', async () => {
   // 1. 直接 hidImpl 枚举与异常安全
   const direct = await listAuthorizedCmsisDapDevices({
     async getDevices() {
@@ -1233,7 +1233,7 @@ test('MultiProbe/CMSIS-DAP: listAuthorizedCmsisDapDevices 直接枚举与 mambo-
   });
   assert.deepEqual(safeErr, []);
 
-  // 2. Worker 无 navigator.hid 时走 mambo-hw-bridge hid.list -> hid.listed
+  // 2. Worker 无 navigator.hid 时走 hajimi-hw-bridge hid.list -> hid.listed
   const hostCh = new BroadcastChannel(HW_BRIDGE_CHANNEL);
   let sawHidList = false;
   hostCh.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {

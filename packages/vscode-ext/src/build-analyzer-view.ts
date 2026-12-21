@@ -244,11 +244,11 @@ export function normalizeStackRisk(item: BuildStackRiskItem): {
 }
 
 /**
- * VS Code Editor Tab：`Mambo: Build Memory & Stack Analyzer` (`mambo.buildAnalyzer`)
+ * VS Code Editor Tab：`HAJIMI: Build Memory & Stack Analyzer` (`hajimi.buildAnalyzer`)
  * 提供板卡内存进度条 + Δ 差值胶囊、交互式 Squarified Treemap、Top 符号表与栈风险联合分析表。
  */
 export class MamboBuildAnalyzerPanel implements vscode.Disposable {
-  static readonly viewType = 'mambo.buildAnalyzer';
+  static readonly viewType = 'hajimi.buildAnalyzer';
 
   private panel: vscode.WebviewPanel | undefined;
   private report: BuildAnalysisReport | undefined;
@@ -266,7 +266,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     } else {
       const panel = vscode.window.createWebviewPanel(
         MamboBuildAnalyzerPanel.viewType,
-        'Mambo: Build Analyzer',
+        'HAJIMI: Build Analyzer',
         vscode.ViewColumn.One,
         {
           enableScripts: true,
@@ -428,7 +428,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Build Analyzer</title>
+  <title>HAJIMI: Build Analyzer</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

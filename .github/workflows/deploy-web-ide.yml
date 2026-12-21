@@ -158,7 +158,7 @@ jobs:
       - name: Verify clean supply-chain provenance
         run: node hajimi/scripts/verify_clean_provenance.mjs --repo hajimi
 
-      - name: Build mambo-vscode extension from source
+      - name: Build hajimi-vscode extension from source
         working-directory: hajimi
         run: |
           if [ -f package-lock.json ]; then
@@ -175,13 +175,13 @@ jobs:
           npm run build:vscode-ext
           echo "PLOTTER_EXT_DIR=$(pwd)/packages/vscode-ext" >> "${GITHUB_ENV}"
 
-      - name: Package mambo-vscode and serial-plotter-vscode VSIX bundles
+      - name: Package hajimi-vscode and serial-plotter-vscode VSIX bundles
         run: |
           mkdir -p "${{ runner.temp }}/vsix-out"
           node hajimi/scripts/package_vsix.mjs \
             --ext-dir "${{ github.workspace }}/hajimi/packages/vscode-ext" \
             --license "${{ github.workspace }}/hajimi/LICENSE" \
-            --out "${{ runner.temp }}/vsix-out/mambo-vscode.vsix"
+            --out "${{ runner.temp }}/vsix-out/hajimi-vscode.vsix"
           node hajimi/scripts/package_vsix.mjs \
             --ext-dir "${PLOTTER_EXT_DIR}" \
             --license "${{ github.workspace }}/web-serial-plotter/LICENSE" \
@@ -239,7 +239,7 @@ jobs:
         run: |
           node hajimi/scripts/build_gh_pages.mjs \
             --vscode-web-dir "${{ runner.temp }}/vscode-web" \
-            --mambo-ext-dir "${{ github.workspace }}/hajimi/packages/vscode-ext" \
+            --hajimi-ext-dir "${{ github.workspace }}/hajimi/packages/vscode-ext" \
             --plotter-ext-dir "${PLOTTER_EXT_DIR}" \
             --assets-dir "${{ runner.temp }}/assets" \
             --perfetto-dir "${{ runner.temp }}/perfetto-ui" \
@@ -355,12 +355,12 @@ jobs:
           body: |
             Desktop & Web-compatible `.vsix` extension bundles built from source:
             - `serial-plotter-vscode.vsix` (`captainkaz.serial-plotter-vscode`)
-            - `mambo-vscode.vsix` (`ttwards.mambo-vscode`, depends on `serial-plotter-vscode`)
+            - `hajimi-vscode.vsix` (`captainkaz.hajimi-vscode`, depends on `serial-plotter-vscode`)
 
             Install locally (order matters):
             ```bash
             code --install-extension serial-plotter-vscode.vsix
-            code --install-extension mambo-vscode.vsix
+            code --install-extension hajimi-vscode.vsix
             ```
           files: |
             ${{ runner.temp }}/production.tar.gz

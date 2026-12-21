@@ -12,13 +12,13 @@ export interface CliMcpToolDefinition {
 }
 
 /**
- * 与 mambo-vscode MamboMcpRouter 严格一致的 6 大域 35 个 MCP 工具清单
+ * 与 hajimi-vscode MamboMcpRouter 严格一致的 6 大域 35 个 MCP 工具清单
  */
 export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
   // 域 1: 文件系统 (8)
   {
-    name: 'mambo_fs_tree',
-    description: '列出 mambo-fs 工作区目录树结构。',
+    name: 'hajimi_fs_tree',
+    description: '列出 hajimi-fs 工作区目录树结构。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -26,7 +26,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_read_file',
+    name: 'hajimi_fs_read_file',
     description: '读取工作区指定文本文件内容。',
     safetyLevel: 0,
     inputSchema: {
@@ -40,7 +40,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_write_file',
+    name: 'hajimi_fs_write_file',
     description: '创建或覆盖工作区指定文件内容。',
     safetyLevel: 0,
     inputSchema: {
@@ -50,7 +50,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_edit_file',
+    name: 'hajimi_fs_edit_file',
     description: '对工作区文件执行精确文本替换编辑。',
     safetyLevel: 0,
     inputSchema: {
@@ -65,7 +65,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_move_or_delete',
+    name: 'hajimi_fs_move_or_delete',
     description: '重命名/移动或删除工作区中的文件或目录。',
     safetyLevel: 0,
     inputSchema: {
@@ -80,7 +80,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_search',
+    name: 'hajimi_fs_search',
     description: '在工作区执行内存级文本或正则 grep 搜索。',
     safetyLevel: 0,
     inputSchema: {
@@ -96,7 +96,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_export_patch',
+    name: 'hajimi_fs_export_patch',
     description: '导出工作区相对基线的 unified diff 补丁。',
     safetyLevel: 0,
     inputSchema: {
@@ -105,7 +105,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_fs_apply_patch',
+    name: 'hajimi_fs_apply_patch',
     description: '应用标准 unified diff 补丁到工作区。',
     safetyLevel: 0,
     inputSchema: {
@@ -117,13 +117,13 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
 
   // 域 2: 编辑器与诊断 (3)
   {
-    name: 'mambo_editor_get_context',
+    name: 'hajimi_editor_get_context',
     description: '获取当前活动编辑器文件、光标位置、选区与已打开文档列表。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_editor_open_location',
+    name: 'hajimi_editor_open_location',
     description: '在编辑器中打开指定文件并跳转到指定行列。',
     safetyLevel: 0,
     inputSchema: {
@@ -133,7 +133,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_editor_get_diagnostics',
+    name: 'hajimi_editor_get_diagnostics',
     description: '获取当前 VS Code 诊断集合（含 Wasm -fsyntax-only C 诊断）。',
     safetyLevel: 0,
     inputSchema: {
@@ -144,14 +144,14 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
 
   // 域 3: 构建与终端 (3)
   {
-    name: 'mambo_list_targets',
+    name: 'hajimi_list_targets',
     description: '列出支持的开发板、烧录器与可用 Mambo 应用目录。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_west_build',
-    description: '在 Mambo West 终端回显并执行真实 west build 构建（支持 --debug、--opt/--opt-all 与 --tracing）。',
+    name: 'hajimi_west_build',
+    description: '在 HAJIMI West 终端回显并执行真实 west build 构建（支持 --debug、--opt/--opt-all 与 --tracing）。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -170,8 +170,8 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_terminal_run',
-    description: '在 Mambo West 交互终端执行命令并返回输出。',
+    name: 'hajimi_terminal_run',
+    description: '在 HAJIMI West 交互终端执行命令并返回输出。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -182,13 +182,13 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
 
   // 域 4: 硬件与符号 (6)
   {
-    name: 'mambo_hw_status',
+    name: 'hajimi_hw_status',
     description: '查询硬件探针锁状态、授权模式、示波器连接与最近烧录结果（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_west_flash',
+    name: 'hajimi_west_flash',
     description: '原子化执行 west flash（suspend -> 擦写校验复位 -> loadElf -> resume，支持 SWD 频率、回读校验与复位开关，Level 1）。',
     safetyLevel: 1,
     inputSchema: {
@@ -203,7 +203,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_hw_control',
+    name: 'hajimi_hw_control',
     description: '执行硬件控制指令（reset / halt / resume），受 Level 2 物理安全门禁保护。',
     safetyLevel: 2,
     inputSchema: {
@@ -217,7 +217,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_elf_query_symbols',
+    name: 'hajimi_elf_query_symbols',
     description: '查询最近构建生成的 zephyr.elf 符号表（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: {
@@ -226,7 +226,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_swd_access_symbol',
+    name: 'hajimi_swd_access_symbol',
     description: '通过 SWD 读取（Level 0）或写入（Level 2 强门禁）目标 SRAM 符号值。',
     safetyLevel: 2,
     inputSchema: {
@@ -243,7 +243,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_target_io',
+    name: 'hajimi_target_io',
     description: '读取（Level 0）或写入（Level 2）目标板 UART/RTT 控制台 IO。',
     safetyLevel: 2,
     inputSchema: {
@@ -259,7 +259,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
 
   // 域 5: 示波器跨插件代理 (4)
   {
-    name: 'mambo_plotter_session',
+    name: 'hajimi_plotter_session',
     description: '跨插件代理给 serial-plotter-vscode：打开或查询 RTT/Serial 示波器会话。',
     safetyLevel: 0,
     inputSchema: {
@@ -274,7 +274,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_plotter_configure_math_views',
+    name: 'hajimi_plotter_configure_math_views',
     description: '跨插件代理给 serial-plotter-vscode：配置示波器数学运算/波形视图。',
     safetyLevel: 0,
     inputSchema: {
@@ -284,7 +284,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_plotter_get_channel_stats',
+    name: 'hajimi_plotter_get_channel_stats',
     description: '跨插件代理给 serial-plotter-vscode：读取通道统计指标。',
     safetyLevel: 0,
     inputSchema: {
@@ -293,7 +293,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_plotter_get_fft_report',
+    name: 'hajimi_plotter_get_fft_report',
     description: '跨插件代理给 serial-plotter-vscode：读取指定通道 FFT 频谱报告。',
     safetyLevel: 0,
     inputSchema: {
@@ -305,13 +305,13 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
 
   // 域 6: 诊断与协作 (4)
   {
-    name: 'mambo_diagnose_fault',
+    name: 'hajimi_diagnose_fault',
     description: '读取并解码 Cortex-M Fault 寄存器 (CFSR/HFSR/MMFAR/BFAR) 输出排障建议。',
     safetyLevel: 0,
     inputSchema: { type: 'object', properties: {} },
   },
   {
-    name: 'mambo_trace_capture',
+    name: 'hajimi_trace_capture',
     description:
       '非停核采集 Cortex-M 实时追踪（Mode A 零改动 SWD、Mode B mambo_trace.h 纳秒埋点、Mode C SystemView RTT），自动注入 Perfetto UI 并返回结构化诊断摘要（Level 0 只读）。',
     safetyLevel: 0,
@@ -327,7 +327,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_run_precommit',
+    name: 'hajimi_run_precommit',
     description: '运行内置 pre-commit 静态规范检查。',
     safetyLevel: 0,
     inputSchema: {
@@ -336,7 +336,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_git_create_pr',
+    name: 'hajimi_git_create_pr',
     description: '基于 SecretStorage Fine-grained PAT 直调 GitHub API Fork -> Tree -> PR。',
     safetyLevel: 0,
     inputSchema: {
@@ -354,7 +354,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
 
   // 扩展能力: LSP / 构建与引脚分析 / Kconfig / Live Watch / 探针与复现包 (7)
   {
-    name: 'mambo_lsp_query',
+    name: 'hajimi_lsp_query',
     description: '通过内置 Clangd/Wasm LSP 与符号引擎查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: {
@@ -384,7 +384,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_build_analyze',
+    name: 'hajimi_build_analyze',
     description: '分析最近构建的 zephyr.elf 内存占用（Flash/RAM 分区、段分布与 Top-N 体积符号排行，Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: {
@@ -396,7 +396,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_dts_pinout',
+    name: 'hajimi_dts_pinout',
     description: '查询目标开发板 DeviceTree 引脚复用映射、外设分类与引脚冲突检测结果（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: {
@@ -409,7 +409,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_kconfig_edit',
+    name: 'hajimi_kconfig_edit',
     description: '浏览、搜索或修改应用 Kconfig (prj.conf) 配置项，并支持按需重新生成构建配置（Level 0）。',
     safetyLevel: 0,
     inputSchema: {
@@ -425,7 +425,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_live_watch',
+    name: 'hajimi_live_watch',
     description: '管理非停核 SWD Live Watch 实时监视变量：列表/增删/采样（Level 0 只读）或在线改写目标变量值（Level 2 物理安全强门禁）。',
     safetyLevel: 2,
     inputSchema: {
@@ -446,7 +446,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_probe_manage',
+    name: 'hajimi_probe_manage',
     description: '枚举、切换或别名标记已授权的 ST-Link / CMSIS-DAP 调试探针（Level 0）。',
     safetyLevel: 0,
     inputSchema: {
@@ -461,7 +461,7 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
     },
   },
   {
-    name: 'mambo_repro_bundle',
+    name: 'hajimi_repro_bundle',
     description: '导出或解析一键可复现现场分享包（含补丁、构建与诊断摘要及可选追踪数据，Level 0）。',
     safetyLevel: 0,
     inputSchema: {

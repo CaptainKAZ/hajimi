@@ -330,7 +330,7 @@ export class HardwareArbiter {
   /**
    * 原子烧录序列（杜绝 RTT 与烧录 USB 抢占死锁及符号地址漂移）：
    * 1. suspendHardwareProbe()
-   * 2. 擦写校验并复位（@mambo/core）
+   * 2. 擦写校验并复位（@hajimi/core）
    * 3. loadElf(newElf, 'zephyr.elf')
    * 4. resumeHardwareProbe()
    */
@@ -423,7 +423,7 @@ export class HardwareArbiter {
           verified: false,
           resetIssued: false,
           durationMs: Date.now() - start,
-          message: '硬件烧录适配器 (@mambo/core WebUSB/WebHID writer) 尚未就绪，未执行物理烧录。',
+          message: '硬件烧录适配器 (@hajimi/core WebUSB/WebHID writer) 尚未就绪，未执行物理烧录。',
         };
         this.lastFlashResult = res;
         return res;

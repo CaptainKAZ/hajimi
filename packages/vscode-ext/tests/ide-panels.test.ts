@@ -325,7 +325,7 @@ test('1. Live Watch: CSP/XSS 安全、轮询频率、ELF 选符号、Sparkline �
     onPollingStateChange: (running, rateHz) => pollStates.push({ running, rateHz }),
   });
 
-  assert.equal(liveWatchMod.MamboLiveWatchViewProvider.viewType, 'mambo.liveWatch');
+  assert.equal(liveWatchMod.MamboLiveWatchViewProvider.viewType, 'hajimi.liveWatch');
 
   const view = createMockWebviewView();
   provider.resolveWebviewView(view as unknown as import('vscode').WebviewView);
@@ -409,7 +409,7 @@ test('2. Hex Memory: 预设段、多类型解码、变化字节高亮与安全�
     },
   });
 
-  assert.equal(hexMemoryMod.MamboHexMemoryPanel.viewType, 'mambo.hexMemory');
+  assert.equal(hexMemoryMod.MamboHexMemoryPanel.viewType, 'hajimi.hexMemory');
 
   await panelCtrl.openPanel({ addressOrSymbol: '0x20000000', length: 256 });
   assert.equal(harness.panels.length, 1);
@@ -530,7 +530,7 @@ test('3. Build Analyzer: Squarified Treemap 算法、内存 Δ 胶囊、栈风�
     },
   });
 
-  assert.equal(buildAnalyzerMod.MamboBuildAnalyzerPanel.viewType, 'mambo.buildAnalyzer');
+  assert.equal(buildAnalyzerMod.MamboBuildAnalyzerPanel.viewType, 'hajimi.buildAnalyzer');
   await panelCtrl.openPanel();
   const panel = harness.panels[0];
   assertStrictWebviewHtmlSecurity(panel.webview.html, 'build-analyzer-view');
@@ -641,7 +641,7 @@ test('4. Pinout & DTS: 引脚冲突检测、外设卡片、DMA 矩阵与 zephyr.
     },
   });
 
-  assert.equal(pinoutMod.MamboPinoutInspectorPanel.viewType, 'mambo.pinoutInspector');
+  assert.equal(pinoutMod.MamboPinoutInspectorPanel.viewType, 'hajimi.pinoutInspector');
   await panelCtrl.openPanel();
   const panel = harness.panels[0];
   assertStrictWebviewHtmlSecurity(panel.webview.html, 'pinout-dts-view');
@@ -702,7 +702,7 @@ test('5. Kconfig Menuconfig: 分类树、编辑 diff、恢复默认与双引擎�
     },
   });
 
-  assert.equal(menuconfigMod.MamboMenuconfigPanel.viewType, 'mambo.menuconfig');
+  assert.equal(menuconfigMod.MamboMenuconfigPanel.viewType, 'hajimi.menuconfig');
   await panelCtrl.openPanel();
   const panel = harness.panels[0];
   assertStrictWebviewHtmlSecurity(panel.webview.html, 'kconfig-menuconfig-view');
@@ -804,14 +804,14 @@ test('6. Crash Inspector: Fault 位域自动解码、SWD 采集、JSON 导入、
     captureHardwareCrash: async () => sampleCrash,
     exportMarkdownReport: async (md) => {
       exportedMd = md;
-      return 'mambo-crash.md';
+      return 'hajimi-crash.md';
     },
     openSourceLocation: async (file, line) => {
       openedFrames.push({ file, line });
     },
   });
 
-  assert.equal(crashMod.MamboCrashInspectorPanel.viewType, 'mambo.crashInspector');
+  assert.equal(crashMod.MamboCrashInspectorPanel.viewType, 'hajimi.crashInspector');
   await panelCtrl.openPanel();
   const panel = harness.panels[0];
   assertStrictWebviewHtmlSecurity(panel.webview.html, 'crash-inspector-view');
@@ -888,7 +888,7 @@ test('7. Target Console: Plotter USB 零抢占协同、安全 AnsiSpan 渲染与
     },
   });
 
-  assert.equal(consoleMod.MamboTargetConsolePanel.viewType, 'mambo.targetConsole');
+  assert.equal(consoleMod.MamboTargetConsolePanel.viewType, 'hajimi.targetConsole');
   await panelCtrl.openPanel();
   const panel = harness.panels[0];
   assertStrictWebviewHtmlSecurity(panel.webview.html, 'target-console-view');
@@ -960,24 +960,24 @@ test('8. Debug 视图归位与零自动抢占回归: Hex Memory 打开不碰硬�
   const pkgPath = resolve(import.meta.dirname, '..', 'package.json');
   const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'));
 
-  // Mambo Control 侧边栏容器仅放 mambo.sidebar；Live Watch 与 Peripherals 归属 Run & Debug 窗口且仅在 mambo-gdb 调试时显现
-  const mamboIdeViews = pkg.contributes.views['mambo-ide'];
+  // HAJIMI Control 侧边栏容器仅放 hajimi.sidebar；Live Watch 与 Peripherals 归属 Run & Debug 窗口且仅在 hajimi-gdb 调试时显现
+  const mamboIdeViews = pkg.contributes.views['hajimi-ide'];
   assert.deepEqual(
     mamboIdeViews.map((v: { id: string }) => v.id),
-    ['mambo.sidebar'],
-    'Mambo IDE 侧边栏不应直接挂载 Live Watch'
+    ['hajimi.sidebar'],
+    'HAJIMI 侧边栏不应直接挂载 Live Watch'
   );
   const debugViews = pkg.contributes.views.debug;
-  const liveWatchView = debugViews.find((v: { id: string }) => v.id === 'mambo.liveWatch');
-  const svdView = debugViews.find((v: { id: string }) => v.id === 'mambo.peripherals');
+  const liveWatchView = debugViews.find((v: { id: string }) => v.id === 'hajimi.liveWatch');
+  const svdView = debugViews.find((v: { id: string }) => v.id === 'hajimi.peripherals');
   assert.ok(liveWatchView, 'Live Watch 必须归属 debug 视图容器');
-  assert.equal(liveWatchView.when, "debugType == 'mambo-gdb'");
+  assert.equal(liveWatchView.when, "debugType == 'hajimi-gdb'");
   assert.ok(svdView, 'Peripherals (SVD) 必须归属 debug 视图容器');
-  assert.equal(svdView.when, "debugType == 'mambo-gdb'");
+  assert.equal(svdView.when, "debugType == 'hajimi-gdb'");
   assert.ok(
     pkg.contributes.menus['debug/toolBar'].some(
       (m: { command: string; when?: string }) =>
-        m.command === 'mambo.openHexMemory' && m.when === "debugType == 'mambo-gdb'"
+        m.command === 'hajimi.openHexMemory' && m.when === "debugType == 'hajimi-gdb'"
     ),
     'Hex Memory 必须作为 Debug 工具栏功能入口'
   );
@@ -1120,18 +1120,18 @@ test('9. 下边栏 Hex Memory / RTOS Threads、侧边栏 Registers 单步高亮�
 
   // 1) package.json 下边栏 panel 容器必须包含 Hex Memory 与 RTOS Threads 且仅在 Debug 显示
   const panelContainers = pkg.contributes.viewsContainers.panel as Array<{ id: string }>;
-  assert.ok(panelContainers.some((c) => c.id === 'mambo-memory-panel'), '下边栏必须包含 Hex Memory 容器');
-  assert.ok(panelContainers.some((c) => c.id === 'mambo-rtos-panel'), '下边栏必须包含 RTOS Threads 容器');
-  assert.equal(pkg.contributes.views['mambo-memory-panel'][0].id, 'mambo.hexMemory');
-  assert.equal(pkg.contributes.views['mambo-memory-panel'][0].when, "debugType == 'mambo-gdb'");
-  assert.equal(pkg.contributes.views['mambo-rtos-panel'][0].id, 'mambo.rtosThreads');
-  assert.equal(pkg.contributes.views['mambo-rtos-panel'][0].when, "debugType == 'mambo-gdb'");
-  const regView = pkg.contributes.views.debug.find((v: { id: string }) => v.id === 'mambo.registers');
-  assert.ok(regView && regView.when === "debugType == 'mambo-gdb'", 'Registers 视图必须归属 Debug 侧边栏');
+  assert.ok(panelContainers.some((c) => c.id === 'hajimi-memory-panel'), '下边栏必须包含 Hex Memory 容器');
+  assert.ok(panelContainers.some((c) => c.id === 'hajimi-rtos-panel'), '下边栏必须包含 RTOS Threads 容器');
+  assert.equal(pkg.contributes.views['hajimi-memory-panel'][0].id, 'hajimi.hexMemory');
+  assert.equal(pkg.contributes.views['hajimi-memory-panel'][0].when, "debugType == 'hajimi-gdb'");
+  assert.equal(pkg.contributes.views['hajimi-rtos-panel'][0].id, 'hajimi.rtosThreads');
+  assert.equal(pkg.contributes.views['hajimi-rtos-panel'][0].when, "debugType == 'hajimi-gdb'");
+  const regView = pkg.contributes.views.debug.find((v: { id: string }) => v.id === 'hajimi.registers');
+  assert.ok(regView && regView.when === "debugType == 'hajimi-gdb'", 'Registers 视图必须归属 Debug 侧边栏');
   const toolBarEntries = pkg.contributes.menus['debug/toolBar'] as Array<{ command: string; group?: string }>;
   const toolBarCmds = toolBarEntries.map((m) => m.command);
-  assert.ok(toolBarCmds.includes('mambo.openDisassemblyView'), 'Debug 工具栏必须提供一键同步反汇编入口');
-  assert.ok(toolBarCmds.includes('mambo.openRtosThreads'), 'Debug 工具栏必须提供一键打开 RTOS 线程入口');
+  assert.ok(toolBarCmds.includes('hajimi.openDisassemblyView'), 'Debug 工具栏必须提供一键同步反汇编入口');
+  assert.ok(toolBarCmds.includes('hajimi.openRtosThreads'), 'Debug 工具栏必须提供一键打开 RTOS 线程入口');
   for (const item of toolBarEntries) {
     const m = /^navigation@(\d+)$/.exec(item.group ?? '');
     assert.ok(m && Number(m[1]) >= 100, `debug/toolBar 自定义按钮 ${item.command} 必须排在原生 Stop(60) 之后 (>=100)，避免挤动 Continue/Pause`);
@@ -1239,20 +1239,20 @@ test('9. 下边栏 Hex Memory / RTOS Threads、侧边栏 Registers 单步高亮�
   assert.ok(parsedMi && parsedMi.kind === 'result');
   const insns = gdbAdapterMod.parseMiDisassembleResult(
     parsedMi.results.asm_insns,
-    (file) => (file ? { name: 'main.c', path: 'mambo-fs:/' + file } : undefined),
+    (file) => (file ? { name: 'main.c', path: 'hajimi-fs:/' + file } : undefined),
     64,
     true
   );
   assert.equal(insns.length, 3);
   assert.equal(insns[0].line, 42);
-  assert.equal(insns[0].location?.path, 'mambo-fs:/apps/template/src/main.c');
+  assert.equal(insns[0].location?.path, 'hajimi-fs:/apps/template/src/main.c');
   assert.equal(insns[0].instructionBytes, '00 b5');
   assert.equal(insns[0].symbol, 'main');
   assert.equal(insns[1].line, undefined, '同一 C 源码行的后续指令不得重复附带 line，避免 VS Code 重复插行');
   assert.equal(insns[1].instructionBytes, '4f f0 01 00');
   assert.equal(insns[1].symbol, 'main+2');
   assert.equal(insns[2].line, 43);
-  assert.equal(insns[2].location?.path, 'mambo-fs:/apps/template/src/main.c');
+  assert.equal(insns[2].location?.path, 'hajimi-fs:/apps/template/src/main.c');
 });
 
 test('10. Pinout BGA 回归护栏: 内联脚本绝不含被模板字符串吞掉的 (d+) 正则且 201 颗焊球全部真实渲染 + 画布拖拽/滚轮缩放接线', async () => {

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Mambo Web IDE 全源码透明增量编译流水线
+ * HAJIMI Web IDE 全源码透明增量编译流水线
  *
  * 分层架构：
  * - Tier-1：架构级预编译静态库（`libc.a`、`libm.a`、`libgcc.a`，保留 `picolibc/libc.a`）

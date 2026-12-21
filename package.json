@@ -1,9 +1,9 @@
 {
-  "name": "mambo-ide-workspace",
+  "name": "hajimi-workspace",
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Mambo Web IDE: Zero-install Wasm Zephyr/Mambo compiler, Universal VS Code extension, and MCP CLI bridge.",
+  "description": "HAJIMI Web IDE: Zero-install Wasm Zephyr/Mambo compiler, Universal VS Code extension, and MCP CLI bridge.",
   "workspaces": [
     "packages/core",
     "packages/vscode-ext",

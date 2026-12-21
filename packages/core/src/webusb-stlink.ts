@@ -424,7 +424,7 @@ function getF4Sectors(totalBytes: number, isDualBank2MB: boolean): F4SectorRange
   return all.filter((s) => s.start < endAddr);
 }
 
-export const HW_BRIDGE_CHANNEL = 'mambo-hw-bridge';
+export const HW_BRIDGE_CHANNEL = 'hajimi-hw-bridge';
 
 export interface AuthorizedStLinkDeviceInfo {
   vendorId: number;
@@ -547,7 +547,7 @@ async function listBridgedStLinkDevices(timeoutMs = 1500): Promise<AuthorizedStL
 /**
  * 枚举当前环境已授权的 ST-Link USB 设备（不弹窗，安全捕获异常永不抛出）。
  * - 若显式传入 `usbImpl` 或存在 `navigator.usb.getDevices`，读取并过滤 ST-Link VID (`0x0483`)；
- * - 若处于 Worker 桥接环境且支持 `BroadcastChannel('mambo-hw-bridge')`，发送 `usb.list`（1500ms 超时）合并返回。
+ * - 若处于 Worker 桥接环境且支持 `BroadcastChannel('hajimi-hw-bridge')`，发送 `usb.list`（1500ms 超时）合并返回。
  */
 export async function listAuthorizedStLinkDevices(
   usbImpl?: WebUsbListLike

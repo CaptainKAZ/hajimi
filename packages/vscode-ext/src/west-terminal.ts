@@ -19,7 +19,7 @@ import {
 
 type ReadFileOptions = { encoding?: BufferEncoding | null };
 type WriteFileOptions = { encoding?: BufferEncoding };
-import { MamboFsProvider, normalizeMamboPath } from './mambo-fs-provider';
+import { MamboFsProvider, normalizeMamboPath } from './hajimi-fs-provider';
 import { HardwareArbiter, classifyUsbError } from './hardware-arbiter';
 import { runPrecommitChecks } from '../../core/src/index.ts';
 import {
@@ -79,7 +79,7 @@ export function buildWelcomeBanner(locale: TerminalLocale = detectTerminalLocale
     return [
       ...logo,
       '',
-      '\x1b[36mMambo Web Shell · just-bash POSIX 沙盒 + Wasm LLVM/binutils (非完整 Linux 虚拟机)\x1b[0m',
+      '\x1b[36mHAJIMI Web Shell · just-bash POSIX 沙盒 + Wasm LLVM/binutils (非完整 Linux 虚拟机)\x1b[0m',
       '输入 \x1b[33mhelp\x1b[0m 查看支持的命令清单（west / ARM binutils / 60+ Unix 管道工具 / git & gh）。',
     ];
   }
@@ -87,7 +87,7 @@ export function buildWelcomeBanner(locale: TerminalLocale = detectTerminalLocale
   return [
     ...logo,
     '',
-    '\x1b[36mMambo Web Shell · just-bash POSIX Sandbox + Wasm LLVM/binutils (Not a full Linux VM)\x1b[0m',
+    '\x1b[36mHAJIMI Web Shell · just-bash POSIX Sandbox + Wasm LLVM/binutils (Not a full Linux VM)\x1b[0m',
     "Type '\x1b[33mhelp\x1b[0m' to view supported commands (west / ARM binutils / 60+ Unix pipe tools / git & gh).",
   ];
 }
@@ -1058,11 +1058,11 @@ export class MamboJustBashFs implements IFileSystem {
   }
 
   async symlink(): Promise<never> {
-    throw fsError('ENOSYS', 'symlinks are not supported in mambo-fs');
+    throw fsError('ENOSYS', 'symlinks are not supported in hajimi-fs');
   }
 
   async link(): Promise<never> {
-    throw fsError('ENOSYS', 'hard links are not supported in mambo-fs');
+    throw fsError('ENOSYS', 'hard links are not supported in hajimi-fs');
   }
 
   async readlink(path: string): Promise<never> {
@@ -1085,7 +1085,7 @@ export class MamboJustBashFs implements IFileSystem {
 }
 
 /**
- * 原生 `vscode.Pseudoterminal` (`Mambo West`) 交互式终端。
+ * 原生 `vscode.Pseudoterminal` (`HAJIMI West`) 交互式终端。
  * 底层基于 `just-bash`（Apache-2.0，60+ BusyBox 级 POSIX 命令与真管道/重定向），
  * 注入 `west`、全套 ARM LLVM `binutils`、`xxd`/`hexdump`、`code`、`git`、`gh`、
  * `pre-commit` 及友好中文沙盒边界拦截命令。
@@ -1693,7 +1693,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   }
 
   /**
-   * 程序化执行命令并在底部 `Mambo West` 终端同步回显（满足快捷面板按钮契约，并写入 ↑/↓ 历史栈）
+   * 程序化执行命令并在底部 `HAJIMI West` 终端同步回显（满足快捷面板按钮契约，并写入 ↑/↓ 历史栈）
    */
   async runCommand(command: string, reveal = true): Promise<TerminalCommandResult> {
     if (reveal && this.terminal) {
@@ -1777,7 +1777,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   private buildHelpText(locale: TerminalLocale = detectTerminalLocale()): string {
     if (locale === 'en') {
       return [
-        '\x1b[36mMambo Web Shell (just-bash POSIX Sandbox + Wasm LLVM/binutils + On-Demand Pyodide)\x1b[0m',
+        '\x1b[36mHAJIMI Web Shell (just-bash POSIX Sandbox + Wasm LLVM/binutils + On-Demand Pyodide)\x1b[0m',
         '',
         '1. Embedded Build, Inspection & Multi-Repo:',
         '   west build [-b <board>] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
@@ -1811,7 +1811,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       ].join('\n') + '\n';
     }
     return [
-      '\x1b[36mMambo Web Shell (just-bash POSIX 沙盒 + Wasm LLVM/binutils + 按需 Pyodide)\x1b[0m',
+      '\x1b[36mHAJIMI Web Shell (just-bash POSIX 沙盒 + Wasm LLVM/binutils + 按需 Pyodide)\x1b[0m',
       '',
       '1. 嵌入式构建、全透明检视与分仓协作:',
       '   west build [-b <board>] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
@@ -2304,7 +2304,7 @@ self.onmessage = async (ev) => {
       this.pyodidePromise =
         typeof win?.withProgress === 'function'
           ? Promise.resolve(
-              win.withProgress({ location: loc, title: 'Mambo Web IDE: 首次加载 Pyodide Python (~11 MB)', cancellable: false }, (p) => {
+              win.withProgress({ location: loc, title: 'HAJIMI Web IDE: 首次加载 Pyodide Python (~11 MB)', cancellable: false }, (p) => {
                 p.report({ message: '正在下载并初始化 CPython Wasm...' });
                 return loadFn();
               })
@@ -2365,7 +2365,7 @@ self.onmessage = async (ev) => {
     } else {
       return {
         stdout: '',
-        stderr: `[${invoked}] 用法: ${invoked} -c "<code>" | ${invoked} <script.py> [args...] | ${invoked} -m <module> [args...]\n提示: 首次调用将按需懒加载 Pyodide CPython，自动挂载 mambo-fs 到 /workspace 并注入 /workspace/sdk/python 到 sys.path。\n`,
+        stderr: `[${invoked}] 用法: ${invoked} -c "<code>" | ${invoked} <script.py> [args...] | ${invoked} -m <module> [args...]\n提示: 首次调用将按需懒加载 Pyodide CPython，自动挂载 hajimi-fs 到 /workspace 并注入 /workspace/sdk/python 到 sys.path。\n`,
         exitCode: 1,
       };
     }
@@ -2546,7 +2546,7 @@ except BaseException:
     const core = this.getCoreAdapter();
     if (!core?.buildFirmware) {
       const msg =
-        'Wasm 编译引擎 (@mambo/core) 尚未注入当前运行时；请在配置 Wasm 工具链后重试，或使用本地桌面西向构建环境。';
+        'Wasm 编译引擎 (@hajimi/core) 尚未注入当前运行时；请在配置 Wasm 工具链后重试，或使用本地桌面西向构建环境。';
       this.println(`\x1b[33m[west build] ${msg}\x1b[0m`);
       return {
         success: false,
@@ -2715,7 +2715,7 @@ except BaseException:
       const core = this.getCoreAdapter();
       if (!core?.buildFirmware) {
         const msg =
-          'Wasm 编译引擎 (@mambo/core) 尚未注入当前运行时；请在配置 Wasm 工具链后重试，或使用本地桌面西向构建环境。';
+          'Wasm 编译引擎 (@hajimi/core) 尚未注入当前运行时；请在配置 Wasm 工具链后重试，或使用本地桌面西向构建环境。';
         return { stdout: '', stderr: `[west build] ${msg}\n`, exitCode: 1 };
       }
       const mountedRepo = this.repoManager.findRepoForPath(app);
@@ -2875,7 +2875,7 @@ except BaseException:
     }
 
     if (sub === 'debug') {
-      await vscode.commands.executeCommand('mambo.debug');
+      await vscode.commands.executeCommand('hajimi.debug');
       return {
         stdout: `[west debug] 已触发 Web GDB 硬件调试会话 (board=${defaults.board}, runner=${defaults.runner})。\n`,
         stderr: '',
@@ -2948,7 +2948,7 @@ except BaseException:
       }
 
       if (!this.traceHost) {
-        await vscode.commands.executeCommand('mambo.openPerfettoTrace');
+        await vscode.commands.executeCommand('hajimi.openPerfettoTrace');
         return {
           stdout: `[west trace] 已打开 Perfetto Trace 视图 (mode=${mode})；当前终端尚未绑定实时采集宿主。\n`,
           stderr: '',
@@ -3145,9 +3145,9 @@ except BaseException:
       const dirty = this.fs.getDirtyFiles();
       const routes = this.repoManager.resolveRepoForDirtyFiles(dirty, DEFAULT_UPSTREAM_REPO, 'master', defaults.app);
       if (dirty.length === 0) {
-        return { stdout: '=== Mambo West Status ===\n所有仓库工作树均干净（0 个未提交修改）。\n', stderr: '', exitCode: 0 };
+        return { stdout: '=== HAJIMI West Status ===\n所有仓库工作树均干净（0 个未提交修改）。\n', stderr: '', exitCode: 0 };
       }
-      const lines = ['=== Mambo West Status (按仓库分组) ==='];
+      const lines = ['=== HAJIMI West Status (按仓库分组) ==='];
       for (const route of routes) {
         lines.push(`repo: ${route.repo} (base=${route.baseBranch}, mount=/${route.mountPrefix})`);
         for (const f of route.files) {
@@ -3170,7 +3170,7 @@ except BaseException:
       if (!this.terminalOptions.onCreateAppRepo) {
         return {
           stdout: '',
-          stderr: '[west new] 当前宿主未注册新建 App/创仓回调，请使用命令面板 `Mambo: 一键新建 App 并自动创建 GitHub 仓库`。\n',
+          stderr: '[west new] 当前宿主未注册新建 App/创仓回调，请使用命令面板 `HAJIMI: 一键新建 App 并自动创建 GitHub 仓库`。\n',
           exitCode: 1,
         };
       }
@@ -3324,7 +3324,7 @@ except BaseException:
         if (this.terminalOptions.onOpenBuildAnalyzer) {
           await this.terminalOptions.onOpenBuildAnalyzer();
         } else {
-          await vscode.commands.executeCommand('mambo.openBuildAnalyzer');
+          await vscode.commands.executeCommand('hajimi.openBuildAnalyzer');
         }
         return { stdout: '[west analyze] 已打开构建内存分析器 (Build Analyzer)。\n', stderr: '', exitCode: 0 };
       } catch (err) {
@@ -3344,7 +3344,7 @@ except BaseException:
         if (this.terminalOptions.onOpenPinoutInspector) {
           await this.terminalOptions.onOpenPinoutInspector();
         } else {
-          await vscode.commands.executeCommand('mambo.openPinoutInspector');
+          await vscode.commands.executeCommand('hajimi.openPinoutInspector');
         }
         return {
           stdout: `[west pinout] 已打开板卡引脚与 DeviceTree 检视器 (board=${defaults.board})。\n`,
@@ -3368,7 +3368,7 @@ except BaseException:
         if (this.terminalOptions.onOpenMenuconfig) {
           await this.terminalOptions.onOpenMenuconfig();
         } else {
-          await vscode.commands.executeCommand('mambo.openMenuconfig');
+          await vscode.commands.executeCommand('hajimi.openMenuconfig');
         }
         return {
           stdout: `[west menuconfig] 已打开可视化 Kconfig Menuconfig (app=${defaults.app}, board=${defaults.board})。\n`,
@@ -3392,7 +3392,7 @@ except BaseException:
         if (this.terminalOptions.onOpenTargetConsole) {
           await this.terminalOptions.onOpenTargetConsole();
         } else {
-          await vscode.commands.executeCommand('mambo.openTargetConsole');
+          await vscode.commands.executeCommand('hajimi.openTargetConsole');
         }
         return {
           stdout: `[west console] 已打开目标板彩色日志与 Zephyr Shell 控制台 (board=${defaults.board})。\n`,
@@ -3442,7 +3442,7 @@ except BaseException:
           });
           return { stdout: `[west probe] 在线探针 (${list.length}):\n${lines.join('\n')}\n`, stderr: '', exitCode: 0 };
         }
-        await vscode.commands.executeCommand('mambo.selectProbe');
+        await vscode.commands.executeCommand('hajimi.selectProbe');
         return { stdout: '[west probe] 已打开多探针管理与切换面板。\n', stderr: '', exitCode: 0 };
       } catch (err) {
         return {
@@ -3471,10 +3471,10 @@ except BaseException:
           return { stdout: out, stderr: '', exitCode: 0 };
         }
         if (subArgs[0] === 'import') {
-          await vscode.commands.executeCommand('mambo.importReproBundle');
+          await vscode.commands.executeCommand('hajimi.importReproBundle');
           return { stdout: '[west repro] 已触发可复现现场包导入流程。\n', stderr: '', exitCode: 0 };
         }
-        await vscode.commands.executeCommand('mambo.exportReproBundle');
+        await vscode.commands.executeCommand('hajimi.exportReproBundle');
         return { stdout: '[west repro] 已触发可复现现场包导出流程。\n', stderr: '', exitCode: 0 };
       } catch (err) {
         return {
@@ -3507,7 +3507,7 @@ except BaseException:
         if (targetPath && !this.fs.hasFile(targetPath)) {
           return { stdout: '', stderr: `[west format] 文件不存在: ${targetPath}\n`, exitCode: 1 };
         }
-        await vscode.commands.executeCommand('mambo.formatDocument');
+        await vscode.commands.executeCommand('hajimi.formatDocument');
         return {
           stdout: `[west format] 已触发 .clang-format 格式化${targetPath ? ` (${targetPath})` : ''}。\n`,
           stderr: '',
@@ -3557,7 +3557,7 @@ except BaseException:
               exitCode: 0,
             };
           }
-          await vscode.commands.executeCommand('mambo.exportSdkOverridePatch');
+          await vscode.commands.executeCommand('hajimi.exportSdkOverridePatch');
           return { stdout: '[west override] 已触发 SDK 覆写独立补丁导出。\n', stderr: '', exitCode: 0 };
         }
         const list = overlay?.listOverrides?.() ?? [];
@@ -3972,7 +3972,7 @@ except BaseException:
     const token = resolvedAuth?.token;
     const repo = req.repo || DEFAULT_UPSTREAM_REPO;
     const base = req.base || 'master';
-    const branch = req.branch || `feat/mambo-ide-${Date.now()}`;
+    const branch = req.branch || `feat/hajimi-ide-${Date.now()}`;
 
     if (token) {
       const headers = {
@@ -4234,7 +4234,7 @@ except BaseException:
         repo,
         base,
         title,
-        body: body || '## 概要\n通过 Mambo Web IDE 提交。\n\n## 硬件\n未在本次操作中声明硬件验证。',
+        body: body || '## 概要\n通过 HAJIMI Web IDE 提交。\n\n## 硬件\n未在本次操作中声明硬件验证。',
       });
       return res.ok
         ? { stdout: `[gh pr] ${res.message}\n`, stderr: '', exitCode: 0 }

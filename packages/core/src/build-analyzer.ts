@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Mambo Web IDE 固件构建内存与栈使用分析引擎
+ * HAJIMI Web IDE 固件构建内存与栈使用分析引擎
  *
  * 零外部依赖，纯 TypeScript 实现：
  * 1. 完整 ELF32 解析（Program Headers / Section Headers SHF_ALLOC & SHT_NOBITS / .symtab & .strtab）

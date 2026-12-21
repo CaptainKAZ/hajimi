@@ -465,14 +465,14 @@ export function buildSummaryViewModel(
 }
 
 /**
- * VS Code 原生 Editor Tab：`Mambo: Perfetto Trace Viewer`
+ * VS Code 原生 Editor Tab：`HAJIMI: Perfetto Trace Viewer`
  * - 自动探测同源离线 `perfetto/index.html`，不可用时无缝回退至 `https://ui.perfetto.dev`
  * - 完整实现 Perfetto 官方 `PING / PONG` 握手注入协议与缓存投递队列
  * - 支持 Mode A (零改动 SWD) / Mode B (mambo_trace.h 纳秒埋点) / Mode C (SystemView RTT)
  * - 严守硬件探针仲裁与异常必释放，支持离线 `.pftrace` / `.SVDat` 导入与 ARES Plotter CSV 叠加
  */
 export class PerfettoTraceViewProvider implements vscode.Disposable {
-  static readonly viewType = 'mambo.perfettoTrace';
+  static readonly viewType = 'hajimi.perfettoTrace';
 
   private panel: vscode.WebviewPanel | undefined;
   private webviewReady = false;
@@ -488,7 +488,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
   private latestCapture: TraceCaptureResult | undefined;
   private latestTraceBytes: Uint8Array | undefined;
   private latestTraceTitle = '';
-  private latestFileName = 'mambo-trace.pftrace';
+  private latestFileName = 'hajimi-trace.pftrace';
   private latestSummary: TraceSummaryViewModel | undefined;
   private latestIrqNames: Record<number, string> = {};
   private latestPlotterStats: unknown;
@@ -516,7 +516,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
     this.webviewReady = false;
     const panel = vscode.window.createWebviewPanel(
       PerfettoTraceViewProvider.viewType,
-      'Mambo: Perfetto Trace Viewer',
+      'HAJIMI: Perfetto Trace Viewer',
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -1178,7 +1178,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
           typeof vscode.workspace?.fs?.writeFile === 'function'
         ) {
           const uri = await vscode.window.showSaveDialog({
-            defaultUri: vscode.Uri.parse(`mambo-fs:/${this.latestFileName}`),
+            defaultUri: vscode.Uri.parse(`hajimi-fs:/${this.latestFileName}`),
             filters: { 'Perfetto Trace': ['pftrace'] },
           });
           if (uri) {
@@ -1306,7 +1306,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Perfetto Trace Viewer</title>
+  <title>HAJIMI: Perfetto Trace Viewer</title>
   <style>
     * { box-sizing: border-box; }
     html, body {
@@ -1734,7 +1734,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
           const localUrl = CONFIG.localPerfettoUrl;
           const sep = localUrl.includes('?') ? '&' : '?';
           const reloadParam = reloadSeq > 0 ? '&_r=' + reloadSeq : '';
-          return localUrl + sep + 'mamboTheme=' + theme + reloadParam + '#!/?mode=embedded';
+          return localUrl + sep + 'hajimiTheme=' + theme + reloadParam + '#!/?mode=embedded';
         }
         const reloadParam = reloadSeq > 0 ? '?_r=' + reloadSeq : '';
         return CONFIG.fallbackPerfettoUrl + '/' + reloadParam + '#!/?mode=embedded';
@@ -1799,7 +1799,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
         if (theme === lastAppliedTheme) return;
         lastAppliedTheme = theme;
         try {
-          els.perfettoFrame.contentWindow.postMessage({ type: 'mambo:setTheme', theme }, '*');
+          els.perfettoFrame.contentWindow.postMessage({ type: 'hajimi:setTheme', theme }, '*');
         } catch (_err) {
           // ignore cross-origin or unloaded frame
         }
@@ -2006,7 +2006,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = currentTrace.fileName || 'mambo-trace.pftrace';
+        a.download = currentTrace.fileName || 'hajimi-trace.pftrace';
         document.body.appendChild(a);
         a.click();
         a.remove();
@@ -2108,7 +2108,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
         if (!msg || typeof msg !== 'object') return;
 
         // 1b. 同源 Perfetto 跟随 VS Code 主题刷新时，自动重新注入当前轨迹不丢波形
-        if (msg.type === 'mambo:themeReloading' && els.perfettoFrame && event.source === els.perfettoFrame.contentWindow) {
+        if (msg.type === 'hajimi:themeReloading' && els.perfettoFrame && event.source === els.perfettoFrame.contentWindow) {
           hasInjectedOnce = false;
           if (currentTrace && !pendingTrace) {
             pendingTrace = currentTrace;
@@ -2161,7 +2161,7 @@ export class PerfettoTraceViewProvider implements vscode.Disposable {
           currentTrace = {
             bytes,
             title: msg.title || 'Mambo Trace',
-            fileName: msg.fileName || 'mambo-trace.pftrace',
+            fileName: msg.fileName || 'hajimi-trace.pftrace',
           };
           pendingTrace = currentTrace;
           els.exportBtn.disabled = false;

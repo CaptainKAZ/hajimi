@@ -193,8 +193,8 @@ export interface FetchGzipOptions {
   persistentCache?: PersistentAssetCacheBackend;
 }
 
-const ASSET_CACHE_NAME = 'mambo-assets-v1';
-const IDB_NAME = 'mambo-assets-cache-v1';
+const ASSET_CACHE_NAME = 'hajimi-assets-v1';
+const IDB_NAME = 'hajimi-assets-cache-v1';
 const IDB_STORE = 'blobs';
 
 function buildVersionedCacheUrl(url: string, contentHash: string): string {

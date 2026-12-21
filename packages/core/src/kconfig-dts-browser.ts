@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Mambo Web IDE 浏览器端 Kconfig / DeviceTree 可视化 menuconfig 与热重生成引擎
+ * HAJIMI Web IDE 浏览器端 Kconfig / DeviceTree 可视化 menuconfig 与热重生成引擎
  *
  * 零外部依赖，纯 TypeScript 实现：
  * 1. `parseKconfigCatalog`：解析 `.config`、`autoconf.h`、`prj.conf` 与工作区 `Kconfig*` 源文件，
@@ -851,7 +851,7 @@ def main():
     try:
         _setup_sys_path(SDK_PYTHON_ROOT)
         inp = _load_input()
-        with tempfile.TemporaryDirectory(prefix="mambo_cfg_") as workdir:
+        with tempfile.TemporaryDirectory(prefix="hajimi_cfg_") as workdir:
             dot_config, autoconf_h = _run_kconfiglib(inp, workdir, warnings)
             zephyr_dts, dt_gen_h = _run_edtlib(inp, workdir, warnings)
         _emit({

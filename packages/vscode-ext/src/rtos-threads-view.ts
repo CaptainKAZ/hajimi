@@ -96,12 +96,12 @@ export function buildRtosThreadRows(
 }
 
 /**
- * VS Code 下边栏 Panel（Debug 专属 Tab）：`RTOS Threads` (`mambo.rtosThreads`)
+ * VS Code 下边栏 Panel（Debug 专属 Tab）：`RTOS Threads` (`hajimi.rtosThreads`)
  * 展示全部 Zephyr 线程状态、优先级、当前 SP 栈深与 `0xAA` 历史最高栈水位进度条，
  * 并支持一键跳转到下边栏 Hex Memory 检视线程栈或 k_thread TCB。
  */
 export class MamboRtosThreadsViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly viewType = 'mambo.rtosThreads';
+  static readonly viewType = 'hajimi.rtosThreads';
 
   private view: vscode.WebviewView | undefined;
   private debugSessionActive = false;
@@ -157,7 +157,7 @@ export class MamboRtosThreadsViewProvider implements vscode.WebviewViewProvider,
       return;
     }
     if (typeof vscode.commands?.executeCommand === 'function') {
-      await Promise.resolve(vscode.commands.executeCommand('mambo.rtosThreads.focus')).catch(
+      await Promise.resolve(vscode.commands.executeCommand('hajimi.rtosThreads.focus')).catch(
         () => undefined
       );
     }
@@ -290,7 +290,7 @@ export class MamboRtosThreadsViewProvider implements vscode.WebviewViewProvider,
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: RTOS Threads</title>
+  <title>HAJIMI: RTOS Threads</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

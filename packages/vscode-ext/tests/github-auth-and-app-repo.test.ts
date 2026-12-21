@@ -148,7 +148,7 @@ test('1. buildGitHubPatCreateUrl 生成三种官方预填权限 URL，validatePa
   const pubUrl = new URL(authMod.buildGitHubPatCreateUrl('public-pr'));
   assert.equal(pubUrl.origin + pubUrl.pathname, 'https://github.com/settings/tokens/new');
   assert.equal(pubUrl.searchParams.get('scopes'), 'public_repo');
-  assert.equal(pubUrl.searchParams.get('description'), 'Mambo Web IDE');
+  assert.equal(pubUrl.searchParams.get('description'), 'HAJIMI Web IDE');
 
   const fullUrl = new URL(authMod.buildGitHubPatCreateUrl('full-repo'));
   assert.equal(fullUrl.searchParams.get('scopes'), 'repo');

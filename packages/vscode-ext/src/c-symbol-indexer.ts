@@ -23,7 +23,7 @@ import {
   MamboFsProvider,
   isSdkOverlayPath,
   normalizeMamboPath,
-} from './mambo-fs-provider';
+} from './hajimi-fs-provider';
 import type { MamboCoreAdapter, SupportedBoardId } from './types';
 
 export interface IndexedSymbol {
@@ -1203,7 +1203,7 @@ export class CSymbolIndexer
     } as vscode.FileDecoration;
   }
 
-  // ==================== MCP 统一 LSP 查询入口（mambo_lsp_query） ====================
+  // ==================== MCP 统一 LSP 查询入口（hajimi_lsp_query） ====================
 
   private async resolveDocumentContent(path: string, explicitContent?: string): Promise<string> {
     if (explicitContent !== undefined) return explicitContent;
@@ -1230,7 +1230,7 @@ export class CSymbolIndexer
   }
 
   /**
-   * 面向第 29 MCP 工具 `mambo_lsp_query` 与外部调用方的统一 AST/LSP/Format 查询入口。
+   * 面向第 29 MCP 工具 `hajimi_lsp_query` 与外部调用方的统一 AST/LSP/Format 查询入口。
    */
   async queryLsp(req: MamboLspQueryRequest): Promise<MamboLspQueryResult> {
     await this.overlayIndexPromise.catch(() => 0);

@@ -1,14 +1,14 @@
-# Mambo Web IDE 零基础实战教程：从打开网页到提交第一个 PR
+# HAJIMI Web IDE 零基础实战教程：从打开网页到提交第一个 PR
 
 > **适用人群**：首次接触 Mambo / Zephyr RTOS 嵌入式开发的新队员，以及希望在赛场/实验室零安装快速调车、查 Bug、提 PR 的电控同学。
 > **全程耗时**：约 20~30 分钟（无需在本地安装 Zephyr SDK、`west`、OpenOCD 或交叉编译工具链）。
-> **配套技术参考**：如需查阅完整架构设计、底层原理、全部命令行参数与 35 工具 MCP 契约，请配合阅读 [Mambo Web IDE 使用手册与架构参考](web-ide.md)。
+> **配套技术参考**：如需查阅完整架构设计、底层原理、全部命令行参数与 35 工具 MCP 契约，请配合阅读 [HAJIMI Web IDE 使用手册与架构参考](web-ide.md)。
 
 ---
 
 ## 全程学习路线总览
 
-本教程沿着一名新同学拿到开发板的完整研发旅程，分 **7 个站点** 串联起 Mambo Web IDE 的全部核心能力：
+本教程沿着一名新同学拿到开发板的完整研发旅程，分 **7 个站点** 串联起 HAJIMI Web IDE 的全部核心能力：
 
 ```mermaid
 flowchart LR
@@ -27,17 +27,13 @@ flowchart LR
 ### 1.1 打开工作台与浏览器要求
 
 1. 使用桌面端 **Chrome** 或 **Edge**（推荐 Chromium 137+，完整支持 WebUSB、WebHID、File System Access 与 Web GDB 所需 JSPI）。
-2. 直接访问 **[Mambo Web IDE](https://captainkaz.github.io/hajimi/)**。站点采用无 COI 首屏直开架构，无需反复刷新即可进入标准 VS Code Web 工作台。
-
-<p align="center">
-  <img src="../assets/web-ide/workbench-overview.png" width="920" alt="Mambo Web IDE 开箱工作台总览实拍">
-</p>
+2. 直接访问 **[HAJIMI Web IDE](https://captainkaz.github.io/hajimi/)**。站点采用无 COI 首屏直开架构，无需反复刷新即可进入标准 VS Code Web 工作台。
 
 花 10 秒认识工作台的 4 个核心区域：
 
-- **最左侧活动栏**：包含资源管理器、搜索、运行与调试（Web GDB + CMSIS-SVD）、**Mambo IDE**（`Mambo Control` 快捷面板 + `Live Watch (SWD)` 实时变量监视）以及 **ARES Plotter** 示波器侧边栏。
+- **最左侧活动栏**：包含资源管理器、搜索、运行与调试（Web GDB + CMSIS-SVD）、**HAJIMI**（`HAJIMI Control` 快捷面板 + `Live Watch (SWD)` 实时变量监视）以及 **ARES Plotter** 示波器侧边栏。
 - **中间编辑区**：既可以编辑 C / Kconfig / DeviceTree 源码，也可以同屏并排打开示波器、Perfetto 追踪器、Build Analyzer、Pinout 引脚图、Hex Memory、Menuconfig 等原生工具标签页。
-- **底部 `Mambo West` 终端**：在快捷面板点击任何构建/烧录/诊断按钮，都会在这里回显真实的 `west` 命令并执行，方便新手边点按钮边学会标准命令行。
+- **底部 `HAJIMI West` 终端**：在快捷面板点击任何构建/烧录/诊断按钮，都会在这里回显真实的 `west` 命令并执行，方便新手边点按钮边学会标准命令行。
 - **左下角 `USB 状态栏`**：实时显示调试探针是否被 Web GDB / Plotter 占用，随时可一键点击 **「立即释放全部 USB 调试探针」** 防止设备被锁死。
 
 ### 1.2 连接探针与驱动准备
@@ -56,7 +52,7 @@ flowchart LR
 
 当你的机器人同时插着**云台板 + 底盘板**两台调试器时，千万不要靠运气盲刷！
 
-1. 在左侧 `Mambo Control` 展开 **「诊断分析与赛场工具」**，点击 **`多探针切换`**（或在终端执行 `west probe`）。
+1. 在左侧 `HAJIMI Control` 展开 **「诊断分析与赛场工具」**，点击 **`多探针切换`**（或在终端执行 `west probe`）。
 2. Web IDE 会自动读取每台 ST-Link（WebUSB 序列号）与 CMSIS-DAP（`DAP_Info(0x03)` 硬件序列号）的唯一标识。
 3. 给两台探针分别绑定易记别名，例如 `云台-STLink`、`底盘-DAP`，并选中当前要操作的探针；别名会持久化保存，底部状态栏会实时显示当前锁定探针名称（如 `探针: 云台-STLink`），彻底杜绝把云台固件刷进底盘板。
 
@@ -64,7 +60,7 @@ flowchart LR
 
 准备去没有外网的比赛检录区或调试区前，提前做一步 **30 秒准备**：
 
-1. 在 `Mambo Control` → **「诊断分析与赛场工具」** 中点击 **`离线 PWA 预缓存`**（或命令面板执行 `Mambo: 预缓存纯离线赛场模式 (PWA)`）。
+1. 在 `HAJIMI Control` → **「诊断分析与赛场工具」** 中点击 **`离线 PWA 预缓存`**（或命令面板执行 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`）。
 2. 后台 `sw-offline.js` 会把同源静态工作台与当前板卡工具链/SDK 资产完整缓存到本机（不篡改 COOP/COEP 响应头，兼容浏览器原生直开）。
 3. 看到侧边栏底部显示 **`离线 PWA: 已就绪`** 后，即使彻底断网，刷新页面依然可以全功能编译、烧录、Web GDB 调试、Perfetto 追踪和示波器调参。
 
@@ -72,11 +68,11 @@ flowchart LR
 
 ## 第 2 站：创建你的第一个 App 与对接仓库
 
-Mambo Web IDE 支持 **三种工作模式**，按你的使用场景任选其一即可：
+HAJIMI Web IDE 支持 **三种工作模式**，按你的使用场景任选其一即可：
 
 ### 方式 A：一键新建 App 并可选自动创建 GitHub 仓库（推荐新手）
 
-在左侧 `Mambo Control` 顶部 `App` 下方的一级快捷按钮区直接点击 **`新建 App`**（或在终端执行 `west new my_first_motor`）：
+在左侧 `HAJIMI Control` 顶部 `App` 下方的一级快捷按钮区直接点击 **`新建 App`**（或在终端执行 `west new my_first_motor`）：
 
 1. 输入应用名（如 `my_first_motor`），向导会自动在 `apps/my_first_motor/` 生成开箱即可编译且满足仓库规范（带 SPDX 头与 `west.yml`）的标准六件套：`CMakeLists.txt`、`prj.conf`、`app.overlay`、`src/main.c`、`west.yml`、`README.md`；
 2. 可一键选择 **「同时在 GitHub 自动新建公开/私有独立仓库」**（会自动初始化并推送模板，且生成一条队友点开即用的 `?repo=<你的账号>/<仓库名>` Web IDE 直达链接，后续 `Commit & PR` 会自动路由回你的独立仓）或 **「仅在本地工作区新建」**。
@@ -112,21 +108,17 @@ int main(void)
 }
 ```
 
-保存后，在左侧 `Mambo Control` 显式选择 **`App = apps/my_first_motor`**、**`Board = robomaster_board_c`**（Web IDE 始终要求显式指定目标 App，绝不静默猜错），并在终端或侧边栏试跑一次构建：
+保存后，在左侧 `HAJIMI Control` 显式选择 **`App = apps/my_first_motor`**、**`Board = robomaster_board_c`**（Web IDE 始终要求显式指定目标 App，绝不静默猜错），并在终端或侧边栏试跑一次构建：
 
 ```shell
 west build -b robomaster_board_c apps/my_first_motor
 ```
 
-<p align="center">
-  <img src="../assets/web-ide/tutorial-new-app-workspace.png" width="920" alt="新建第一个 Mambo App 并通过 Wasm 首次编译成功实拍">
-</p>
-
 ### 方式 B：导入自己或战队的独立兵种 GitHub 仓库（开放式多仓开发）
 
 实际备赛时，每个兵种（步兵、英雄、哨兵、工程）通常有独立的 GitHub 仓库。你不需要把代码强行塞进 Mambo 主仓：
 
-1. **私有仓先登录一次 GitHub**：点击左侧 `Mambo Control` 顶部 GitHub 状态条右侧的 **`登录`**（或运行 `gh auth login`），选择 **「前往 GitHub 生成完整仓库 PAT（自动勾选 repo）」**，打开预填好的 GitHub 页面点底部 `Generate token` 复制粘贴即可（仅加密保存在本地 `SecretStorage`，不经过任何第三方服务器；桌面版 VS Code 优先支持原生 OAuth 一键登录）。公开仓可跳过此步。
+1. **私有仓先登录一次 GitHub**：点击左侧 `HAJIMI Control` 顶部 GitHub 状态条右侧的 **`登录`**（或运行 `gh auth login`），选择 **「前往 GitHub 生成完整仓库 PAT（自动勾选 repo）」**，打开预填好的 GitHub 页面点底部 `Generate token` 复制粘贴即可（仅加密保存在本地 `SecretStorage`，不经过任何第三方服务器；桌面版 VS Code 优先支持原生 OAuth 一键登录）。公开仓可跳过此步。
 2. **一行命令导入兵种仓**：
    ```shell
    west import <你的用户名或组织>/<兵种仓库名> --ref main
@@ -140,7 +132,7 @@ west build -b robomaster_board_c apps/my_first_motor
 
 ### 方式 C：直挂电脑本地文件夹（零克隆双向同步）
 
-如果你电脑硬盘上已经有一份本地仓库，点击 `Mambo Control` 中的 **`打开本地文件夹`**（支持完整 Mambo 仓，也支持根目录只有 `CMakeLists.txt` 的纯独立兵种仓），通过浏览器 File System Access API 直接读写本地磁盘，零克隆即可享受浏览器秒级 Wasm 编译与全套诊断视图。
+如果你电脑硬盘上已经有一份本地仓库，点击 `HAJIMI Control` 中的 **`打开本地文件夹`**（支持完整 Mambo 仓，也支持根目录只有 `CMakeLists.txt` 的纯独立兵种仓），通过浏览器 File System Access API 直接读写本地磁盘，零克隆即可享受浏览器秒级 Wasm 编译与全套诊断视图。
 
 ---
 
@@ -148,7 +140,7 @@ west build -b robomaster_board_c apps/my_first_motor
 
 ### 3.1 看穿 Zephyr / STM32 HAL 底层源码（两级懒加载树 + 教学角标）
 
-传统嵌入式初学者最大的痛点是「调用了 `k_msleep()` 或 `motor_set_speed()`，却看不到底层怎么实现」。在 Mambo Web IDE 的资源管理器顶层，你可以直接展开三棵只读底层目录树：
+传统嵌入式初学者最大的痛点是「调用了 `k_msleep()` 或 `motor_set_speed()`，却看不到底层怎么实现」。在 HAJIMI Web IDE 的资源管理器顶层，你可以直接展开三棵只读底层目录树：
 
 - **`zephyr/`**：Zephyr RTOS 内核、线程调度器、外设驱动与子系统；
 - **`modules/`**：STM32 HAL (`hal_stm32`)、CMSIS、CMSIS-DSP、SEGGER RTT/SystemView 等模块；
@@ -176,16 +168,12 @@ west build -b robomaster_board_c apps/my_first_motor
 6. **跨仓全局符号搜索（`Ctrl+T`）**：横跨 Mambo 与 Zephyr/HAL 源码瞬间检索任意函数或类型。
 7. **全工程引用查找（`Shift+F12`）** + **保存即 Clang 真实语义检查**：每次保存都会自动运行 Wasm Clang `-fsyntax-only` 并把精确行列报错写入底部 `Problems` 面板。
 
-<p align="center">
-  <img src="../assets/web-ide/zephyr-tree-lsp-override.png" width="920" alt="Zephyr 懒加载树、SD/RO/OV 教学角标、LSP Hover 与 SDK Override 实拍">
-</p>
-
 ### 3.3 可视化修改 Kconfig 与排查引脚/DMA 冲突
 
 写驱动和调外设时，不必死记几千个配置名和引脚复用表：
 
 1. **可视化 Kconfig 编辑器（`Menuconfig`）**：
-   - 在 `Mambo Control` → **「诊断分析与赛场工具」** 点击 **`Menuconfig`**（或执行 `west menuconfig`）。
+   - 在 `HAJIMI Control` → **「诊断分析与赛场工具」** 点击 **`Menuconfig`**（或执行 `west menuconfig`）。
    - 在顶部搜索框输入关键字（如 `LOG`、`CAN`、`MOTOR`、`SEGGER`），按左侧子系统分类浏览选项、查看 `depends on` 依赖和 `help` 说明。
    - 勾选修改后点击 **「应用到 prj.conf 并热重生成」**，即可自动更新当前 App 的 `prj.conf` 并触发浏览器端热重生成 `autoconf.h` 与 `devicetree_generated.h`（同步刷新 LSP 索引）。
 2. **交互式引脚与 DeviceTree 检视器（`Pinout & DTS`）**：
@@ -193,7 +181,7 @@ west build -b robomaster_board_c apps/my_first_motor
    - 右侧一眼看清所有启用的外设详情（如 `SPI1 -> bmi08x (8 MHz, PC4 EXTI4)`、`CAN1`、`USART1 DMA2`），**物理引脚复用冲突与 DMA Stream 冲突会直接标红预警**；点击任意引脚或外设卡片即可直跳 `zephyr.dts` 对应源码行。
 
 <p align="center">
-  <img src="../assets/web-ide/menuconfig-console-pwa.png" width="920" alt="Kconfig Menuconfig、Target Console 与 Mambo Control 侧边栏实拍">
+  <img src="../assets/web-ide/menuconfig-console-pwa.png" width="920" alt="Kconfig Menuconfig、Target Console 与 HAJIMI Control 侧边栏实拍">
 </p>
 
 ### 3.4 进阶：怀疑底层驱动有 Bug？一键解锁 SDK Override 验证
@@ -243,7 +231,7 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
   <img src="../assets/web-ide/build-analyzer-pinout-dts.png" width="920" alt="Build Analyzer 内存 Treemap 与 Pinout & DTS 冲突检测并排实拍">
 </p>
 
-2. **命令行深度排障（ARM `binutils` + POSIX 管道）**：`Mambo West` 终端内置全套 `objdump`、`readelf`、`nm`、`size`、`addr2line`、`xxd` 与 60+ BusyBox 管道工具：
+2. **命令行深度排障（ARM `binutils` + POSIX 管道）**：`HAJIMI West` 终端内置全套 `objdump`、`readelf`、`nm`、`size`、`addr2line`、`xxd` 与 60+ BusyBox 管道工具：
    ```shell
    # 找出体积最大的前 15 个全局符号或函数
    nm -S --size-sort build/zephyr/zephyr.elf | tail -n 15
@@ -251,10 +239,6 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
    # 查看生成的向量表前 64 字节（初始 MSP + Reset_Handler）
    xxd -l 64 build/zephyr/zephyr.bin
    ```
-
-<p align="center">
-  <img src="../assets/web-ide/west-build-binutils.png" width="920" alt="west build 增量编译与 ARM binutils 终端管道实拍">
-</p>
 
 ### 4.3 安全烧录（24V 断电二次确认门禁）
 
@@ -279,13 +263,6 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 - **3D 姿态 / 6D 位姿轨迹（`ARES: 3D Attitude`）**：绑定四元数/欧拉角看云台姿态，追加位置轴原地升级为 6D 空间轨迹。
 - **数据流终端（`ARES: Stream Terminal`）**：支持 UTF-8 / HEX 原始数据与解析文本切换。
 
-<p align="center">
-  <img src="../assets/web-ide/plotter-waveform-fft.png" width="920" alt="ARES Plotter 实时波形、RPN 数学轴与 FFT 频谱实拍">
-</p>
-<p align="center">
-  <img src="../assets/web-ide/plotter-6d-pose.png" width="920" alt="ARES Plotter 3D 姿态与 6D 空间轨迹实拍">
-</p>
-
 #### ② Target Console（彩色日志 & Zephyr Shell，与 Plotter 零抢占协同）
 点击 **`Target Console`**（或执行 `west console`）：
 - 如果 ARES Plotter 已连接，会展示零抢占提示并可一键聚焦 `ARES: Stream Terminal`，绝不抢第二份 USB 句柄；
@@ -294,10 +271,6 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 #### ③ Live Watch (SWD) 与 Hex Memory View
 - **Live Watch (SWD)**：按 F5 后在「运行和调试」展开 **`Live Watch (SWD)`**，输入 `g_loop_cnt` 或点 **「从 ELF 选择符号」** 添加变量，选 1 至 200 Hz 或 Max 启动轮询——MCU 全速运行不中断，实时看变量数值脉冲跳动与微型趋势折线；如需在线微调标定参数（如 PID `kp`），点击编辑按钮并经 Level 2 安全门禁确认即可写回 SRAM。
 - **Hex Memory View**：点击 **`Hex Memory`**，输入 `0x20000000` 或任意符号名（或点 `SRAM`/`CCM`/`FLASH`/`CAN1` 快捷段），以 16B/行网格查看内存并逐字节高亮变化，点击任意字节在右侧实时解码 `u8/i8/u16/i16/u32/i32/f32/bin/ASCII`（底层硬件写保护自动拒绝修改 `FLASH_OPTCR` / Option Bytes / `GPIOA` SWD 引脚，防变砖）。
-
-<p align="center">
-  <img src="../assets/web-ide/live-watch-hex-crash.png" width="920" alt="大疆 C 板非停核 Live Watch 实时跳数与 Hex Memory 多类型解码实拍">
-</p>
 
 ---
 
@@ -310,21 +283,14 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 #### ② 浏览器原生 Web GDB 17.2 + CMSIS-SVD + Zephyr RTOS 多线程视图
 需要设断点单步跟代码、查外设寄存器或看哪个线程卡死时：
 
-1. 在 `Mambo Control` 勾选 **`--debug`**，点击 **`Debug (F5)`**（或在终端执行 `west debug`），确认 24V 断电安全弹窗。
+1. 在 `HAJIMI Control` 勾选 **`--debug`**，点击 **`Debug (F5)`**（或在终端执行 `west debug`），确认 24V 断电安全弹窗。
 2. 停核期间自动冻结 STM32 `DBGMCU` 定时器与看门狗，防止 PWM 输出锁死飞车。
 3. 体验完整桌面级硬件调试：
    - **硬件断点 / DWT 数据观察点 / 复杂 C 悬停**：在编辑器行号左侧打红点，鼠标浮在 `motors[i]->pid.out` 等复杂表达式上直接看真实值；
    - **Zephyr RTOS 多线程视图**：左侧 `CALL STACK` 列出所有 Zephyr 线程的名称、状态（`RUNNING`/`READY`/`PENDING`/`SLEEPING`）、优先级与实时栈使用率；**直接点击任意休眠线程（如 `main`）即可还原寄存器并展开它的完整 C 调用栈**！在 `Debug Console` 中还能输入 `monitor threads` 打印完整线程表；
-   - **CMSIS-SVD 外设寄存器树**：在 `Run and Debug` 侧边栏展开 **`Mambo: Peripherals (SVD)`**，直接解码 TIM / CAN / SPI / DMA / GPIO 每一位域枚举，单步变化自动高亮；
-   - **自动追入 Zephyr 内核源码**：暂停在内核或中断函数时自动打开 `mambo-fs:/zephyr/...` 并带完整彩色语法高亮。
+   - **CMSIS-SVD 外设寄存器树**：在 `Run and Debug` 侧边栏展开 **`HAJIMI: Peripherals (SVD)`**，直接解码 TIM / CAN / SPI / DMA / GPIO 每一位域枚举，单步变化自动高亮；
+   - **自动追入 Zephyr 内核源码**：暂停在内核或中断函数时自动打开 `hajimi-fs:/zephyr/...` 并带完整彩色语法高亮。
 4. **退出必做**：按 `Shift+F5` 结束调试后，看一眼左下角 `USB 状态栏`，确认回到 `USB: 探针空闲` 或点击释放确认 `0 个打开句柄`。
-
-<p align="center">
-  <img src="../assets/web-ide/web-gdb-svd-paused.png" width="920" alt="Web GDB 硬件断点单步与 CMSIS-SVD 外设寄存器树实拍">
-</p>
-<p align="center">
-  <img src="../assets/web-ide/web-gdb-rtos-threads.png" width="920" alt="Web GDB Zephyr RTOS 多线程视图、真实栈水位与休眠线程调用栈展开实拍">
-</p>
 
 ---
 
@@ -339,13 +305,6 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 <p align="center">
   <img src="../assets/web-ide/perfetto-mode-a-swd-live.png" width="920" alt="Perfetto Mode A 零改动 SWD 线程 CPU 与栈水位追踪实拍">
 </p>
-<p align="center">
-  <img src="../assets/web-ide/perfetto-mode-b-mambo-trace.png" width="920" alt="Perfetto Mode B mambo_trace.h 纳秒级火焰图与直方图实拍">
-</p>
-<p align="center">
-  <img src="../assets/web-ide/perfetto-mode-c-sysview-flow.png" width="920" alt="Perfetto Mode C SystemView RTT 硬件中断到线程橙色 Flow 唤醒因果链实拍">
-</p>
-
 ---
 
 ## 第 6 站：遇坑求助与 AI 副驾驶协同
@@ -354,7 +313,7 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 
 遇到疑难 Bug 需要请老队员或学长远程帮忙看时：
 
-1. 在 `Mambo Control` → **「诊断分析与赛场工具」** 点击 **`分享现场包`**（或运行 `west repro export`）。
+1. 在 `HAJIMI Control` → **「诊断分析与赛场工具」** 点击 **`分享现场包`**（或运行 `west repro export`）。
 2. Web IDE 会把你当前的工作区代码 Diff、目标板卡与 App、构建选项以及最近一次崩溃/追踪快照打包成带 SHA-256 完整性校验的 `.mambo-repro.json`（小改动还会自动生成 ≤6 KB 的 `?repro=...` 短链）。
 3. 把链接或文件发给队友，对方点开后先看到清晰的 Diff 文件与增删行数预览，点击确认即可 100% 还原你的代码和故障现场。
 
@@ -363,10 +322,10 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 如果你使用支持 MCP 的本地编程 Agent（如 Claude Code、Cursor、Gemini CLI 等），只需在本机启动一行回环桥接命令：
 
 ```shell
-npx @mambo/cli mcp --host 127.0.0.1 --port 17890
+npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
 ```
 
-浏览器工作台会自动连上该本地桥接（页内亦暴露 `navigator.modelContext` WebMCP 与桌面端 `vscode.lm`），向 Agent 开放 **6 大域 35 个标准化工具**（代码读写与 `mambo_lsp_query`、编译与 `mambo_build_analyze`、`mambo_dts_pinout`、`mambo_kconfig_edit`、非停核 `mambo_live_watch` / `mambo_trace_capture` / `mambo_diagnose_fault`、示波器 FFT 统计、多探针与现场包管理等）。
+浏览器工作台会自动连上该本地桥接（页内亦暴露 `navigator.modelContext` WebMCP 与桌面端 `vscode.lm`），向 Agent 开放 **6 大域 35 个标准化工具**（代码读写与 `hajimi_lsp_query`、编译与 `hajimi_build_analyze`、`hajimi_dts_pinout`、`hajimi_kconfig_edit`、非停核 `hajimi_live_watch` / `hajimi_trace_capture` / `hajimi_diagnose_fault`、示波器 FFT 统计、多探针与现场包管理等）。
 
 > **安全边界**：所有写入目标板、烧录、停核或复位动作均强制经过 `HardwareArbiter` Level 1 / Level 2 浏览器原生模态确认，AI 永远无法在未经你点头的情况下偷偷驱动硬件。
 > - **给 AI 直接阅读的纯文本直连接入与排障手册**（可直接复制或投喂给任意 Agent）：[web-ide-ai-connect.txt](web-ide-ai-connect.txt)
@@ -380,7 +339,7 @@ npx @mambo/cli mcp --host 127.0.0.1 --port 17890
 
 ### 7.1 提交前 3 步自检
 
-在底部 `Mambo West` 终端依次执行：
+在底部 `HAJIMI West` 终端依次执行：
 
 ```shell
 # 1. 按仓库 .clang-format 自动排版修改过的 C/H 文件
@@ -399,20 +358,16 @@ git diff
 - `pre-commit run` 全部通过（若提示缺少 SPDX 头，在文件首行补上 `/* SPDX-License-Identifier: Apache-2.0 */` 后重跑）；
 - `build/`、只读 `zephyr/` / `modules/` / `sdk/generated/` 与任何 SDK Override 补丁都会自动被排除在改动列表之外，不会污染主仓 PR。
 
-<p align="center">
-  <img src="../assets/web-ide/tutorial-precommit-git-pr.png" width="920" alt="west format、pre-commit 自检、west status 与 git status 提交前检查实拍">
-</p>
-
 ### 7.2 配置 GitHub 令牌并一键提交 Commit & PR
 
 1. **首次登录 GitHub**（纯静态零后端，Token 仅加密保存在本地 `SecretStorage`，绝不上传第三方服务器）：
-   - 点击左侧 `Mambo Control` 顶部 GitHub 状态条右侧的 **`登录`**，或在终端运行 `gh auth login`；
+   - 点击左侧 `HAJIMI Control` 顶部 GitHub 状态条右侧的 **`登录`**，或在终端运行 `gh auth login`；
    - **网页端（GitHub Pages）**：按弹窗向导点 **「前往 GitHub 生成公开仓 PAT（推荐 · 自动勾选 `public_repo`）」**（如需导入/创建私有仓则选自动勾选 `repo`）→ 浏览器自动打开已填好名称与权限的 GitHub 创建页 → 滑到底部点绿色 `Generate token` → 复制并粘贴回输入框，IDE 会立即联网校验并显示 `@你的用户名`；
    - **桌面端（VS Code VSIX）**：向导首选项支持直接调用 **VS Code 原生 GitHub 账号一键 OAuth 登录**，免手填 Token；
    - > 提示：由于 GitHub 限制 Fine-grained PAT 跨仓 Fork 外部公开仓或自动建仓，向 `ttwards/mambo` 提 PR 或一键自动建仓请优先选择向导自动预填的 Classic PAT（`public_repo` / `repo`）。
 
 2. **一键完成远端 Commit 并创建 PR**（二选一）：
-   - **图形界面**：点击左侧 `Mambo Control` 的 **`Commit & PR`** 按钮，按弹窗填写 Conventional Commit 风格的 PR 标题（如 `feat(apps): add my_first_motor demo`）与说明。
+   - **图形界面**：点击左侧 `HAJIMI Control` 的 **`Commit & PR`** 按钮，按弹窗填写 Conventional Commit 风格的 PR 标题（如 `feat(apps): add my_first_motor demo`）与说明。
    - **命令行**：
      ```shell
      gh pr create --title "feat(apps): add my_first_motor demo" --body "## 概要
@@ -430,7 +385,7 @@ git diff
 
 > **重要避坑提示（浏览器虚拟工作区中 `git commit` 与 `gh pr create` 的分工）**：
 > - **`gh pr create` / 侧边栏 `Commit & PR`** 读取的是当前工作区所有**未提交改动（`Dirty` 文件）**，直接一次性在远端创建真实 Git Commit 与 PR——因此准备发 PR 时，请在 `pre-commit run` 通过后**直接执行 `gh pr create` 或点击 `Commit & PR`**。
-> - 终端里的 **`git commit -m "..."`** 是浏览器虚拟工作区的**本地会话检查点**（会将当前改动标为已提交并清空 `Dirty` 列表，记入当前会话 `git log`）。如果先执行了 `git commit -m`，再执行 `gh pr create` 会提示“工作区尚无未提交修改”。需要分次提交复杂历史时，推荐使用「打开本地文件夹」配合本机 Git，或点击命令面板 `Mambo: Export Unified Patch` 导出 `.patch` 归档。
+> - 终端里的 **`git commit -m "..."`** 是浏览器虚拟工作区的**本地会话检查点**（会将当前改动标为已提交并清空 `Dirty` 列表，记入当前会话 `git log`）。如果先执行了 `git commit -m`，再执行 `gh pr create` 会提示“工作区尚无未提交修改”。需要分次提交复杂历史时，推荐使用「打开本地文件夹」配合本机 Git，或点击命令面板 `HAJIMI: Export Unified Patch` 导出 `.patch` 归档。
 
 ### 7.3 PR 提交后的 CI 跟进
 
@@ -440,7 +395,7 @@ git diff
 
 ## 附录：常见场景速查小抄
 
-| 你想做什么 | 快捷面板入口 | `Mambo West` 终端命令 |
+| 你想做什么 | 快捷面板入口 | `HAJIMI West` 终端命令 |
 | :--- | :--- | :--- |
 | 从模板新建 App（可选自动建 GitHub 仓） | 顶部 **`新建 App`** | `west new <name> [--public\|--private\|--local]` |
 | 导入外部兵种 GitHub 仓 | 顶部 **`导入 GitHub`** | `west import <owner/repo> [--ref <branch>]` |
@@ -462,6 +417,6 @@ git diff
 | 格式化 / 规范自检 | `Pre-commit` | `west format <file>` / `pre-commit run` |
 | 管理多台探针别名与切换 | `多探针切换` | `west probe` |
 | 导出 / 还原可复现现场包 | `分享现场包` / `导入现场包` | `west repro export\|import` |
-| 赛场无网离线准备 | `离线 PWA 预缓存` | 命令面板 `Mambo: 预缓存纯离线赛场模式 (PWA)` |
+| 赛场无网离线准备 | `离线 PWA 预缓存` | 命令面板 `HAJIMI: 预缓存纯离线赛场模式 (PWA)` |
 | 一键提交远端 Commit & PR | `Commit & PR` | `gh auth login` → `gh pr create --title "..."` |
 | 释放被占用的 USB 探针 | 点击左下角 `USB 状态栏` | — |

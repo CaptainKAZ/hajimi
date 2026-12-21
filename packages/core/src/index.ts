@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * @mambo/core 统一导出入口
+ * @hajimi/core 统一导出入口
  */
 
 export * from './types.ts';

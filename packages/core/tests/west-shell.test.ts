@@ -53,7 +53,7 @@ const mockVscode = {
   Uri: {
     parse(raw: string): MockUri {
       const m = /^([^:]+):(.*)$/.exec(raw);
-      const scheme = m ? m[1] : 'mambo-fs';
+      const scheme = m ? m[1] : 'hajimi-fs';
       const p = m ? m[2] : raw;
       return { scheme, path: p, toString: () => `${scheme}:${p}` };
     },
@@ -112,8 +112,8 @@ function loadBundledModule<T>(entryRelPath: string): T {
 const westMod = loadBundledModule<typeof import('../../vscode-ext/src/west-terminal.ts')>(
   'packages/vscode-ext/src/west-terminal.ts'
 );
-const fsMod = loadBundledModule<typeof import('../../vscode-ext/src/mambo-fs-provider.ts')>(
-  'packages/vscode-ext/src/mambo-fs-provider.ts'
+const fsMod = loadBundledModule<typeof import('../../vscode-ext/src/hajimi-fs-provider.ts')>(
+  'packages/vscode-ext/src/hajimi-fs-provider.ts'
 );
 const adapterMod = loadBundledModule<typeof import('../../vscode-ext/src/default-core-adapter.ts')>(
   'packages/vscode-ext/src/default-core-adapter.ts'
@@ -273,7 +273,7 @@ test('just-bash: 真管道、重定向、控制流、git log、west boards/clean
   // help
   const helpRes = await terminal.runCommand('help', false);
   assert.equal(helpRes.exitCode, 0);
-  assert.ok(helpRes.output.includes('Mambo Web Shell'));
+  assert.ok(helpRes.output.includes('HAJIMI Web Shell'));
   assert.ok(helpRes.output.includes('just-bash'));
   assert.ok(helpRes.output.includes('binutils'));
 });
@@ -378,7 +378,7 @@ test('沙盒边界拦截命令、code 打开文件与 python3 引导', async () 
   const codeRes = await terminal.runCommand('code template/src/main.c', false);
   assert.equal(codeRes.exitCode, 0);
   assert.equal(openedUris.length, 1);
-  assert.equal(openedUris[0].toString(), 'mambo-fs:/template/src/main.c');
+  assert.equal(openedUris[0].toString(), 'hajimi-fs:/template/src/main.c');
 
   const pyRes = await terminal.runCommand('python3 -c "print(1)"', false);
   assert.equal(pyRes.exitCode, 1);

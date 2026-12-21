@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/logo.svg" width="660" alt="HAJIMI — Hostless AI-native JTAG &amp; Inspection Mambo IDE">
+  <img src="assets/logo.svg" width="660" alt="HAJIMI — Hostless AI-native JTAG &amp; Inspection HAJIMI">
 </p>
 
 <p align="center">
@@ -17,11 +17,6 @@
   <b>打开浏览器就能写代码、秒级编译、插线烧录、硬件单步调试、看波形与内核火焰图。</b><br/>
   面向 <a href="https://github.com/ttwards/mambo">Mambo</a> 与 Zephyr RTOS 的零安装、纯静态、AI 原生嵌入式 Web IDE。
 </p>
-
-<p align="center">
-  <img src="assets/web-ide/workbench-overview.png" width="920" alt="HAJIMI Web IDE 实机工作台截图">
-</p>
-<p align="center"><sub>HAJIMI Web IDE 实机运行截图：左侧一键新建 App / 导入 GitHub / 本地目录 / 构建烧录面板、右侧标准 Zephyr C 编辑器与底层只读源码树、底部 Mambo West 交互终端</sub></p>
 
 ---
 
@@ -61,16 +56,6 @@
       <sub><b>Kconfig Menuconfig</b>：1100+ 配置项分类搜索、热重生成与 Tier-2 增量构建</sub>
     </td>
   </tr>
-  <tr>
-    <td align="center" width="50%">
-      <img src="assets/web-ide/zephyr-tree-lsp-override.png" alt="Zephyr 底层只读懒加载树与 SDK Override"/><br/>
-      <sub><b>Zephyr 底层源码树 &amp; LSP</b>：蓝/灰教学角标（SD/RO）、跨层跳转与一键 SDK 解锁覆写</sub>
-    </td>
-    <td align="center" width="50%">
-      <img src="assets/web-ide/web-gdb-svd-paused.png" alt="Web GDB 单步调试与 SVD 外设寄存器"/><br/>
-      <sub><b>Web GDB 真机调试</b>：硬件断点、同步反汇编、SVD 外设树与 RTOS 线程栈</sub>
-    </td>
-  </tr>
 </table>
 
 ---
@@ -91,7 +76,7 @@
 | :--- | :--- | :--- |
 | **[新手零基础实战教程](docs/web-ide-tutorial.md)** | 新同学 / 战队成员 | 从打开网址、建 App / 建仓、编译烧录、调参排障到提交 PR 的全流程图文教程 |
 | **[完整架构与使用手册](docs/web-ide.md)** | 进阶开发者 / 维护者 | Wasm 工具链、三层 Board SDK、Web Shell、GDB/Perfetto 与离线 PWA 详解 |
-| **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 35 个 MCP 工具协议、安全门禁分级与 `Mambo West` / ARM `binutils` 命令大全 |
+| **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 35 个 MCP 工具协议、安全门禁分级与 `HAJIMI West` / ARM `binutils` 命令大全 |
 | **[AI Agent 直连纯文本手册](docs/web-ide-ai-connect.txt)** | Claude / Cursor / Codex | 可直接投喂给 AI Agent 的无格式接入与排障速查表 |
 
 ---
@@ -101,9 +86,9 @@
 ```text
 hajimi/
 ├── packages/
-│   ├── core/          # @mambo/core：Wasm 编译引擎、Cortex-M RSP、SVD/ELF/Perfetto/Pinout 内核
-│   ├── vscode-ext/    # ttwards.mambo-vscode：通用 VS Code 扩展（Web + Desktop VSIX）
-│   └── cli/           # @mambo/cli：本地 MCP stdio 桥接器
+│   ├── core/          # @hajimi/core：Wasm 编译引擎、Cortex-M RSP、SVD/ELF/Perfetto/Pinout 内核
+│   ├── vscode-ext/    # captainkaz.hajimi-vscode：通用 VS Code 扩展（Web + Desktop VSIX）
+│   └── cli/           # @hajimi/cli：本地 MCP stdio 桥接器
 ├── scripts/           # Pages 组装、Board SDK 导出、工具链校验、VSIX 打包与供应链审计
 ├── configs/           # Tracing / SystemView 构建配置
 ├── assets/            # HAJIMI 品牌 Logo、社交封面、PWA 图标与实机截图

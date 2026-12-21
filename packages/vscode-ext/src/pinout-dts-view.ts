@@ -176,11 +176,11 @@ export function detectPinConflicts(report: PinoutDtsReport): PinoutConflictItem[
 }
 
 /**
- * VS Code Editor Tab：`Mambo: Pinout & Devicetree Inspector` (`mambo.pinoutInspector`)
+ * VS Code Editor Tab：`HAJIMI: Pinout & Devicetree Inspector` (`hajimi.pinoutInspector`)
  * 左侧交互式 SVG LQFP / 端口芯片封装引脚分布图，右侧外设占用详情卡片与 DMA 分配矩阵，支持直跳 zephyr.dts。
  */
 export class MamboPinoutInspectorPanel implements vscode.Disposable {
-  static readonly viewType = 'mambo.pinoutInspector';
+  static readonly viewType = 'hajimi.pinoutInspector';
 
   private panel: vscode.WebviewPanel | undefined;
   private report: PinoutDtsReport | undefined;
@@ -198,7 +198,7 @@ export class MamboPinoutInspectorPanel implements vscode.Disposable {
     } else {
       const panel = vscode.window.createWebviewPanel(
         MamboPinoutInspectorPanel.viewType,
-        'Mambo: Pinout & DTS Inspector',
+        'HAJIMI: Pinout & DTS Inspector',
         vscode.ViewColumn.One,
         {
           enableScripts: true,
@@ -337,7 +337,7 @@ export class MamboPinoutInspectorPanel implements vscode.Disposable {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Pinout &amp; DTS Inspector</title>
+  <title>HAJIMI: Pinout &amp; DTS Inspector</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

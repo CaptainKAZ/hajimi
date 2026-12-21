@@ -43,7 +43,7 @@ import {
   parseDeepLinkParams,
   requestHostBridgeState,
   type ExtendedDeepLinkParams,
-} from './mambo-fs-provider';
+} from './hajimi-fs-provider';
 import { HardwareArbiter } from './hardware-arbiter';
 import { GitHubAuthManager } from './github-auth';
 import { MamboWestTerminal, type MamboWestTerminalOptions } from './west-terminal';
@@ -101,7 +101,7 @@ import {
   type SupportedBoardId,
 } from './types';
 
-const PROBE_REGISTRY_STORAGE_KEY = 'mambo.probeRegistry.v1';
+const PROBE_REGISTRY_STORAGE_KEY = 'hajimi.probeRegistry.v1';
 
 export interface MamboExtensionExports {
   fs: MamboFsProvider;
@@ -293,7 +293,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const formatSwdSpeedArg = (khz: number): string =>
     khz >= 1000 ? `${Number((khz / 1000).toFixed(2))}M` : `${Math.round(khz)}k`;
 
-  // 1. mambo-fs 虚拟文件系统（基于站点根路径解析同源 assets/workspace-seed.json.gz）
+  // 1. hajimi-fs 虚拟文件系统（基于站点根路径解析同源 assets/workspace-seed.json.gz）
   const assetsBaseUri = vscode.Uri.joinPath(context.extensionUri, '..', '..', 'assets');
   const assetsBaseUrl = assetsBaseUri.toString().replace(/\/+$/, '') + '/';
   const configuredSeed = cfg.get<string>('workspace.seedUrl', '');
@@ -309,7 +309,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const zephyrOverlay = new ZephyrTreeOverlay();
   fs.attachZephyrOverlay(zephyrOverlay);
 
-  // Default real @mambo/core adapter (can still be overridden by tests via setCoreAdapter)
+  // Default real @hajimi/core adapter (can still be overridden by tests via setCoreAdapter)
   coreAdapter = new DefaultMamboCoreAdapter({ assetsBaseUrl, fs });
 
   // 1.3 PR #7：多探针序列号记忆与快速切换注册表（与 context.globalState 双向持久化）
@@ -359,7 +359,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const arbiter = new HardwareArbiter(getCoreAdapter);
   arbiter.setAuthMode(state.authMode);
 
-  // 3. 开放式多仓库管理器 + 统一 GitHub 认证 + 原生 Pseudoterminal (`Mambo West`) + 按 App 隔离的最近构建 ELF 缓存
+  // 3. 开放式多仓库管理器 + 统一 GitHub 认证 + 原生 Pseudoterminal (`HAJIMI West`) + 按 App 隔离的最近构建 ELF 缓存
   const repoManager = new RepoWorkspaceManager();
   let sidebarRef: MamboSidebarViewProvider | undefined;
   let perfettoViewRef: PerfettoTraceViewProvider | undefined;
@@ -569,7 +569,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   let terminalSeq = 1;
   const terminal = createWestTerminalPty();
   let vsTerminal: vscode.Terminal | null = vscode.window.createTerminal({
-    name: 'Mambo West',
+    name: 'HAJIMI West',
     pty: terminal,
   });
   terminal.attachTerminal(vsTerminal);
@@ -577,7 +577,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   const ensurePrimaryTerminal = (): void => {
     if (!vsTerminal) {
-      vsTerminal = vscode.window.createTerminal({ name: 'Mambo West', pty: terminal });
+      vsTerminal = vscode.window.createTerminal({ name: 'HAJIMI West', pty: terminal });
       terminal.attachTerminal(vsTerminal);
     }
   };
@@ -585,7 +585,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const openNewWestTerminal = (): vscode.Terminal => {
     const pty = createWestTerminalPty();
     terminalSeq += 1;
-    const term = vscode.window.createTerminal({ name: `Mambo West #${terminalSeq}`, pty });
+    const term = vscode.window.createTerminal({ name: `HAJIMI West #${terminalSeq}`, pty });
     pty.attachTerminal(term);
     term.show(false);
     return term;
@@ -600,15 +600,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     })
   );
 
-  // 注册原生 Terminal Profile Provider：终端面板 "+" 下拉菜单与拆分终端可无限多开独立 Mambo West 终端
+  // 注册原生 Terminal Profile Provider：终端面板 "+" 下拉菜单与拆分终端可无限多开独立 HAJIMI West 终端
   if (typeof vscode.window.registerTerminalProfileProvider === 'function') {
     context.subscriptions.push(
-      vscode.window.registerTerminalProfileProvider('mambo.westTerminal', {
+      vscode.window.registerTerminalProfileProvider('hajimi.westTerminal', {
         provideTerminalProfile: () => {
           const pty = createWestTerminalPty();
           terminalSeq += 1;
           return new vscode.TerminalProfile({
-            name: `Mambo West #${terminalSeq}`,
+            name: `HAJIMI West #${terminalSeq}`,
             pty,
             iconPath: new vscode.ThemeIcon('terminal'),
           });
@@ -637,9 +637,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     const overrides = fs.listSdkOverrides();
     const hasOverrides = overrides.length > 0;
 
-    setContextSafe('mambo.isSdkOverlayFile', isSdkFile);
-    setContextSafe('mambo.isSdkOverrideUnlocked', isUnlocked);
-    setContextSafe('mambo.hasSdkOverrides', hasOverrides);
+    setContextSafe('hajimi.isSdkOverlayFile', isSdkFile);
+    setContextSafe('hajimi.isSdkOverrideUnlocked', isUnlocked);
+    setContextSafe('hajimi.hasSdkOverrides', hasOverrides);
 
     state.sdkOverrideCount = overrides.length;
     sidebarRef?.pushState();
@@ -889,7 +889,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         await terminal.runCommand('west rtt', true);
         break;
       case 'openPerfettoTrace':
-        await vscode.commands.executeCommand('mambo.openPerfettoTrace');
+        await vscode.commands.executeCommand('hajimi.openPerfettoTrace');
         break;
       case 'faultDump': {
         const parts = ['west', 'fault-dump', '-r', state.runner];
@@ -903,7 +903,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         break;
       }
       case 'clearAssetCache':
-        await vscode.commands.executeCommand('mambo.clearAssetCache');
+        await vscode.commands.executeCommand('hajimi.clearAssetCache');
         break;
       case 'precommit':
         await terminal.runCommand('pre-commit run --all-files', true);
@@ -965,43 +965,43 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         break;
       }
       case 'openBuildAnalyzer':
-        await vscode.commands.executeCommand('mambo.openBuildAnalyzer');
+        await vscode.commands.executeCommand('hajimi.openBuildAnalyzer');
         break;
       case 'openPinoutInspector':
-        await vscode.commands.executeCommand('mambo.openPinoutInspector');
+        await vscode.commands.executeCommand('hajimi.openPinoutInspector');
         break;
       case 'openMenuconfig':
-        await vscode.commands.executeCommand('mambo.openMenuconfig');
+        await vscode.commands.executeCommand('hajimi.openMenuconfig');
         break;
       case 'openHexMemory':
-        await vscode.commands.executeCommand('mambo.openHexMemory');
+        await vscode.commands.executeCommand('hajimi.openHexMemory');
         break;
       case 'openCrashInspector':
-        await vscode.commands.executeCommand('mambo.openCrashInspector');
+        await vscode.commands.executeCommand('hajimi.openCrashInspector');
         break;
       case 'openTargetConsole':
-        await vscode.commands.executeCommand('mambo.openTargetConsole');
+        await vscode.commands.executeCommand('hajimi.openTargetConsole');
         break;
       case 'selectProbe':
-        await vscode.commands.executeCommand('mambo.selectProbe');
+        await vscode.commands.executeCommand('hajimi.selectProbe');
         break;
       case 'exportReproBundle':
-        await vscode.commands.executeCommand('mambo.exportReproBundle');
+        await vscode.commands.executeCommand('hajimi.exportReproBundle');
         break;
       case 'importReproBundle':
-        await vscode.commands.executeCommand('mambo.importReproBundle');
+        await vscode.commands.executeCommand('hajimi.importReproBundle');
         break;
       case 'precacheOfflinePwa':
-        await vscode.commands.executeCommand('mambo.precacheOfflinePwa');
+        await vscode.commands.executeCommand('hajimi.precacheOfflinePwa');
         break;
       case 'exportSdkOverridePatch':
-        await vscode.commands.executeCommand('mambo.exportSdkOverridePatch');
+        await vscode.commands.executeCommand('hajimi.exportSdkOverridePatch');
         break;
       case 'githubAuth':
-        await vscode.commands.executeCommand('mambo.githubAuth');
+        await vscode.commands.executeCommand('hajimi.githubAuth');
         break;
       case 'createAppRepo':
-        await vscode.commands.executeCommand('mambo.createAppRepo');
+        await vscode.commands.executeCommand('hajimi.createAppRepo');
         break;
     }
     state.dirtyCount = fs.getDirtyFiles().length;
@@ -1009,7 +1009,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     sidebar.pushState();
   };
 
-  // 4.5 Web GDB 内联调试适配器 (mambo-gdb) + CMSIS-SVD 外设寄存器树视图 (mambo.peripherals)
+  // 4.5 Web GDB 内联调试适配器 (hajimi-gdb) + CMSIS-SVD 外设寄存器树视图 (hajimi.peripherals)
   //     + Perfetto 实时性能追踪面板 + 常驻底部状态栏 USB 探针占用/释放指示器
   let svdViewRef: SvdPeripheralViewProvider | undefined;
   let probeStatusItem: vscode.StatusBarItem | undefined;
@@ -1186,7 +1186,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   if (typeof vscode.window.createStatusBarItem === 'function') {
     probeStatusItem = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 50);
-    probeStatusItem.command = 'mambo.releaseUsb';
+    probeStatusItem.command = 'hajimi.releaseUsb';
     updateProbeStatusBar('idle');
     probeStatusItem.show();
     context.subscriptions.push(probeStatusItem);
@@ -1200,7 +1200,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       activeDebugSession?: vscode.DebugSession;
       stopDebugging?: (session?: vscode.DebugSession) => PromiseLike<void>;
     };
-    if (debugSessionActive || dbg?.activeDebugSession?.type === 'mambo-gdb') {
+    if (debugSessionActive || dbg?.activeDebugSession?.type === 'hajimi-gdb') {
       if (typeof dbg?.stopDebugging === 'function') {
         await Promise.resolve(dbg.stopDebugging(dbg.activeDebugSession)).catch(() => undefined);
       }
@@ -1220,7 +1220,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         actions.push(...releasedAux);
       }
     }
-    // 1.8 强制关闭 @mambo/core 登记的所有活跃 ST-Link / CMSIS-DAP 驱动并广播宿主页清理主线程 USB/HID 句柄
+    // 1.8 强制关闭 @hajimi/core 登记的所有活跃 ST-Link / CMSIS-DAP 驱动并广播宿主页清理主线程 USB/HID 句柄
     let hostRemainingOpened = 0;
     const core = getCoreAdapter();
     if (core?.releaseAllProbes) {
@@ -1346,7 +1346,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       parts.push(opts.app);
       const buildRes = await terminal.runCommand(parts.join(' '), true);
       if (buildRes.exitCode !== 0) {
-        throw new Error('调试前构建失败，请查看 Mambo West 终端错误输出。');
+        throw new Error('调试前构建失败，请查看 HAJIMI West 终端错误输出。');
       }
       if (opts.flashBeforeDebug) {
         updateProbeStatusBar('flashing');
@@ -1380,7 +1380,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     openRspSession: async (opts) => {
       const core = getCoreAdapter();
       if (!core?.openGdbRspSession) {
-        throw new Error('当前运行时未启用 @mambo/core Web GDB 硬件探针驱动。');
+        throw new Error('当前运行时未启用 @hajimi/core Web GDB 硬件探针驱动。');
       }
       const swdSpeedKhz =
         opts.swdSpeedKhz && opts.swdSpeedKhz > 0
@@ -1440,7 +1440,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             );
             if (typeof vscode.window.setStatusBarMessage === 'function') {
               vscode.window.setStatusBarMessage(
-                '$(plug) Mambo: Web GDB 已退出，USB 探针已交还给 ARES Plotter RTT',
+                '$(plug) HAJIMI: Web GDB 已退出，USB 探针已交还给 ARES Plotter RTT',
                 6000
               );
             }
@@ -1451,7 +1451,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             );
             if (typeof vscode.window.setStatusBarMessage === 'function') {
               vscode.window.setStatusBarMessage(
-                '$(plug) Mambo: Web GDB 已退出，USB 探针已彻底释放',
+                '$(plug) HAJIMI: Web GDB 已退出，USB 探针已彻底释放',
                 6000
               );
             }
@@ -1463,7 +1463,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   context.subscriptions.push(debugFactory);
   if (typeof vscode.debug?.registerDebugAdapterDescriptorFactory === 'function') {
     context.subscriptions.push(
-      vscode.debug.registerDebugAdapterDescriptorFactory('mambo-gdb', debugFactory)
+      vscode.debug.registerDebugAdapterDescriptorFactory('hajimi-gdb', debugFactory)
     );
   }
   if (typeof vscode.languages?.registerEvaluatableExpressionProvider === 'function') {
@@ -1486,8 +1486,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const buildDefaultLaunchConfig = (request: 'launch' | 'attach' = 'launch'): vscode.DebugConfiguration =>
     request === 'attach'
       ? {
-          type: 'mambo-gdb',
-          name: `Mambo Web GDB: Attach (${state.board})`,
+          type: 'hajimi-gdb',
+          name: `HAJIMI Web GDB: Attach (${state.board})`,
           request: 'attach',
           board: state.board,
           app: state.app,
@@ -1496,8 +1496,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
           elfPath: 'build/zephyr/zephyr.elf',
         }
       : {
-          type: 'mambo-gdb',
-          name: `Mambo Web GDB: Launch (${state.board})`,
+          type: 'hajimi-gdb',
+          name: `HAJIMI Web GDB: Launch (${state.board})`,
           request: 'launch',
           board: state.board,
           app: state.app,
@@ -1522,10 +1522,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         const picked = await vscode.window.showQuickPick(
           apps.map((appPath) => ({
             label: appPath,
-            description: appPath === state.app ? '当前 Mambo Control 已选中' : '工作区应用 (CMakeLists.txt)',
+            description: appPath === state.app ? '当前 HAJIMI Control 已选中' : '工作区应用 (CMakeLists.txt)',
           })),
           {
-            title: `Mambo Web GDB: 选择要调试的目标应用 (${state.board} / ${state.runner})`,
+            title: `HAJIMI Web GDB: 选择要调试的目标应用 (${state.board} / ${state.runner})`,
             placeHolder: '请显式选择目标 App（按 Enter 确认，Esc 取消）',
           }
         );
@@ -1543,7 +1543,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       return {
         ...base,
         ...config,
-        type: 'mambo-gdb',
+        type: 'hajimi-gdb',
         request: req,
         board: config.board ?? state.board,
         app: config.app ?? state.app,
@@ -1554,20 +1554,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   };
   if (typeof vscode.debug?.registerDebugConfigurationProvider === 'function') {
     context.subscriptions.push(
-      vscode.debug.registerDebugConfigurationProvider('mambo-gdb', debugConfigProvider)
+      vscode.debug.registerDebugConfigurationProvider('hajimi-gdb', debugConfigProvider)
     );
     const dynamicKind = (vscode as { DebugConfigurationProviderTriggerKind?: { Dynamic?: number } })
       .DebugConfigurationProviderTriggerKind?.Dynamic;
     if (typeof dynamicKind === 'number') {
       context.subscriptions.push(
-        vscode.debug.registerDebugConfigurationProvider('mambo-gdb', debugConfigProvider, dynamicKind)
+        vscode.debug.registerDebugConfigurationProvider('hajimi-gdb', debugConfigProvider, dynamicKind)
       );
     }
   }
   if (typeof vscode.debug?.onDidTerminateDebugSession === 'function') {
     context.subscriptions.push(
       vscode.debug.onDidTerminateDebugSession((session) => {
-        if (session.type === 'mambo-gdb') {
+        if (session.type === 'hajimi-gdb') {
           debugSessionActive = false;
           svdViewRef?.setDebugSessionActive(false);
           liveWatchViewRef?.stopPolling();
@@ -1682,7 +1682,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     parts.push(normApp);
     const buildRes = await terminal.runCommand(parts.join(' '), true);
     if (buildRes.exitCode !== 0) {
-      void vscode.window.showErrorMessage(`应用 "${normApp}" 编译失败，请查看 Mambo West 终端输出。`);
+      void vscode.window.showErrorMessage(`应用 "${normApp}" 编译失败，请查看 HAJIMI West 终端输出。`);
       return undefined;
     }
 
@@ -1759,7 +1759,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         parts.push(normApp);
         const buildRes = await terminal.runCommand(parts.join(' '), true);
         if (buildRes.exitCode !== 0) {
-          void vscode.window.showErrorMessage(`重编本地 ELF 失败，请查看 Mambo West 终端输出。`);
+          void vscode.window.showErrorMessage(`重编本地 ELF 失败，请查看 HAJIMI West 终端输出。`);
           return { proceed: false };
         }
         const refreshed = getLastBuiltElf(normApp);
@@ -1823,7 +1823,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
     const buildRes = await terminal.runCommand(buildParts.join(' '), true);
     if (buildRes.exitCode !== 0) {
-      void vscode.window.showErrorMessage(`应用 "${normApp}" 编译失败，请查看 Mambo West 终端输出。`);
+      void vscode.window.showErrorMessage(`应用 "${normApp}" 编译失败，请查看 HAJIMI West 终端输出。`);
       return { proceed: false };
     }
 
@@ -1936,8 +1936,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     }
     const folder = vscode.workspace.workspaceFolders?.[0];
     await dbg.startDebugging(folder, {
-      type: 'mambo-gdb',
-      name: `Mambo Web GDB (${state.board})`,
+      type: 'hajimi-gdb',
+      name: `HAJIMI Web GDB (${state.board})`,
       request: 'launch',
       board: state.board,
       app: state.app,
@@ -2076,7 +2076,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     }
     const core = getCoreAdapter();
     if (!core?.openSwdTraceTransport) {
-      throw new Error('当前运行时未启用 @mambo/core 非停核 SWD 传输驱动。');
+      throw new Error('当前运行时未启用 @hajimi/core 非停核 SWD 传输驱动。');
     }
     const startGen = releaseGeneration;
     const plotter = arbiter.getPlotterApi();
@@ -2104,7 +2104,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   // ==================== 4.9 PR #6：7 大原生视图面板总装接入 ====================
 
-  // ---- 4.9.1 Live Watch Debug 视图 (`mambo.liveWatch`) + LiveWatchEngine（严格复用活动 Web GDB 会话） ----
+  // ---- 4.9.1 Live Watch Debug 视图 (`hajimi.liveWatch`) + LiveWatchEngine（严格复用活动 Web GDB 会话） ----
   const liveWatchEngine = new LiveWatchEngine();
 
   const releaseLiveWatchTransport = async (): Promise<boolean> => {
@@ -2384,7 +2384,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     }
     return hexMemoryPanel;
   };
-  // 立刻注册 Hex Memory 为下边栏 Debug 专属 WebviewViewProvider（进入 mambo-gdb Debug 时自动在下边栏出现 Tab）
+  // 立刻注册 Hex Memory 为下边栏 Debug 专属 WebviewViewProvider（进入 hajimi-gdb Debug 时自动在下边栏出现 Tab）
   const hexMemoryBottomView = getHexMemoryPanel();
   hexMemoryBottomView.markViewProviderRegistered();
   if (typeof vscode.window.registerWebviewViewProvider === 'function') {
@@ -2395,7 +2395,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     );
   }
 
-  // ---- 4.9.2b 下边栏 Debug 专属 RTOS Threads 视图 (`mambo.rtosThreads`) ----
+  // ---- 4.9.2b 下边栏 Debug 专属 RTOS Threads 视图 (`hajimi.rtosThreads`) ----
   const rtosThreadsView = new MamboRtosThreadsViewProvider({
     isDebugSessionActive: () => Boolean(debugFactory.getActiveAdapter()?.isActive() || debugSessionActive),
     fetchThreads: async (forceRefresh) => {
@@ -2417,7 +2417,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     );
   }
 
-  // ---- 4.9.2c Run & Debug 侧边栏 Cortex Core Registers 视图 (`mambo.registers`) ----
+  // ---- 4.9.2c Run & Debug 侧边栏 Cortex Core Registers 视图 (`hajimi.registers`) ----
   const registersView = new MamboRegistersViewProvider({
     isDebugSessionActive: () => Boolean(debugFactory.getActiveAdapter()?.isActive() || debugSessionActive),
     readRegisters: async () => {
@@ -2595,7 +2595,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         if (fs.hasFile(ovPath)) {
           const ovText = fs.readTextFile(ovPath);
           if (ovText && ovText.trim()) {
-            dtsText = `${dtsText}\n/* === mambo-ide overlay: ${ovPath} === */\n${ovText}\n`;
+            dtsText = `${dtsText}\n/* === hajimi-ide overlay: ${ovPath} === */\n${ovText}\n`;
             overlayApplied.push(ovPath);
           }
         }
@@ -3129,7 +3129,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
           }
           const core = getCoreAdapter();
           if (!core?.openSwdTraceTransport) {
-            return { ok: false, message: '当前运行时未启用 @mambo/core SWD RTT 传输驱动。' };
+            return { ok: false, message: '当前运行时未启用 @hajimi/core SWD RTT 传输驱动。' };
           }
           const rttSyms = await queryCurrentElfSymbols('_SEGGER_RTT');
           const rttSym = rttSyms.find((s) => s.name === '_SEGGER_RTT') ?? rttSyms[0];
@@ -3549,7 +3549,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         180_000
       );
       try {
-        ch = new BroadcastChannel('mambo-hw-bridge');
+        ch = new BroadcastChannel('hajimi-hw-bridge');
         ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
           const msg = ev.data;
           if (!msg || msg.id !== id || msg.type !== 'host.pwaPrecacheResult') return;
@@ -3639,7 +3639,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     return msg;
   };
 
-  // 5. 左侧 WebviewView (`mambo.sidebar`)
+  // 5. 左侧 WebviewView (`hajimi.sidebar`)
   const sidebar = new MamboSidebarViewProvider({
     getState: () => ({
       ...state,
@@ -3671,27 +3671,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   // 6. 注册全部命令（38 个命令全量覆盖 package.json#contributes.commands）
   const commands: Array<[string, (...args: unknown[]) => Promise<void>]> = [
-    ['mambo.build', () => runAction('build')],
-    ['mambo.flash', () => runAction('flash')],
-    ['mambo.buildAndFlash', () => runAction('buildAndFlash')],
-    ['mambo.openPlotter', () => runAction('openPlotter')],
-    ['mambo.faultDump', () => runAction('faultDump')],
-    ['mambo.precommit', () => runAction('precommit')],
-    ['mambo.createPr', () => runAction('createPr')],
-    ['mambo.openLocalFolder', () => runAction('openLocalFolder')],
-    ['mambo.exportPatch', () => runAction('exportPatch')],
-    ['mambo.debug', () => runAction('debug')],
-    ['mambo.openPerfettoTrace', () => perfettoView.openPanel({ app: state.app })],
+    ['hajimi.build', () => runAction('build')],
+    ['hajimi.flash', () => runAction('flash')],
+    ['hajimi.buildAndFlash', () => runAction('buildAndFlash')],
+    ['hajimi.openPlotter', () => runAction('openPlotter')],
+    ['hajimi.faultDump', () => runAction('faultDump')],
+    ['hajimi.precommit', () => runAction('precommit')],
+    ['hajimi.createPr', () => runAction('createPr')],
+    ['hajimi.openLocalFolder', () => runAction('openLocalFolder')],
+    ['hajimi.exportPatch', () => runAction('exportPatch')],
+    ['hajimi.debug', () => runAction('debug')],
+    ['hajimi.openPerfettoTrace', () => perfettoView.openPanel({ app: state.app })],
     [
-      'mambo.startPerfettoCapture',
+      'hajimi.startPerfettoCapture',
       async () => {
         await perfettoView.openPanel({ app: state.app });
         await perfettoView.startCapture({ app: state.app });
       },
     ],
-    ['mambo.importTraceFile', () => perfettoView.importTraceFile()],
-    ['mambo.overlayPlotterCsv', () => perfettoView.overlayPlotterCsv()],
-    ['mambo.releaseUsb', async () => {
+    ['hajimi.importTraceFile', () => perfettoView.importTraceFile()],
+    ['hajimi.overlayPlotterCsv', () => perfettoView.overlayPlotterCsv()],
+    ['hajimi.releaseUsb', async () => {
       const probeState = await inspectOpenedWebProbes();
       const statusDesc = debugSessionActive
         ? `当前状态：Web GDB 正在占用 (${state.runner})`
@@ -3750,7 +3750,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         );
       }
     }],
-    ['mambo.clearAssetCache', async () => {
+    ['hajimi.clearAssetCache', async () => {
       const confirmBtn = '确认清理缓存';
       const choice = await vscode.window.showWarningMessage(
         '将清理浏览器本地持久化的 Wasm 编译器、Board SDK 与 GDB 资产缓存（不会删除工作区代码修改），下次编译或调试时将重新拉取。是否继续？',
@@ -3770,10 +3770,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       ].join('，');
       void vscode.window.showInformationMessage(`Mambo 本地工具链缓存已清理（${details}）。`);
     }],
-    ['mambo.newTerminal', async () => { openNewWestTerminal(); }],
+    ['hajimi.newTerminal', async () => { openNewWestTerminal(); }],
     // PR #5: SDK Override 与 .clang-format 命令
     [
-      'mambo.unlockSdkOverride',
+      'hajimi.unlockSdkOverride',
       async (arg?: unknown) => {
         const target = resolveSdkTargetPath(arg);
         if (!target || !isSdkOverlayPath(target)) {
@@ -3794,7 +3794,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       },
     ],
     [
-      'mambo.revertSdkOverride',
+      'hajimi.revertSdkOverride',
       async (arg?: unknown) => {
         const target = resolveSdkTargetPath(arg);
         if (!target) {
@@ -3811,7 +3811,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       },
     ],
     [
-      'mambo.exportSdkOverridePatch',
+      'hajimi.exportSdkOverridePatch',
       async () => {
         const patch = fs.exportSdkOverridesPatch();
         if (!patch.trim()) {
@@ -3823,17 +3823,17 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       },
     ],
     [
-      'mambo.formatDocument',
+      'hajimi.formatDocument',
       async (arg?: unknown) => {
         const targetPath = typeof arg === 'string' ? arg : undefined;
         await formatWorkspaceFileOrActive(targetPath);
       },
     ],
     // PR #6: 6 大 Editor Tab 原生面板命令
-    ['mambo.openHexMemory', async () => getHexMemoryPanel().openPanel()],
-    ['mambo.openRtosThreads', async () => rtosThreadsView.reveal()],
+    ['hajimi.openHexMemory', async () => getHexMemoryPanel().openPanel()],
+    ['hajimi.openRtosThreads', async () => rtosThreadsView.reveal()],
     [
-      'mambo.openDisassemblyView',
+      'hajimi.openDisassemblyView',
       async () => {
         const prevEditor = vscode.window.activeTextEditor;
         await vscode.commands.executeCommand('debug.action.openDisassemblyView');
@@ -3850,15 +3850,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         }
       },
     ],
-    ['mambo.openBuildAnalyzer', async () => getBuildAnalyzerPanel().openPanel({ autoAnalyze: true })],
-    ['mambo.openPinoutInspector', async () => getPinoutPanel().openPanel({ autoParse: true })],
-    ['mambo.openMenuconfig', async () => getMenuconfigPanel().openPanel({ reload: true })],
-    ['mambo.openCrashInspector', async () => getCrashInspectorPanel().openPanel()],
-    ['mambo.openTargetConsole', async () => getTargetConsolePanel().openPanel()],
+    ['hajimi.openBuildAnalyzer', async () => getBuildAnalyzerPanel().openPanel({ autoAnalyze: true })],
+    ['hajimi.openPinoutInspector', async () => getPinoutPanel().openPanel({ autoParse: true })],
+    ['hajimi.openMenuconfig', async () => getMenuconfigPanel().openPanel({ reload: true })],
+    ['hajimi.openCrashInspector', async () => getCrashInspectorPanel().openPanel()],
+    ['hajimi.openTargetConsole', async () => getTargetConsolePanel().openPanel()],
     // PR #7: 多探针管理、可复现现场包导出/导入、离线 PWA 预缓存
-    ['mambo.selectProbe', async () => selectProbeInteractive()],
+    ['hajimi.selectProbe', async () => selectProbeInteractive()],
     [
-      'mambo.exportReproBundle',
+      'hajimi.exportReproBundle',
       async () => {
         const title = await vscode.window.showInputBox({
           prompt: '输入可复现现场包标题',
@@ -3897,7 +3897,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       },
     ],
     [
-      'mambo.importReproBundle',
+      'hajimi.importReproBundle',
       async (arg?: unknown) => {
         let raw = typeof arg === 'string' ? arg : '';
         if (!raw) {
@@ -3923,9 +3923,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         await previewAndApplyReproInput(raw);
       },
     ],
-    ['mambo.precacheOfflinePwa', async () => triggerPwaPrecache()],
-    ['mambo.githubAuth', async () => githubAuth.manageAccount()],
-    ['mambo.createAppRepo', async (arg?: unknown) => { await createAppAndRepoInteractive(arg); }],
+    ['hajimi.precacheOfflinePwa', async () => triggerPwaPrecache()],
+    ['hajimi.githubAuth', async () => githubAuth.manageAccount()],
+    ['hajimi.createAppRepo', async (arg?: unknown) => { await createAppAndRepoInteractive(arg); }],
   ];
   for (const [id, handler] of commands) {
     context.subscriptions.push(vscode.commands.registerCommand(id, handler));
@@ -3933,21 +3933,21 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   // 6.5 SVD 外设寄存器树视图命令
   context.subscriptions.push(
-    vscode.commands.registerCommand('mambo.peripherals.refresh', (node?: SvdTreeNode) =>
+    vscode.commands.registerCommand('hajimi.peripherals.refresh', (node?: SvdTreeNode) =>
       node ? svdView.refreshNode(node) : svdView.refreshAllExpanded()
     ),
-    vscode.commands.registerCommand('mambo.peripherals.filter', () => svdView.promptFilter()),
-    vscode.commands.registerCommand('mambo.peripherals.cycleFormat', () => svdView.cycleFormat()),
-    vscode.commands.registerCommand('mambo.peripherals.pin', (node?: SvdTreeNode) => {
+    vscode.commands.registerCommand('hajimi.peripherals.filter', () => svdView.promptFilter()),
+    vscode.commands.registerCommand('hajimi.peripherals.cycleFormat', () => svdView.cycleFormat()),
+    vscode.commands.registerCommand('hajimi.peripherals.pin', (node?: SvdTreeNode) => {
       if (node) svdView.togglePin(node);
     }),
-    vscode.commands.registerCommand('mambo.peripherals.unpin', (node?: SvdTreeNode) => {
+    vscode.commands.registerCommand('hajimi.peripherals.unpin', (node?: SvdTreeNode) => {
       if (node) svdView.togglePin(node);
     }),
-    vscode.commands.registerCommand('mambo.peripherals.editValue', (node?: SvdTreeNode) =>
+    vscode.commands.registerCommand('hajimi.peripherals.editValue', (node?: SvdTreeNode) =>
       node ? svdView.editNodeValue(node) : Promise.resolve()
     ),
-    vscode.commands.registerCommand('mambo.peripherals.copyValue', (node?: SvdTreeNode) =>
+    vscode.commands.registerCommand('hajimi.peripherals.copyValue', (node?: SvdTreeNode) =>
       node ? svdView.copyValue(node) : Promise.resolve()
     )
   );
@@ -4273,7 +4273,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
           const applied = await previewAndApplyReproInput(fs.readTextFile(normalizeMamboPath(fileArg)));
           return applied ? `[west repro] 已从 ${fileArg} 还原现场。` : '[west repro] 已取消还原现场。';
         }
-        await vscode.commands.executeCommand('mambo.importReproBundle', fileArg);
+        await vscode.commands.executeCommand('hajimi.importReproBundle', fileArg);
         return '[west repro] 已完成现场包导入流程。';
       }
       if (action === 'inspect') {
@@ -4359,7 +4359,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       if (!res) {
         return {
           ok: false,
-          error: '当前会话尚未找到构建生成的 zephyr.elf / zephyr.map，请先执行 mambo_west_build。',
+          error: '当前会话尚未找到构建生成的 zephyr.elf / zephyr.map，请先执行 hajimi_west_build。',
         };
       }
       const { coreReport } = res;
@@ -4430,7 +4430,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       if (action === 'apply') {
         const rawEdits = params.edits;
         if (!rawEdits || typeof rawEdits !== 'object' || Array.isArray(rawEdits)) {
-          return { ok: false, error: 'mambo_kconfig_edit (apply) 必须提供非空 edits 对象。' };
+          return { ok: false, error: 'hajimi_kconfig_edit (apply) 必须提供非空 edits 对象。' };
         }
         const edits: Record<string, KconfigEditValue> = {};
         for (const [k, v] of Object.entries(rawEdits as Record<string, unknown>)) {
@@ -4617,7 +4617,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         return withTemporarySwdTransport(runner, board, execWrite);
       }
 
-      return { ok: false, error: `不支持的 mambo_live_watch action: "${action}"` };
+      return { ok: false, error: `不支持的 hajimi_live_watch action: "${action}"` };
     },
     manageProbes: async (params) => {
       const detected = (await getCoreAdapter()?.listConnectedProbes?.().catch(() => [])) ?? [];
@@ -4626,7 +4626,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
       if (action === 'select') {
         const probeId = String(params.probeId ?? '').trim();
-        if (!probeId) return { ok: false, error: 'mambo_probe_manage (select) 需要提供 probeId。' };
+        if (!probeId) return { ok: false, error: 'hajimi_probe_manage (select) 需要提供 probeId。' };
         const target = probeRegistry
           .listProbes()
           .find((p) => p.id === probeId || p.serialNumber === probeId);
@@ -4646,7 +4646,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
       if (action === 'alias') {
         const probeId = String(params.probeId ?? '').trim();
-        if (!probeId) return { ok: false, error: 'mambo_probe_manage (alias) 需要提供 probeId。' };
+        if (!probeId) return { ok: false, error: 'hajimi_probe_manage (alias) 需要提供 probeId。' };
         const target = probeRegistry
           .listProbes()
           .find((p) => p.id === probeId || p.serialNumber === probeId);
@@ -4680,7 +4680,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       const action = String(params.action ?? 'export').trim().toLowerCase();
       if (action === 'inspect') {
         const raw = String(params.bundleJson ?? '').trim();
-        if (!raw) return { ok: false, error: 'mambo_repro_bundle (inspect) 需要提供 bundleJson 或 ?repro= 参数。' };
+        if (!raw) return { ok: false, error: 'hajimi_repro_bundle (inspect) 需要提供 bundleJson 或 ?repro= 参数。' };
         const isUrlToken =
           raw.startsWith('http://') ||
           raw.startsWith('https://') ||

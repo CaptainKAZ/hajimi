@@ -299,7 +299,7 @@ function createBaseBuildState() {
   };
 }
 
-function createMockExtensionContext(uriStr = 'https://ttwards.github.io/Mambo/extensions/mambo-vscode') {
+function createMockExtensionContext(uriStr = 'https://ttwards.github.io/Mambo/extensions/hajimi-vscode') {
   return {
     extensionUri: makeUri(uriStr),
     subscriptions: [],
@@ -479,14 +479,14 @@ test('1. 面板创建、同源 Perfetto URL 解析与 HTML CSP/iframe/控件渲�
 
   // 验证同源路径计算与桌面端平滑回退
   const webUrls = resolvePerfettoUiUrls(
-    makeUri('https://ttwards.github.io/Mambo/extensions/mambo-vscode') as unknown as import('vscode').Uri
+    makeUri('https://ttwards.github.io/Mambo/extensions/hajimi-vscode') as unknown as import('vscode').Uri
   );
   assert.equal(webUrls.localUrl, 'https://ttwards.github.io/Mambo/perfetto/index.html');
   assert.equal(webUrls.localOrigin, 'https://ttwards.github.io');
   assert.equal(webUrls.fallbackUrl, 'https://ui.perfetto.dev');
 
   const desktopUrls = resolvePerfettoUiUrls(
-    makeUri('file:///opt/vscode/extensions/mambo-vscode') as unknown as import('vscode').Uri
+    makeUri('file:///opt/vscode/extensions/hajimi-vscode') as unknown as import('vscode').Uri
   );
   assert.equal(desktopUrls.localUrl, '');
   assert.equal(desktopUrls.localOrigin, '');
@@ -504,7 +504,7 @@ test('1. 面板创建、同源 Perfetto URL 解析与 HTML CSP/iframe/控件渲�
   await provider.openPanel();
   assert.equal(harness.panels.length, 1);
   const panel = harness.panels[0];
-  assert.equal(panel.title, 'Mambo: Perfetto Trace Viewer');
+  assert.equal(panel.title, 'HAJIMI: Perfetto Trace Viewer');
 
   const html = panel.webview.html;
   // 验证 CSP 同时放行同源站点、ui.perfetto.dev、blob:、data:
@@ -723,7 +723,7 @@ test('4. .SVDat 离线导入自动转 .pftrace 与 .pftrace 直接导入', async
   panel.webview.emitMessage({ type: 'ready' });
 
   // 通过 showOpenDialog 导入真实 .SVDat 文件
-  const svdatUri = makeUri('mambo-fs:/traces/capture.SVDat');
+  const svdatUri = makeUri('hajimi-fs:/traces/capture.SVDat');
   harness.readableFiles.set(svdatUri.toString(), buildValidSvdatBytes());
   harness.nextOpenDialogResult = [svdatUri];
 
@@ -920,7 +920,7 @@ test('6. 状态摘要统计（>80% 栈水位标红）、SVD 中断提取、监�
   await provider.loadTraceBuffer(sampleBytes, 'export-test');
   const panel = harness.panels[0];
 
-  const saveUri = makeUri('mambo-fs:/exports/export-test.pftrace');
+  const saveUri = makeUri('hajimi-fs:/exports/export-test.pftrace');
   harness.nextSaveDialogResult = saveUri;
   panel.webview.emitMessage({ type: 'saveTraceToDisk' });
   panel.webview.emitMessage({ type: 'refreshPlotterStats' });

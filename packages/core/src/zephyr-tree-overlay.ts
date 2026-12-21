@@ -6,7 +6,7 @@
  * 1. 一级（离线秒开）：挂载 Tier-2 `sdk-sources`，统一归一化为 `zephyr/...`、`modules/...`、
  *    `sdk/generated/...`，标记 `tier: 'sdk'`（教学角标 `SDK`）。
  * 2. 二级（完整上游按需补全）：通过 GitHub Git Trees API 按 `zephyrCommit` 拉取完整 Zephyr
- *    目录树并持久化至 IndexedDB `mambo-zephyr-tree-v1`，标记 `tier: 'upstream'`（角标 `RO`）；
+ *    目录树并持久化至 IndexedDB `hajimi-zephyr-tree-v1`，标记 `tier: 'upstream'`（角标 `RO`）；
  *    无 IndexedDB 或离线时静默降级为纯一级树。
  * 3. SDK Override 闭环：默认只读；显式 `unlockOverride` 后允许写入，角标切换为 `OVR`；
  *    `getSdkOverridesMap()` 输出与 `compiler-pipeline.ts` 兼容的原始路径 + 带前缀路径双键；
@@ -79,7 +79,7 @@ export interface ReadOverlayFileOptions {
 }
 
 const DEFAULT_ZEPHYR_REPO = 'zephyrproject-rtos/zephyr';
-const IDB_NAME = 'mambo-zephyr-tree-v1';
+const IDB_NAME = 'hajimi-zephyr-tree-v1';
 const IDB_VERSION = 1;
 const IDB_TREE_STORE = 'trees';
 const IDB_FILE_STORE = 'files';
@@ -176,7 +176,7 @@ function cloneBytes(bytes: Uint8Array): Uint8Array {
 }
 
 /**
- * 浏览器 IndexedDB 缓存实现（`mambo-zephyr-tree-v1`）。
+ * 浏览器 IndexedDB 缓存实现（`hajimi-zephyr-tree-v1`）。
  * 在 Node.js、隐身模式或 IndexedDB 不可用时静默降级为无操作，绝不抛出未捕获异常。
  */
 class BrowserZephyrTreeIdbCache implements ZephyrTreeIdbCacheLike {
@@ -569,7 +569,7 @@ export class ZephyrTreeOverlay {
   }
 
   /**
-   * 按需加载二级完整上游 Zephyr 文件树（按 `zephyrCommit` 缓存至 IndexedDB `mambo-zephyr-tree-v1`）。
+   * 按需加载二级完整上游 Zephyr 文件树（按 `zephyrCommit` 缓存至 IndexedDB `hajimi-zephyr-tree-v1`）。
    * 离线、无 `zephyrCommit` 或无 IndexedDB 时静默降级为纯一级树。
    */
   public async ensureUpstreamTreeLoaded(
@@ -610,7 +610,7 @@ export class ZephyrTreeOverlay {
         };
       }
 
-      // 2. 查询 IndexedDB `mambo-zephyr-tree-v1`
+      // 2. 查询 IndexedDB `hajimi-zephyr-tree-v1`
       try {
         const idbTree = await cache.getTree(commit);
         if (idbTree && idbTree.length > 0) {

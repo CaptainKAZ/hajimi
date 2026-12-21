@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Default @mambo/core adapter wired automatically by mambo-vscode on activation.
+ * Default @hajimi/core adapter wired automatically by hajimi-vscode on activation.
  * Resolves all toolchain/SDK assets relative to the same-origin site root so both
  * localhost testing and GitHub Pages subpath deployments work cleanly.
  */
@@ -110,7 +110,7 @@ import type {
   SupportedBoardId,
   TargetFaultSnapshot,
 } from './types';
-import type { MamboFsProvider } from './mambo-fs-provider';
+import type { MamboFsProvider } from './hajimi-fs-provider';
 
 interface SdkTextBundle {
   board?: string;
@@ -608,7 +608,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     let cache = this.objectCaches.get(variant);
     if (!cache) {
       cache = new ObjectCache(
-        variant === 'tracing' ? { dbName: 'mambo-ide-object-cache-tracing' } : undefined
+        variant === 'tracing' ? { dbName: 'hajimi-ide-object-cache-tracing' } : undefined
       );
       this.objectCaches.set(variant, cache);
     }
@@ -1046,7 +1046,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       const contentHash = await this.getAssetContentHash(relPath);
       onLog?.('[toolchain] 加载 Wasm ARM 编译器 (llvm-arm.wasm.gz, 优先命中本地缓存)...');
       this.wasmModulePromise = runWithNotificationProgress(
-        'Mambo Web IDE: 加载 Wasm ARM 编译器',
+        'HAJIMI Web IDE: 加载 Wasm ARM 编译器',
         async (report) => {
           let lastPct = 0;
           let cacheHit = false;
@@ -1142,7 +1142,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       const variantLabel = variant === 'tracing' ? `${board}-tracing (SystemView)` : board;
       onLog?.(`[sdk] 首次加载板卡 SDK (${variantLabel})...`);
       cached = runWithNotificationProgress(
-        `Mambo Web IDE: 加载 ${variantLabel} 板卡 SDK`,
+        `HAJIMI Web IDE: 加载 ${variantLabel} 板卡 SDK`,
         async (report) => {
           report('拉取清单 manifest.json...');
           const manifestUrl = joinUrl(this.assetsBaseUrl, `sdk/${sdkDir}/manifest.json`);
@@ -1193,7 +1193,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
             }
           }
 
-          // 将 /sdk/python/ 以只读参考树写入 mambo-fs，供用户直接查阅 west 与 Zephyr Python 源码
+          // 将 /sdk/python/ 以只读参考树写入 hajimi-fs，供用户直接查阅 west 与 Zephyr Python 源码
           if (!this.pythonSyncedBoards.has(board) && Object.keys(pythonEntries).length > 0) {
             this.pythonSyncedBoards.add(board);
             await this.fs.writeReadonlyReferenceFiles(pythonEntries).catch(() => {});
@@ -1752,11 +1752,11 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         options.onLog
       );
 
-      // Persist all transparent build outputs back into mambo-fs
+      // Persist all transparent build outputs back into hajimi-fs
       for (const [outRelPath, data] of Object.entries(result.buildOutputs)) {
         const bytes = typeof data === 'string' ? textEncoder.encode(data) : data;
         await this.fs.writeFile(
-          { scheme: 'mambo-fs', path: `/mambo/${outRelPath}` } as never,
+          { scheme: 'hajimi-fs', path: `/mambo/${outRelPath}` } as never,
           bytes,
           { create: true, overwrite: true }
         );
@@ -2273,7 +2273,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     const rttSym = rttSyms.find((s) => s.name === '_SEGGER_RTT') ?? rttSyms[0];
     if (!rttSym) {
       throw new Error(
-        '未在当前 zephyr.elf 中找到 _SEGGER_RTT 符号；请先启用 CONFIG_USE_SEGGER_RTT 构建固件，或使用 mambo_swd_access_symbol 读写参数。'
+        '未在当前 zephyr.elf 中找到 _SEGGER_RTT 符号；请先启用 CONFIG_USE_SEGGER_RTT 构建固件，或使用 hajimi_swd_access_symbol 读写参数。'
       );
     }
     const device = await this.requestPreferredStLink();
@@ -2325,8 +2325,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   ): Promise<{ content: string; origin?: string; mimeType?: string } | null> {
     const normalized = rawPath
       .replace(/\\/g, '/')
-      .replace(/^mambo-fs:\/\/[^/]*/i, '')
-      .replace(/^mambo-fs:/i, '')
+      .replace(/^hajimi-fs:\/\/[^/]*/i, '')
+      .replace(/^hajimi-fs:/i, '')
       .replace(/^\/+__w\/[^/]+\/[^/]+\//, '')
       .replace(/^\/+home\/runner\/work\/[^/]+\/[^/]+\//, '')
       .replace(/^\/+workspace\//, '')
@@ -2716,7 +2716,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     try {
       const info = await server.attach();
       opts.onLog?.(
-        `[Mambo GDB] SWD 已连接 ${info.board.id} (${info.probeName}): FPB v${info.fpbRev} (${info.fpbNumCode} 硬件断点), DWT (${info.dwtNumComp} 观察点)${zephyrRtos ? ', Zephyr RTOS 多线程感知已启用' : ''}`
+        `[HAJIMI GDB] SWD 已连接 ${info.board.id} (${info.probeName}): FPB v${info.fpbRev} (${info.fpbNumCode} 硬件断点), DWT (${info.dwtNumComp} 观察点)${zephyrRtos ? ', Zephyr RTOS 多线程感知已启用' : ''}`
       );
     } catch (err) {
       await closeProbe();
@@ -2769,9 +2769,9 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       const wasmGzUrl = joinUrl(this.assetsBaseUrl, wasmRel);
       const gdbJsUrl = joinUrl(this.assetsBaseUrl, 'toolchain/gdb.js');
       const wasmContentHash = await this.getAssetContentHash(wasmRel);
-      opts.onProgress?.('[Mambo GDB] 加载 arm-none-eabi-gdb.wasm.gz (优先命中本地缓存)...');
+      opts.onProgress?.('[HAJIMI GDB] 加载 arm-none-eabi-gdb.wasm.gz (优先命中本地缓存)...');
       this.gdbAssetsPromise = runWithNotificationProgress(
-        'Mambo Web IDE: 加载 Web GDB (arm-none-eabi-gdb.wasm)',
+        'HAJIMI Web IDE: 加载 Web GDB (arm-none-eabi-gdb.wasm)',
         async (report) => {
           report('加载 gdb.wasm.gz (~2.3 MB)...');
           return loadGdbWasmAssets({

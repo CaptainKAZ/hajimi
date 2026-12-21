@@ -195,12 +195,12 @@ export function formatTargetLogExport(lines: readonly TargetLogLine[]): string {
 }
 
 /**
- * VS Code Editor Tab：`Mambo: Target Console (RTT / Shell)` (`mambo.targetConsole`)
+ * VS Code Editor Tab：`HAJIMI: Target Console (RTT / Shell)` (`hajimi.targetConsole`)
  * 遵循 KISS 原则绝不抢占 ARES Plotter USB：支持 Plotter 协同跳转、非停核 SWD RTT 连接、
  * 级别/模块/关键字过滤、纯 DOM 安全 AnsiSpan[] 渲染与 Zephyr Shell 交互。
  */
 export class MamboTargetConsolePanel implements vscode.Disposable {
-  static readonly viewType = 'mambo.targetConsole';
+  static readonly viewType = 'hajimi.targetConsole';
 
   private panel: vscode.WebviewPanel | undefined;
   private lines: TargetLogLine[] = [];
@@ -226,7 +226,7 @@ export class MamboTargetConsolePanel implements vscode.Disposable {
     } else {
       const panel = vscode.window.createWebviewPanel(
         MamboTargetConsolePanel.viewType,
-        'Mambo: Target Console',
+        'HAJIMI: Target Console',
         vscode.ViewColumn.One,
         {
           enableScripts: true,
@@ -385,7 +385,7 @@ export class MamboTargetConsolePanel implements vscode.Disposable {
 
   async exportLogFile(): Promise<string> {
     const content = formatTargetLogExport(this.lines);
-    const defaultName = 'mambo-target-console.log';
+    const defaultName = 'hajimi-target-console.log';
     if (this.deps.exportLog) {
       const saved = await this.deps.exportLog(content, defaultName);
       this.notice = saved
@@ -501,7 +501,7 @@ export class MamboTargetConsolePanel implements vscode.Disposable {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Target Console</title>
+  <title>HAJIMI: Target Console</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

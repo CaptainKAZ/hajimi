@@ -251,11 +251,11 @@ export function computeChangedOffsets(
 }
 
 /**
- * VS Code 下边栏 Panel（Debug 专属 Tab）与可选独立面板：`Mambo: Hex Memory` (`mambo.hexMemory`)
+ * VS Code 下边栏 Panel（Debug 专属 Tab）与可选独立面板：`HAJIMI: Hex Memory` (`hajimi.hexMemory`)
  * 16 字节/行等宽 Hex + ASCII 网格、单步变更琥珀色高亮、多类型实时解码检视与受安全门禁保护的内存写入。
  */
 export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly viewType = 'mambo.hexMemory';
+  static readonly viewType = 'hajimi.hexMemory';
 
   private view: vscode.WebviewView | undefined;
   private viewProviderRegistered = false;
@@ -351,7 +351,7 @@ export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.D
       if (this.view) {
         this.view.show?.(false);
       } else if (inDebug && typeof vscode.commands?.executeCommand === 'function') {
-        await Promise.resolve(vscode.commands.executeCommand('mambo.hexMemory.focus')).catch(() => undefined);
+        await Promise.resolve(vscode.commands.executeCommand('hajimi.hexMemory.focus')).catch(() => undefined);
       } else if (!inDebug && !initial?.addressOrSymbol) {
         if (typeof vscode.window?.showInformationMessage === 'function') {
           void vscode.window.showInformationMessage(
@@ -380,7 +380,7 @@ export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.D
     } else {
       const panel = vscode.window.createWebviewPanel(
         MamboHexMemoryPanel.viewType,
-        'Mambo: Hex Memory Inspector',
+        'HAJIMI: Hex Memory Inspector',
         vscode.ViewColumn.One,
         {
           enableScripts: true,
@@ -749,7 +749,7 @@ export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.D
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Hex Memory Inspector</title>
+  <title>HAJIMI: Hex Memory Inspector</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

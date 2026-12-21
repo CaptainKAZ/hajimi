@@ -1,6 +1,6 @@
 # 贡献指南
 
-感谢你参与 **HAJIMI**（*Hostless AI-native JTAG & Inspection Mambo IDE*）的开发！
+感谢你参与 **HAJIMI**（*Hostless AI-native JTAG & Inspection HAJIMI*）的开发！
 
 ## 快速开始
 

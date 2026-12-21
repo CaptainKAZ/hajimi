@@ -241,7 +241,7 @@ export class ObjectCache {
   }
 
   constructor(options: ObjectCacheOptions = {}) {
-    this.dbName = options.dbName ?? 'mambo-ide-object-cache';
+    this.dbName = options.dbName ?? 'hajimi-ide-object-cache';
     this.storeName = options.storeName ?? 'objects';
     this.useMemory = options.forceMemory === true || typeof globalThis.indexedDB === 'undefined';
   }

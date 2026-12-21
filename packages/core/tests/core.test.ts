@@ -1018,8 +1018,8 @@ test('clearPersistentAssetCache: 安全清理 Cache API 与 IndexedDB', async ()
     };
     const res = await clearPersistentAssetCache();
     assert.deepEqual(res, { cacheDeleted: true, idbDeleted: true });
-    assert.deepEqual(deletedCaches, ['mambo-assets-v1']);
-    assert.deepEqual(deletedDbs, ['mambo-assets-cache-v1']);
+    assert.deepEqual(deletedCaches, ['hajimi-assets-v1']);
+    assert.deepEqual(deletedDbs, ['hajimi-assets-cache-v1']);
   } finally {
     g.caches = origCaches;
     g.indexedDB = origIdb;

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 /**
- * @mambo/core 共享类型定义与跨平台工具（SHA-256 / 字节编码 / 板卡规格）
+ * @hajimi/core 共享类型定义与跨平台工具（SHA-256 / 字节编码 / 板卡规格）
  * 零外部依赖，兼容 Browser WebWorker、VS Code Web Extension 与 Node.js 22+
  */
 

@@ -93,7 +93,7 @@ export function decodeSpecialRegisterBadges(name: string, numericValue?: number)
 }
 
 /**
- * Run & Debug 侧边栏视图：`Mambo: Registers` (`mambo.registers`)
+ * Run & Debug 侧边栏视图：`HAJIMI: Registers` (`hajimi.registers`)
  * 对标 Cortex-Debug 核心寄存器面板：
  * - 单步暂停变化琥珀色高亮 + 上次旧值对比 tooltip
  * - 一键切换 HEX / DEC / UDEC / BIN 格式
@@ -101,7 +101,7 @@ export function decodeSpecialRegisterBadges(name: string, numericValue?: number)
  * - 支持行内编辑修改寄存器（走安全门禁与活动 GDB 会话）
  */
 export class MamboRegistersViewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
-  static readonly viewType = 'mambo.registers';
+  static readonly viewType = 'hajimi.registers';
 
   private view: vscode.WebviewView | undefined;
   private debugSessionActive = false;
@@ -304,7 +304,7 @@ export class MamboRegistersViewProvider implements vscode.WebviewViewProvider, v
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Registers</title>
+  <title>HAJIMI: Registers</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

@@ -245,11 +245,11 @@ export function formatCrashReportMarkdown(report: CrashReportData): string {
 }
 
 /**
- * VS Code Editor Tab：`Mambo: Crash & Fault Inspector` (`mambo.crashInspector`)
+ * VS Code Editor Tab：`HAJIMI: Crash & Fault Inspector` (`hajimi.crashInspector`)
  * 支持 SWD 一键采集、JSON 现场导入、Markdown 报告导出、中文根因卡片、位域徽章、寄存器矩阵与可跳转 Backtrace。
  */
 export class MamboCrashInspectorPanel implements vscode.Disposable {
-  static readonly viewType = 'mambo.crashInspector';
+  static readonly viewType = 'hajimi.crashInspector';
 
   private panel: vscode.WebviewPanel | undefined;
   private report: CrashReportData | undefined;
@@ -270,7 +270,7 @@ export class MamboCrashInspectorPanel implements vscode.Disposable {
 
     const panel = vscode.window.createWebviewPanel(
       MamboCrashInspectorPanel.viewType,
-      'Mambo: Crash Inspector',
+      'HAJIMI: Crash Inspector',
       vscode.ViewColumn.One,
       {
         enableScripts: true,
@@ -465,7 +465,7 @@ export class MamboCrashInspectorPanel implements vscode.Disposable {
   <meta charset="UTF-8" />
   <meta http-equiv="Content-Security-Policy" content="${csp}" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Mambo: Crash Inspector</title>
+  <title>HAJIMI: Crash Inspector</title>
   <style>
     * { box-sizing: border-box; }
     html { width: 100%; height: 100%; margin: 0; padding: 0; }

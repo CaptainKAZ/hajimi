@@ -12,7 +12,7 @@ import {
 function printHelp(): void {
   process.stderr.write(
     [
-      'Usage: npx @mambo/cli mcp [--port 17890] [--host 127.0.0.1]',
+      'Usage: npx @hajimi/cli mcp [--port 17890] [--host 127.0.0.1]',
       '',
       'Options:',
       '  mcp             Start local stdio MCP server & loopback WebSocket bridge',
@@ -68,6 +68,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err) => {
-  process.stderr.write(`[mambo-cli] fatal: ${err instanceof Error ? err.message : String(err)}\n`);
+  process.stderr.write(`[hajimi-cli] fatal: ${err instanceof Error ? err.message : String(err)}\n`);
   process.exitCode = 1;
 });
