@@ -1251,7 +1251,14 @@ function parseCWithTreeSitter(
         continue;
       }
 
-      if (child.type === 'preproc_ifdef' || child.type === 'preproc_if' || child.type === 'preproc_else') {
+      if (
+        child.type === 'preproc_ifdef' ||
+        child.type === 'preproc_if' ||
+        child.type === 'preproc_else' ||
+        child.type === 'preproc_elif' ||
+        child.type === 'linkage_specification' ||
+        child.type === 'declaration_list'
+      ) {
         walk(child);
       }
     }
@@ -1370,8 +1377,8 @@ function parseCSourceBuiltin(
         }
         continue;
       }
-      // 跳过独立分号
-      if (masked[pos] === ';') {
+      // 跳过独立分号与链接块/命名空间闭合花括号（如 `extern "C" { ... }` 末尾的 `}`）
+      if (masked[pos] === ';' || masked[pos] === '}') {
         pos++;
         continue;
       }
@@ -1386,16 +1393,25 @@ function parseCSourceBuiltin(
     const declStart = pos;
     let braceIdx = -1;
     let semiIdx = -1;
+    let closeBraceIdx = -1;
     let parenDepth = 0;
 
-    // 扫描到顶层 `{` 或 `;`
+    // 扫描到顶层 `{`、`;` 或孤立闭合 `}`
     for (let i = declStart; i < n; i++) {
       const ch = masked[i];
       if (ch === '#' && (i === 0 || masked[i - 1] === '\n')) {
-        // 遇到内联预处理指令行，跳过它
-        const nl = masked.indexOf('\n', i);
-        if (nl === -1) break;
-        i = nl;
+        // 遇到内联预处理指令行（含反斜杠续行），跳过它
+        while (i < n) {
+          const nl = masked.indexOf('\n', i);
+          if (nl === -1) {
+            i = n;
+            break;
+          }
+          const lineSlice = normalized.slice(i, nl).trimEnd();
+          i = nl;
+          if (!lineSlice.endsWith('\\')) break;
+          i++;
+        }
         continue;
       }
       if (ch === '(') parenDepth++;
@@ -1409,15 +1425,40 @@ function parseCSourceBuiltin(
           semiIdx = i;
           break;
         }
+        if (ch === '}') {
+          closeBraceIdx = i;
+          break;
+        }
       }
     }
 
-    if (braceIdx === -1 && semiIdx === -1) break;
+    if (braceIdx === -1 && semiIdx === -1) {
+      if (closeBraceIdx !== -1) {
+        pos = closeBraceIdx + 1;
+        continue;
+      }
+      break;
+    }
 
     const endTokIdx = braceIdx !== -1 ? braceIdx : semiIdx;
-    const headerMasked = masked.slice(declStart, endTokIdx).trim();
-    const headerRaw = normalized.slice(declStart, endTokIdx).trim();
+    const stripPreprocLines = (s: string) =>
+      s
+        .replace(/^[ \t]*#(?:[^\n\\]|\\\r?\n)*$/gm, '')
+        .trim();
+    const headerMasked = stripPreprocLines(masked.slice(declStart, endTokIdx));
+    const headerRaw = stripPreprocLines(normalized.slice(declStart, endTokIdx));
     const startLC = offsetToLineCol(lineStarts, declStart);
+
+    // Case 0: `extern "C" { ... }` / `namespace ... { ... }` 包装块——仅进入块内继续顶层扫描，切勿跳过整个块体
+    if (
+      braceIdx !== -1 &&
+      (/^extern(?:\s+"[^"]*")?$/i.test(headerRaw.replace(/\s+/g, ' ')) ||
+        /^extern$/i.test(headerMasked.replace(/\s+/g, ' ')) ||
+        /^namespace(?:\s+[A-Za-z_]\w*)?$/.test(headerMasked.replace(/\s+/g, ' ')))
+    ) {
+      pos = braceIdx + 1;
+      continue;
+    }
 
     // Case A: 带 `{ ... }` 的 struct / union / enum 定义（含 typedef struct ... { ... } Alias;）
     const typeBlockMatch =
@@ -1752,10 +1793,11 @@ function tryParseFunctionHeader(
   headerMasked: string,
   headerRaw: string
 ): { name: string; returnType: string; params: ParamDecl[]; signature: string } | null {
-  // 去掉尾部 __attribute__((...)) 修饰
+  // 去掉尾部 __attribute__((...)) 及 Zephyr 常见函数修饰宏
   const cleanedMasked = headerMasked
     .replace(/__attribute__\s*\(\([^)]*\)\)/g, '')
-    .replace(/__syscall\b|__deprecated\b/g, '')
+    .replace(/__printf_like\s*\([^)]*\)/g, '')
+    .replace(/__syscall\b|__syscall_always_inline\b|__deprecated\b|__weak\b|FUNC_NORETURN\b|ALWAYS_INLINE\b/g, '')
     .trim();
   const closeParen = cleanedMasked.lastIndexOf(')');
   if (closeParen === -1) return null;

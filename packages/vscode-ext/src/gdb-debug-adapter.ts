@@ -2116,7 +2116,10 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     }
     await this.cleanupVarObjs();
     await this.sendMiCommand('-interpreter-exec console "monitor reset halt"');
+    // 立即刷新 GDB 寄存器与栈帧缓存，避免 GDB 误以为仍停在旧断点地址而在后续 continue 触发 step_over 崩溃
+    await this.sendMiCommand('-interpreter-exec console "flushregs"').catch(() => undefined);
     this.targetRunning = false;
+    this.currentThreadId = 1;
     this.resetStopState();
     this.sendResponse(req);
 

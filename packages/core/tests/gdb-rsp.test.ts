@@ -1142,5 +1142,33 @@ CONFIG_FPU_SHARING=y
   const monText = Buffer.from(monRes[0].slice(1), 'hex').toString('utf8');
   assert.ok(monText.includes('imu_thread') && monText.includes('main') && monText.includes('idle'));
 
+  // 7) 回归测试（GDB 17.2 finish_step_over 崩溃防护）：
+  //    a) 单步 vCont;s:<tid> 即使期间 SRAM 中 _kernel.cpus[0].current 指向新线程，也必须严格返回原 <tid>
+  const TH_NEW = SRAM_BASE + 0x380;
+  writeU32(KERNEL_ADDR + 0x08, TH_NEW);
+  writeU32(TH_NEW + 0x88, TH_IMU);
+  writeStr(TH_NEW + 0x8c, 'new_thread');
+  target.seedMemory(SRAM_BASE, sram);
+  const stepPinned = await send(`vCont;s:${mainTidHex}`);
+  assert.equal(stepPinned[0], `T05thread:${mainTidHex};`, 'vCont;s:<tid> 必须锁定返回请求的线程号');
+
+  //    b) monitor reset halt 后即使 SRAM 仍残留旧 _kernel 指针，也应屏蔽脏线程扫描（避免弹出 [New Thread N] 引发崩溃）
+  const resetHaltHex = Buffer.from('reset halt', 'utf8').toString('hex');
+  await send(`qRcmd,${resetHaltHex}`);
+  const qfAfterReset = await send('qfThreadInfo');
+  assert.equal(qfAfterReset[0], 'm01', 'reset halt 后未运行前应退回单线程 m01，不扫描残留脏 SRAM');
+  const stepAfterReset = await send('vCont;s:1');
+  assert.equal(stepAfterReset[0], 'T05thread:01;', 'reset halt 后单步应稳定回复 thread:01');
+
+  //    c) continue 恢复运行并再次停机后，重新启用 Zephyr RTOS 多线程感知
+  writeU32(KERNEL_ADDR + 0x08, TH_IMU);
+  target.seedMemory(SRAM_BASE, sram);
+  await send('vCont;c');
+  // 模拟目标在断点处停核
+  target.triggerHardwareBreakpointHit(0x08001234);
+  await new Promise((r) => setTimeout(r, 40));
+  const qfAfterRun = await send('qfThreadInfo');
+  assert.ok(qfAfterRun[0].split(',').length >= 3, 'continue 后再次停核应恢复正常 Zephyr 多线程扫描');
+
   await server.dispose();
 });

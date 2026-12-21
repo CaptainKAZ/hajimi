@@ -887,3 +887,53 @@ test('17. ZephyrTreeOverlay 剥离 /workspace/ 容器前缀并杜绝 workspace/ 
   assert.equal(overlay.stat('modules/hal/stm32/hal.h')?.type, 'file');
   assert.equal(overlay.stat('sdk/generated/zephyr.dts')?.type, 'file');
 });
+
+test('18. CAstLspEngine 正确穿透 extern "C" { ... } 包装块解析 Zephyr kernel.h 等头文件函数与结构体', () => {
+  const kernelHeader = [
+    '#ifndef ZEPHYR_INCLUDE_KERNEL_H_',
+    '#define ZEPHYR_INCLUDE_KERNEL_H_',
+    '#ifdef __cplusplus',
+    'extern "C" {',
+    '#endif',
+    '',
+    '/** @brief 获取系统运行时间（低 32 位毫秒） */',
+    'static inline uint32_t k_uptime_get_32(void)',
+    '{',
+    '    return (uint32_t)k_uptime_get();',
+    '}',
+    '',
+    '__syscall int32_t k_sleep(k_timeout_t timeout);',
+    '',
+    'static ALWAYS_INLINE int32_t k_msleep(int32_t ms)',
+    '{',
+    '    return k_sleep(K_MSEC(ms));',
+    '}',
+    '',
+    '#ifdef __cplusplus',
+    '}',
+    '#endif',
+    '#endif',
+  ].join('\n');
+
+  const lsp = new CAstLspEngine();
+  lsp.indexFile('zephyr/include/zephyr/kernel.h', kernelHeader);
+
+  const caller = 'void app(void) { uint32_t t = k_uptime_get_32(); k_msleep(10); k_sleep(K_NO_WAIT); }';
+  const defUptime = lsp.getDefinitions('template/src/main.c', 0, caller.indexOf('k_uptime_get_32') + 2, caller);
+  assert.equal(defUptime.length, 1);
+  assert.equal(defUptime[0].path, 'zephyr/include/zephyr/kernel.h');
+  assert.equal(defUptime[0].line, 7);
+  assert.equal(defUptime[0].isDefinition, true);
+
+  const defSleep = lsp.getDefinitions('template/src/main.c', 0, caller.indexOf('k_sleep') + 2, caller);
+  assert.equal(defSleep.length, 1);
+  assert.equal(defSleep[0].path, 'zephyr/include/zephyr/kernel.h');
+  assert.equal(defSleep[0].line, 12);
+
+  const defMsleep = lsp.getDefinitions('template/src/main.c', 0, caller.indexOf('k_msleep') + 2, caller);
+  assert.equal(defMsleep.length, 1);
+  assert.equal(defMsleep[0].line, 14);
+
+  const hover = lsp.getHover('template/src/main.c', 0, caller.indexOf('k_uptime_get_32') + 2, caller);
+  assert.ok(hover && hover.markdown.includes('获取系统运行时间'));
+});

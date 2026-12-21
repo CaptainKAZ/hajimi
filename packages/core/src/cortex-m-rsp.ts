@@ -1111,6 +1111,11 @@ export class CortexMRspServer {
   private rtosThreadsValid = false;
   private rtosCurrentTid = 1;
   private selectedGenTid = 0; // 0 表示当前硬件活动线程
+  /**
+   * 硬件复位后内核尚未重新执行 BSS 清零与线程初始化，SRAM 可能残留上次运行的旧 `_kernel` 指针。
+   * 复位后置为 true 屏蔽脏线程扫描，直到下一次 `continueTarget()` 真正恢复运行后再重新启用。
+   */
+  private postResetBareMetal = false;
 
   private noAckMode = false;
   private lastSentPacket: Uint8Array | null = null;
@@ -1468,6 +1473,12 @@ export class CortexMRspServer {
    * 未传入 `zephyrRtos` 或目标尚未初始化内核链表时静默回退到单线程，确保零回归。
    */
   public async ensureRtosThreadsLoaded(): Promise<readonly ZephyrRtosThreadInfo[]> {
+    if (this.postResetBareMetal) {
+      this.rtosThreadsValid = true;
+      this.rtosThreads = [];
+      this.rtosCurrentTid = 1;
+      return this.rtosThreads;
+    }
     if (this.rtosThreadsValid) {
       return this.rtosThreads;
     }
@@ -1999,13 +2010,15 @@ export class CortexMRspServer {
     }
     if (cmd.startsWith('vCont;')) {
       const action = cmd.slice('vCont;'.length).split(';')[0];
-      const op = action.split(':')[0];
+      const colonIdx = action.indexOf(':');
+      const op = colonIdx >= 0 ? action.slice(0, colonIdx) : action;
+      const pinnedTid = colonIdx >= 0 ? parseRspThreadId(action.slice(colonIdx + 1)) : 0;
       if (op === 'c' || op.startsWith('C')) {
         await this.continueTarget(undefined);
         return null;
       }
       if (op === 's' || op.startsWith('S')) {
-        return this.stepTarget(undefined);
+        return this.stepTarget(undefined, pinnedTid > 0 ? pinnedTid : undefined);
       }
       if (op === 't') {
         this.stopPolling();
@@ -2131,6 +2144,7 @@ export class CortexMRspServer {
   }
 
   private async continueTarget(addr?: number): Promise<void> {
+    this.postResetBareMetal = false;
     this.invalidateRtosCache();
     await this.hw.withLock(async () => {
       if (addr !== undefined) {
@@ -2141,8 +2155,12 @@ export class CortexMRspServer {
     this.startRunPoller();
   }
 
-  private async stepTarget(addr?: number): Promise<string> {
+  private async stepTarget(addr?: number, pinnedTid?: number): Promise<string> {
     this.stopPolling();
+    // 锁定单步前/GDB 指定线程 ID：Cortex-M 单步已通过 C_MASKINTS 屏蔽中断，
+    // 绝不可在单步 stop-reply 中返回 GDB 未预期的新线程号，否则触发 GDB 17.2
+    // infrun.c finish_step_over 断言 `ecs->event_thread->control.trap_expected` 崩溃。
+    const stepTid = pinnedTid && pinnedTid > 0 ? pinnedTid : this.rtosCurrentTid || 1;
     this.invalidateRtosCache();
     const haltEvent = await this.hw.withLock(async () => {
       if (addr !== undefined) {
@@ -2154,8 +2172,9 @@ export class CortexMRspServer {
       return { signal: 5, reason: 'step' as const, pc, xpsr };
     });
     await this.ensureRtosThreadsLoaded();
+    this.rtosCurrentTid = stepTid;
     this.onHalted?.(haltEvent);
-    return `T05thread:${formatRspThreadId(this.rtosCurrentTid)};`;
+    return `T05thread:${formatRspThreadId(stepTid)};`;
   }
 
   private async handleMonitorCommand(hexCmd: string): Promise<string> {
@@ -2170,12 +2189,18 @@ export class CortexMRspServer {
 
     if (normalized === 'reset halt' || normalized === 'reset_halt') {
       this.stopPolling();
+      this.postResetBareMetal = true;
       this.invalidateRtosCache();
+      this.rtosThreads = [];
+      this.rtosCurrentTid = 1;
       await this.hw.withLock(() => this.hw.resetHalt());
       output = `Target ${this.hw.board.mcu} reset and halted.\n`;
     } else if (normalized === 'reset' || normalized === 'reset run') {
       this.stopPolling();
+      this.postResetBareMetal = true;
       this.invalidateRtosCache();
+      this.rtosThreads = [];
+      this.rtosCurrentTid = 1;
       await this.hw.withLock(() => this.hw.resetRun());
       output = `Target ${this.hw.board.mcu} reset.\n`;
     } else if (normalized === 'halt') {

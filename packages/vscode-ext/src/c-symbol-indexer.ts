@@ -107,8 +107,8 @@ const INDEX_PREFIXES = [
   'build/zephyr/include/generated/zephyr/devicetree_generated.h',
 ];
 
-const MAX_OVERLAY_INDEX_FILES = 1200;
-const OVERLAY_INDEX_BATCH_SIZE = 40;
+const MAX_OVERLAY_INDEX_FILES = 4000;
+const OVERLAY_INDEX_BATCH_SIZE = 60;
 
 const C_LANGUAGE_SELECTOR: vscode.DocumentSelector = [
   { language: 'c' },
@@ -242,9 +242,10 @@ function mapSymbolKind(kind: CAssistSymbolKind): vscode.SymbolKind {
 function scoreOverlayPriority(path: string): number {
   const isHeader = /\.(h|hpp|inl)$/i.test(path);
   let score = isHeader ? 200 : 50;
-  if (path.startsWith('sdk/generated/')) score += 400;
-  else if (path.startsWith('zephyr/include/zephyr/')) score += 350;
-  else if (path.startsWith('zephyr/include/')) score += 300;
+  if (path === 'zephyr/include/zephyr/kernel.h') score += 600;
+  else if (path.startsWith('zephyr/include/zephyr/')) score += 450;
+  else if (path.startsWith('sdk/generated/')) score += 400;
+  else if (path.startsWith('zephyr/include/')) score += 320;
   else if (path.startsWith('modules/hal/stm32/')) score += 260;
   else if (path.startsWith('zephyr/kernel/')) score += 220;
   else if (path.startsWith('zephyr/drivers/')) score += 200;
