@@ -21,11 +21,30 @@ import {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-// tools/mambo-ide/packages/core/tests -> 仓库根目录 Mambo
-const REPO_ROOT = path.resolve(__dirname, '../../../../..');
+const IDE_ROOT = path.resolve(__dirname, '..', '..', '..');
 
-function readBoardSvd(relPath: string): string {
-  const fullPath = path.join(REPO_ROOT, relPath);
+function resolveMamboFirmwareRoot(): string | null {
+  const candidates = [
+    process.env.MAMBO_REPO_ROOT,
+    path.resolve(IDE_ROOT, 'mambo'),
+    path.resolve(IDE_ROOT, '..', 'Mambo'),
+    path.resolve(IDE_ROOT, '..', 'mambo'),
+    path.resolve(__dirname, '../../../../..'),
+  ].filter((p): p is string => Boolean(p));
+  for (const dir of candidates) {
+    if (fs.existsSync(path.join(dir, 'boards/dji/robomaster_board_c/support/stm32f407.svd'))) {
+      return dir;
+    }
+  }
+  return null;
+}
+
+const FIRMWARE_ROOT = resolveMamboFirmwareRoot();
+
+function readBoardSvd(relPath: string): string | null {
+  if (!FIRMWARE_ROOT) return null;
+  const fullPath = path.join(FIRMWARE_ROOT, relPath);
+  if (!fs.existsSync(fullPath)) return null;
   return fs.readFileSync(fullPath, 'utf8');
 }
 
@@ -37,8 +56,12 @@ function requirePeripheral(peripherals: SvdPeripheral[], name: string): SvdPerip
 
 // ==================== 1. 真实 3 块板卡 SVD 端到端测试 ====================
 
-test('真实 SVD: robomaster_board_c (stm32f407.svd) 完整解析与继承/Cluster/Dim/Enum 校验', () => {
+test('真实 SVD: robomaster_board_c (stm32f407.svd) 完整解析与继承/Cluster/Dim/Enum 校验', (t) => {
   const xml = readBoardSvd('boards/dji/robomaster_board_c/support/stm32f407.svd');
+  if (!xml) {
+    t.skip('未检测到上游 Mambo 固件仓（可设置 MAMBO_REPO_ROOT 启用真板 SVD 回归）');
+    return;
+  }
   const t0 = performance.now();
   const device = parseSvd(xml);
   const elapsedMs = performance.now() - t0;
@@ -119,8 +142,12 @@ test('真实 SVD: robomaster_board_c (stm32f407.svd) 完整解析与继承/Clust
   assert.equal(bkp19.addressOffset - bkp0.addressOffset, 19 * 4);
 });
 
-test('真实 SVD: robomaster_board_a (STM32F427.svd) 成功解析且外设数 > 40', () => {
+test('真实 SVD: robomaster_board_a (STM32F427.svd) 成功解析且外设数 > 40', (t) => {
   const xml = readBoardSvd('boards/dji/robomaster_board_a/support/STM32F427.svd');
+  if (!xml) {
+    t.skip('未检测到上游 Mambo 固件仓（可设置 MAMBO_REPO_ROOT 启用真板 SVD 回归）');
+    return;
+  }
   const t0 = performance.now();
   const device = parseSvd(xml);
   const elapsedMs = performance.now() - t0;
@@ -139,8 +166,12 @@ test('真实 SVD: robomaster_board_a (STM32F427.svd) 成功解析且外设数 > 
   assert.ok(gpioB.registers.length > 0);
 });
 
-test('真实 SVD: dm_mc02 (STM32H723.svd) 关键外设完整且解析耗时 < 1000ms', () => {
+test('真实 SVD: dm_mc02 (STM32H723.svd) 关键外设完整且解析耗时 < 1000ms', (t) => {
   const xml = readBoardSvd('boards/damiao/dm_mc02/support/STM32H723.svd');
+  if (!xml) {
+    t.skip('未检测到上游 Mambo 固件仓（可设置 MAMBO_REPO_ROOT 启用真板 SVD 回归）');
+    return;
+  }
   const t0 = performance.now();
   const device = parseSvd(xml);
   const elapsedMs = performance.now() - t0;

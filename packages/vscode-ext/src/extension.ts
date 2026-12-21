@@ -4173,7 +4173,20 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       // 忽略极简 Mock 宿主未实现编辑器打开的情况
     }
 
-    const shareUrl = `https://ttwards.github.io/mambo/?repo=${created.repo}&ref=${created.defaultBranch ?? 'main'}&board=${state.board}`;
+    const baseSiteUrl = (() => {
+      if (hostOriginHref) {
+        try {
+          const u = new URL(hostOriginHref);
+          u.search = '';
+          u.hash = '';
+          return u.toString();
+        } catch {
+          // fall through
+        }
+      }
+      return 'https://captainkaz.github.io/hajimi/';
+    })();
+    const shareUrl = `${baseSiteUrl}?repo=${created.repo}&ref=${created.defaultBranch ?? 'main'}&board=${state.board}`;
     const openRepoBtn = '打开 GitHub 仓库';
     const copyLinkBtn = '复制 Web IDE 分享链接';
     void vscode.window

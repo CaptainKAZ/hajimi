@@ -143,12 +143,19 @@ function isProbablyText(buf) {
 
 function resolveDefaultRepoDir() {
   const cwd = process.cwd();
-  if (fs.existsSync(path.join(cwd, 'tools/mambo-ide/upstream-pins.json'))) {
+  if (
+    fs.existsSync(path.join(cwd, 'upstream-pins.json')) ||
+    fs.existsSync(path.join(cwd, 'tools/mambo-ide/upstream-pins.json'))
+  ) {
     return cwd;
   }
-  const inferred = path.resolve(__dirname, '..', '..', '..');
-  if (fs.existsSync(path.join(inferred, 'tools/mambo-ide/upstream-pins.json'))) {
-    return inferred;
+  const standaloneRoot = path.resolve(__dirname, '..');
+  if (fs.existsSync(path.join(standaloneRoot, 'upstream-pins.json'))) {
+    return standaloneRoot;
+  }
+  const monorepoRoot = path.resolve(__dirname, '..', '..', '..');
+  if (fs.existsSync(path.join(monorepoRoot, 'tools/mambo-ide/upstream-pins.json'))) {
+    return monorepoRoot;
   }
   return cwd;
 }
@@ -202,10 +209,12 @@ function main() {
     }
   }
 
-  // 5. Verify tools/mambo-ide/upstream-pins.json strict SHA-256 & 40-char commit locks
-  const pinsPath = path.join(repoDir, 'tools/mambo-ide/upstream-pins.json');
+  // 5. Verify upstream-pins.json (standalone repo root or legacy tools/mambo-ide/) strict SHA-256 & 40-char commit locks
+  const standalonePins = path.join(repoDir, 'upstream-pins.json');
+  const legacyPins = path.join(repoDir, 'tools/mambo-ide/upstream-pins.json');
+  const pinsPath = fs.existsSync(standalonePins) ? standalonePins : legacyPins;
   if (!fs.existsSync(pinsPath)) {
-    violations.push('[PINS] Missing required tools/mambo-ide/upstream-pins.json');
+    violations.push('[PINS] Missing required upstream-pins.json');
   } else {
     try {
       const pins = JSON.parse(fs.readFileSync(pinsPath, 'utf8'));

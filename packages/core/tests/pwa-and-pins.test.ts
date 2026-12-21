@@ -11,7 +11,9 @@ import zlib from 'node:zlib';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const IDE_ROOT = path.resolve(__dirname, '..', '..', '..');
-const REPO_ROOT = path.resolve(IDE_ROOT, '..', '..');
+const REPO_ROOT = fs.existsSync(path.join(IDE_ROOT, '.github'))
+  ? IDE_ROOT
+  : path.resolve(IDE_ROOT, '..', '..');
 const PINS_PATH = path.join(IDE_ROOT, 'upstream-pins.json');
 const SCRIPTS_DIR = path.join(IDE_ROOT, 'scripts');
 

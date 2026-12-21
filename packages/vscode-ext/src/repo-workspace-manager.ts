@@ -527,8 +527,8 @@ export function buildNewAppScaffoldFiles(opts: NewAppScaffoldOptions): Record<st
   const board = opts.board || 'robomaster_board_c';
   const desc = (opts.description || `Mambo Zephyr robotics application (${appName})`).trim();
   const shareUrl = opts.repoFullName
-    ? `https://ttwards.github.io/mambo/?repo=${opts.repoFullName}&board=${board}`
-    : `https://ttwards.github.io/mambo/?app=apps/${appName}&board=${board}`;
+    ? `https://captainkaz.github.io/hajimi/?repo=${opts.repoFullName}&board=${board}`
+    : `https://captainkaz.github.io/hajimi/?app=apps/${appName}&board=${board}`;
 
   return {
     'CMakeLists.txt': [

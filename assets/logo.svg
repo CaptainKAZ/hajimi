@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 940 360" role="img" aria-labelledby="title desc">
+  <title id="title">HAJIMI logo</title>
+  <desc id="desc">A circuit-trace and JTAG-pad inspired H mark paired with the HAJIMI (Hostless AI-native JTAG &amp; Inspection Mambo IDE) wordmark.</desc>
+  <defs>
+    <linearGradient id="icon-bg" x1="44" y1="44" x2="320" y2="320" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#17202A"/>
+      <stop offset="1" stop-color="#0A1118"/>
+    </linearGradient>
+    <linearGradient id="trace" x1="106" y1="104" x2="258" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#58D5FF"/>
+      <stop offset="1" stop-color="#1B8CFF"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="106" y1="104" x2="258" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB94A"/>
+      <stop offset="1" stop-color="#FF6B3D"/>
+    </linearGradient>
+    <linearGradient id="rule-accent" x1="380" y1="224" x2="564" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#58D5FF"/>
+      <stop offset="1" stop-color="#1B8CFF"/>
+    </linearGradient>
+    <filter id="soft-shadow" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#0A1118" flood-opacity="0.18"/>
+    </filter>
+  </defs>
+  <style>
+    .wordmark { fill: #142033; }
+    .acronym { fill: #3E5266; }
+    .abbr-initial { fill: #1B8CFF; font-weight: 700; }
+    .tagline { fill: #506172; }
+    .divider-base { stroke: #D1DEE7; }
+    @media (prefers-color-scheme: dark) {
+      .wordmark { fill: #F4F8FC; }
+      .acronym { fill: #CBD7E3; }
+      .abbr-initial { fill: #58D5FF; font-weight: 700; }
+      .tagline { fill: #9FB0C0; }
+      .divider-base { stroke: #2E4356; }
+    }
+  </style>
+
+  <g filter="url(#soft-shadow)">
+    <rect x="44" y="44" width="276" height="276" rx="44" fill="url(#icon-bg)"/>
+    <!-- Background SWD/JTAG bus rails -->
+    <path d="M74 114H108M256 114H290M74 248H108M256 248H290" fill="none" stroke="#2E4B62" stroke-width="10" stroke-linecap="round"/>
+    <!-- Subtle twin probe-tip ears above H pillars -->
+    <path d="M108 114L126 84L144 114M220 114L238 84L256 114" fill="none" stroke="#2E4B62" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Outer H halo -->
+    <path d="M108 114V248M256 114V248" fill="none" stroke="#EAF4FF" stroke-width="26" stroke-linecap="round"/>
+    <path d="M108 182H154L170 156L194 208L210 182H256" fill="none" stroke="#EAF4FF" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Inner cyan-blue trace -->
+    <path d="M108 114V248M256 114V248" fill="none" stroke="url(#trace)" stroke-width="12" stroke-linecap="round"/>
+    <path d="M108 182H154L170 156L194 208L210 182H256" fill="none" stroke="url(#trace)" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Corner JTAG/SWD pad nodes -->
+    <circle cx="108" cy="114" r="15" fill="#0A1118" stroke="url(#accent)" stroke-width="8"/>
+    <circle cx="256" cy="114" r="15" fill="#0A1118" stroke="url(#accent)" stroke-width="8"/>
+    <circle cx="108" cy="248" r="13" fill="#58D5FF"/>
+    <circle cx="256" cy="248" r="13" fill="#58D5FF"/>
+    <circle cx="182" cy="182" r="11" fill="#FF8A3D"/>
+  </g>
+
+  <g>
+    <text x="376" y="162" class="wordmark" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="88" font-weight="800" letter-spacing="1">HAJIMI</text>
+    <text x="380" y="204" class="acronym" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="18.5" font-weight="600" letter-spacing="0"><tspan class="abbr-initial">H</tspan>ostless <tspan class="abbr-initial">A</tspan>I-native <tspan class="abbr-initial">J</tspan>TAG &amp; <tspan class="abbr-initial">I</tspan>nspection <tspan class="abbr-initial">M</tspan>ambo <tspan class="abbr-initial">I</tspan>DE</text>
+    <path d="M380 224H875" class="divider-base" fill="none" stroke-width="3" stroke-linecap="round"/>
+    <path d="M380 224H564" fill="none" stroke="url(#rule-accent)" stroke-width="3" stroke-linecap="round"/>
+    <text x="380" y="260" class="tagline" font-family="Inter, Segoe UI, Arial, sans-serif" font-size="24" font-weight="600" letter-spacing="0">Zero-install browser IDE for Mambo &amp; Zephyr</text>
+  </g>
+</svg>

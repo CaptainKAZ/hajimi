@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="HAJIMI icon">
+  <defs>
+    <linearGradient id="bg" x1="8" y1="8" x2="120" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#17202A"/>
+      <stop offset="1" stop-color="#0A1118"/>
+    </linearGradient>
+    <linearGradient id="tr" x1="34" y1="30" x2="94" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#58D5FF"/>
+      <stop offset="1" stop-color="#1B8CFF"/>
+    </linearGradient>
+    <linearGradient id="ac" x1="34" y1="30" x2="94" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB94A"/>
+      <stop offset="1" stop-color="#FF6B3D"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="26" fill="url(#bg)"/>
+  <path d="M36 34L44 20L52 34M76 34L84 20L92 34" fill="none" stroke="#2E4B62" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 36V94M92 36V94M36 65H53L60 54L68 76L75 65H92" fill="none" stroke="#EAF4FF" stroke-width="11" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M36 36V94M92 36V94M36 65H53L60 54L68 76L75 65H92" fill="none" stroke="url(#tr)" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="36" cy="36" r="7" fill="#0A1118" stroke="url(#ac)" stroke-width="3.8"/>
+  <circle cx="92" cy="36" r="7" fill="#0A1118" stroke="url(#ac)" stroke-width="3.8"/>
+  <circle cx="36" cy="94" r="6" fill="#58D5FF"/>
+  <circle cx="92" cy="94" r="6" fill="#58D5FF"/>
+  <circle cx="64" cy="65" r="5" fill="#FF8A3D"/>
+</svg>

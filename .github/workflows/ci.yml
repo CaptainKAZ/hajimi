@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: Apache-2.0
+name: HAJIMI CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    name: Build, Typecheck & Unit Tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout HAJIMI
+        uses: actions/checkout@v4
+        with:
+          path: hajimi
+
+      - name: Read upstream Mambo pin
+        id: pins
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          pins = json.loads(pathlib.Path("hajimi/upstream-pins.json").read_text(encoding="utf-8"))
+          mambo = pins.get("mambo", {})
+          with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+              fh.write(f"mambo_repo={mambo.get('repo', 'ttwards/mambo')}\n")
+              fh.write(f"mambo_ref={mambo.get('commit', mambo.get('branch', 'master'))}\n")
+          PY
+
+      - name: Checkout pinned Mambo firmware (for real SVD & mambo_trace.h regression)
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pins.outputs.mambo_repo }}
+          ref: ${{ steps.pins.outputs.mambo_ref }}
+          path: mambo
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: hajimi/package-lock.json
+
+      - name: Verify clean supply-chain provenance
+        run: node hajimi/scripts/verify_clean_provenance.mjs --repo hajimi
+
+      - name: Install dependencies
+        working-directory: hajimi
+        run: npm ci
+
+      - name: Typecheck & build all packages
+        working-directory: hajimi
+        run: npm run build
+
+      - name: Run VS Code extension unit tests
+        working-directory: hajimi
+        run: node --test packages/vscode-ext/tests/*.test.ts
+
+      - name: Run core & shell unit tests
+        working-directory: hajimi
+        env:
+          MAMBO_REPO_ROOT: ${{ github.workspace }}/mambo
+        run: npm test

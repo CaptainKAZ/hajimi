@@ -2084,9 +2084,12 @@ function main() {
   // 6b. Emit offline-capable PWA shell (manifest.webmanifest + assets/icon.svg + sw-offline.js)
   const iconOutPath = path.join(outAssetsDir, 'icon.svg');
   const srcIconPath = path.join(assetsDir, 'icon.svg');
+  const ideIconPath = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets', 'icon.svg');
   if (!fs.existsSync(iconOutPath)) {
     if (fs.existsSync(srcIconPath)) {
       fs.copyFileSync(srcIconPath, iconOutPath);
+    } else if (fs.existsSync(ideIconPath)) {
+      fs.copyFileSync(ideIconPath, iconOutPath);
     } else {
       fs.writeFileSync(iconOutPath, DEFAULT_PWA_ICON_SVG, 'utf8');
     }

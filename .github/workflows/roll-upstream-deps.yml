@@ -1,0 +1,90 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Roll Upstream HAJIMI Toolchains
+
+on:
+  schedule:
+    - cron: '0 2 * * 1'
+  workflow_dispatch:
+    inputs:
+      auto_merge:
+        description: 'Automatically merge PR when all verification gates pass'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: roll-upstream-pins
+  cancel-in-progress: false
+
+jobs:
+  roll-and-verify:
+    name: Check, Verify & Auto-Merge Upstream Pins
+    runs-on: ubuntu-22.04
+    timeout-minutes: 25
+    steps:
+      - name: Checkout HAJIMI repository
+        uses: actions/checkout@v4
+        with:
+          path: hajimi
+          fetch-depth: 0
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Check upstream releases and recompute SHA-256 pins
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node hajimi/scripts/check_upstream_updates.mjs \
+            --pins "${{ github.workspace }}/hajimi/upstream-pins.json" \
+            --write \
+            --summary-out "${{ runner.temp }}/roll-summary.md"
+
+      - name: Gate 1 - Supply-chain provenance, build & unit tests
+        if: steps.check.outputs.has_updates == 'true'
+        working-directory: hajimi
+        run: |
+          node scripts/verify_clean_provenance.mjs --repo .
+          npm ci
+          npm run build
+          node --test packages/vscode-ext/tests/*.test.ts
+          node --experimental-wasm-jspi --experimental-wasm-exnref --test packages/core/tests/*.test.ts
+
+      - name: Gate 2 - Fetch verified upstream toolchains & smoke test
+        if: steps.check.outputs.has_updates == 'true'
+        run: |
+          node hajimi/scripts/fetch_upstream_toolchains.mjs \
+            --pins "${{ github.workspace }}/hajimi/upstream-pins.json" \
+            --out-dir "${{ runner.temp }}/assets/toolchain" \
+            --perfetto-out-dir "${{ runner.temp }}/perfetto-ui" \
+            --smoke-test
+
+      - name: Create PR for verified upstream roll
+        if: steps.check.outputs.has_updates == 'true'
+        working-directory: hajimi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          roll_branch="chore/roll-upstream-pins"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "${roll_branch}"
+          git add upstream-pins.json
+          if git diff --cached --quiet; then
+            exit 0
+          fi
+          summary="$(cat "${{ runner.temp }}/roll-summary.md")"
+          git commit -m "chore(hajimi): roll verified upstream toolchains"
+          git push --force-with-lease origin "${roll_branch}"
+          gh pr create \
+            --title "chore(hajimi): roll verified upstream toolchains" \
+            --body "${summary}" \
+            --base main \
+            --head "${roll_branch}" || true

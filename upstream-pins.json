@@ -37,6 +37,11 @@
     "branch": "refactor/v3",
     "commit": "9514892a90ad8a9838f1a3473be4501118e7b020"
   },
+  "mambo": {
+    "repo": "ttwards/mambo",
+    "branch": "master",
+    "commit": "5125292d3f11d030b9081e6b7e151b13d347b6ac"
+  },
   "perfettoUi": {
     "repo": "google/perfetto",
     "version": "v60.0",
