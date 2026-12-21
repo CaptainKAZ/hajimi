@@ -5,7 +5,7 @@ Universal VS Code extension (`captainkaz.hajimi-vscode`) for Mambo Zephyr roboti
 ## Features
 
 - `hajimi-fs` virtual workspace with IndexedDB persistence, open multi-repo mounting (`west import` / `west update`), and local directory mount support.
-- `HAJIMI Control` quick-action sidebar echoing transparent `west` commands into the `HAJIMI West` terminal (full arrow-key history recall and inline cursor editing).
+- `Control Panel` quick-action sidebar echoing transparent `west` commands into the `HAJIMI West` terminal (full arrow-key history recall, inline cursor editing, and one-click `连接 LLM Agent` prompt copy).
 - Browser WASI LLVM (`clang` / `ld.lld` / `llvm-objcopy` / `llvm-size` / ARM binutils) build pipeline with 3-tier transparent Board SDKs.
 - Pure TypeScript WebUSB ST-Link and WebHID CMSIS-DAP flashing with static Cortex-M vector validation, 100% read-back verification, and `HardwareArbiter` coordination with `captainkaz.serial-plotter-vscode`.
 - Unified 27-tool MCP / WebMCP / `vscode.lm` bridge for AI-assisted embedded workflows.

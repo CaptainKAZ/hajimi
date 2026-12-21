@@ -58,7 +58,8 @@
     "onCommand:hajimi.importReproBundle",
     "onCommand:hajimi.precacheOfflinePwa",
     "onCommand:hajimi.githubAuth",
-    "onCommand:hajimi.createAppRepo"
+    "onCommand:hajimi.createAppRepo",
+    "onCommand:hajimi.connectLlmAgent"
   ],
   "contributes": {
     "viewsContainers": {
@@ -86,7 +87,7 @@
       "hajimi-ide": [
         {
           "id": "hajimi.sidebar",
-          "name": "HAJIMI Control",
+          "name": "Control Panel",
           "type": "webview"
         }
       ],
@@ -452,6 +453,11 @@
         "command": "hajimi.createAppRepo",
         "title": "HAJIMI: 一键新建 App 并自动创建 GitHub 仓库",
         "icon": "$(repo-create)"
+      },
+      {
+        "command": "hajimi.connectLlmAgent",
+        "title": "HAJIMI: 连接 LLM Agent（复制接入引导与文档链接）",
+        "icon": "$(sparkle)"
       }
     ],
     "menus": {

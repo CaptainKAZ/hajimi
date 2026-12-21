@@ -47,7 +47,12 @@ import {
 import { HardwareArbiter } from './hardware-arbiter';
 import { GitHubAuthManager } from './github-auth';
 import { MamboWestTerminal, type MamboWestTerminalOptions } from './west-terminal';
-import { MamboSidebarViewProvider, type SidebarAction } from './sidebar-view';
+import {
+  HAJIMI_AI_CONNECT_DOC_URL,
+  MamboSidebarViewProvider,
+  buildLlmAgentConnectPrompt,
+  type SidebarAction,
+} from './sidebar-view';
 import { CSymbolIndexer, type MamboLspQueryRequest } from './c-symbol-indexer';
 import { MAMBO_MCP_TOOLS, MamboMcpRouter } from './agent-bridge';
 import { DefaultMamboCoreAdapter } from './default-core-adapter';
@@ -1029,6 +1034,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       case 'createAppRepo':
         await vscode.commands.executeCommand('hajimi.createAppRepo');
         break;
+      case 'connectLlmAgent':
+        await vscode.commands.executeCommand('hajimi.connectLlmAgent');
+        break;
     }
     state.dirtyCount = fs.getDirtyFiles().length;
     state.sdkOverrideCount = fs.listSdkOverrides().length;
@@ -1579,7 +1587,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         const picked = await vscode.window.showQuickPick(
           apps.map((appPath) => ({
             label: appPath,
-            description: appPath === state.app ? '当前 HAJIMI Control 已选中' : '工作区应用 (CMakeLists.txt)',
+            description: appPath === state.app ? '当前 Control Panel 已选中' : '工作区应用 (CMakeLists.txt)',
           })),
           {
             title: `HAJIMI Web GDB: 选择要调试的目标应用 (${state.board} / ${state.runner})`,
@@ -3983,6 +3991,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     ['hajimi.precacheOfflinePwa', async () => triggerPwaPrecache()],
     ['hajimi.githubAuth', async () => githubAuth.manageAccount()],
     ['hajimi.createAppRepo', async (arg?: unknown) => { await createAppAndRepoInteractive(arg); }],
+    [
+      'hajimi.connectLlmAgent',
+      async () => {
+        const prompt = buildLlmAgentConnectPrompt();
+        try {
+          await vscode.env?.clipboard?.writeText?.(prompt);
+        } catch {
+          // 浏览器沙盒中可能已由 Webview 点击手势直接写入剪贴板
+        }
+        const openDocBtn = '打开接入文档';
+        const picked = await vscode.window.showInformationMessage(
+          `已复制以下内容到剪贴板（防注入核对）：\n${prompt}`,
+          openDocBtn
+        );
+        if (picked === openDocBtn && typeof vscode.env?.openExternal === 'function') {
+          await vscode.env.openExternal(vscode.Uri.parse(HAJIMI_AI_CONNECT_DOC_URL));
+        }
+      },
+    ],
   ];
   for (const [id, handler] of commands) {
     context.subscriptions.push(vscode.commands.registerCommand(id, handler));

@@ -336,7 +336,7 @@ gyro_z abs 57.2958 *
 在 Chromium 137+（原生支持 WebAssembly JSPI，无需 `SharedArrayBuffer` / COOP / COEP）下，HAJIMI Web IDE 内置零安装 **Web GDB 硬件单步调试（GNU GDB 17.2 Wasm）** 与 **CMSIS-SVD 外设寄存器树视图**。
 
 - **启动方式（任选其一）**：
-  1. 在 `HAJIMI Control` 快捷面板勾选 `--debug` 并点击 **`Debug (F5)`**；
+  1. 在 `Control Panel` 快捷面板勾选 `--debug` 并点击 **`Debug (F5)`**；
   2. 在 `Run and Debug` 侧边栏直接点击蓝色 **`Run and Debug`** 按钮（或按 `F5`），在弹窗中显式选择目标 App；
   3. 在 `HAJIMI West` 终端执行 `west debug`。
 - **核心硬件调试能力（对标 `cortex-debug`，零 OpenOCD / 零本地工具链）**：

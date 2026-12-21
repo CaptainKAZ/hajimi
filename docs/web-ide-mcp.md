@@ -1,6 +1,8 @@
 # HAJIMI Web IDE & MCP 工具参考
 
-本参考面向希望协同操作 [HAJIMI Web IDE](https://captainkaz.github.io/hajimi/) 或本地 VS Code `captainkaz.hajimi-vscode` 扩展的 AI Agent。所有工具名、参数与安全门禁等级均严格对齐 `tools/mambo-ide/packages/vscode-ext/src/agent-bridge.ts` 与 `tools/mambo-ide/packages/cli/src/tool-catalog.ts`。
+本参考面向希望协同操作 [HAJIMI Web IDE](https://captainkaz.github.io/hajimi/) 或本地 VS Code `captainkaz.hajimi-vscode` 扩展的 AI Agent。所有工具名、参数与安全门禁等级均严格对齐 `packages/vscode-ext/src/agent-bridge.ts` 与 `packages/cli/src/tool-catalog.ts`。
+
+> **同源纯文本直连指南**（可在左侧 `Control Panel` 点击 **`连接 LLM Agent`** 一键复制给任意 AI）：`https://captainkaz.github.io/hajimi/ai-connect.txt`
 
 ## 1. 三端接入方式
 
@@ -10,7 +12,7 @@
 | :--- | :--- | :--- | :--- |
 | **浏览器 WebMCP** | 宿主页 `webmcp-host-shim.js` 注入 `navigator.modelContext`，经 `BroadcastChannel('hajimi-mcp')` 转发到 Extension Worker | 浏览器内置 Agent / 扩展直调 | `navigator.modelContext.listTools()` / `callTool(name, args)` |
 | **VS Code Language Model** | `vscode.lm.registerTool`（读取扩展 `package.json` 中的 `contributes.languageModelTools`） | 桌面端或 Web 端 Copilot / 内置聊天 Agent | `captainkaz.hajimi-vscode` |
-| **外部 CLI Agent（stdio MCP）** | `npx @hajimi/cli mcp` 启动 stdio JSON-RPC 2.0 服务（自动兼容 `Content-Length` 与 NDJSON），同时监听本机回环 `ws://127.0.0.1:17890` | Codex / Claude Code / Cursor 等外部终端 Agent | `tools/mambo-ide/packages/cli` |
+| **外部 CLI Agent（stdio MCP）** | `npx @hajimi/cli mcp` 启动 stdio JSON-RPC 2.0 服务（自动兼容 `Content-Length` 与 NDJSON），同时监听本机回环 `ws://127.0.0.1:17890` | Codex / Claude Code / Cursor 等外部终端 Agent | `packages/cli` |
 
 ### 外部 CLI Agent MCP 配置示例
 
@@ -32,7 +34,7 @@
   "mcpServers": {
     "hajimi-web-ide": {
       "command": "node",
-      "args": ["tools/mambo-ide/packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"]
+      "args": ["packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"]
     }
   }
 }
@@ -128,7 +130,7 @@ readelf -S build/zephyr/zephyr.elf
 xxd -l 64 build/zephyr/zephyr.bin
 ```
 
-注意：Web Shell 中的沙盒命令不直接访问真实宿主机文件系统或 OS 进程；涉及实际文件修改请优先通过 `mambo_fs_*` 工具，涉及真实硬件请通过 `hajimi_west_flash`、`hajimi_diagnose_fault` 等受控工具。
+注意：Web Shell 中的沙盒命令不直接访问真实宿主机文件系统或 OS 进程；涉及实际文件修改请优先通过 `hajimi_fs_*` 工具，涉及真实硬件请通过 `hajimi_west_flash`、`hajimi_diagnose_fault` 等受控工具。
 
 ## 4. 三层 Board SDK、纯离线 PWA 与原生 `west` 边界判定
 
@@ -178,7 +180,7 @@ Web IDE 为三块核心板卡提供预构建的三层透明 Board SDK（`robomas
 
 - **调试构建与启动**：
   - 终端执行 `west build -b <board> --debug <app>`（或调用 `hajimi_west_build({ debug: true })`）生成 `-Og -g` 带完整 DWARF 的 `build/zephyr/zephyr.elf`；如需深入单步底层驱动/内核，可配合 `--opt O0 --opt-all` 重编 Tier-2 源码；
-  - 通过 `HAJIMI Control` 点击 **`Debug (F5)`**、在 `Run and Debug` 点击蓝色 **`Run and Debug`**（弹窗显式选择目标 App）或终端运行 `west debug` 启动真机调试。
+  - 通过 `Control Panel` 点击 **`Debug (F5)`**、在 `Run and Debug` 点击蓝色 **`Run and Debug`**（弹窗显式选择目标 App）或终端运行 `west debug` 启动真机调试。
 - **Zephyr RTOS 多线程视图**：
   - `CortexMRspServer` 自动基于 ELF `_kernel` 符号与 SDK `offsets.h`/`.config` 枚举全部 Zephyr 线程，在原生 `CALL STACK` 面板展示每个线程的名称、状态、优先级与栈使用率；点击任意休眠/就绪线程时，自动通过 `callee_saved` + `psp` 栈帧（含 FPU 扩展帧）还原其 17 个核心寄存器以展开调用栈与局部变量（非当前线程禁止写寄存器）；在 `Debug Console` 中支持 `monitor threads` 输出完整线程表。
 - **物理安全与硬件独占**：
@@ -191,7 +193,7 @@ Web IDE 为三块核心板卡提供预构建的三层透明 Board SDK（`robomas
 
 ## 8. Google Perfetto 与 SEGGER SystemView 实时追踪闭环
 
-在无需 halt CPU 的前提下，HAJIMI Web IDE 内置三模 SWD 实时追踪引擎（`tools/mambo-ide/packages/core/src/swd-profiler.ts` 与 `sysview-decoder.ts`）和原生 Editor Tab **`HAJIMI: Perfetto Trace Viewer`**，面向 AI Agent 形成“采集 -> 结构化摘要 -> 时间轴可视化”的性能与调度排障闭环：
+在无需 halt CPU 的前提下，HAJIMI Web IDE 内置三模 SWD 实时追踪引擎（`packages/core/src/swd-profiler.ts` 与 `sysview-decoder.ts`）和原生 Editor Tab **`HAJIMI: Perfetto Trace Viewer`**，面向 AI Agent 形成“采集 -> 结构化摘要 -> 时间轴可视化”的性能与调度排障闭环：
 
 ### 8.1 按场景选择三种非停核采集模式
 

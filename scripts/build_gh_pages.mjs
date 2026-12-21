@@ -2107,7 +2107,13 @@ function main() {
   writeAssetsManifest(outDir, outAssetsDir, { seedMeta, gdbMeta, svdResult, perfettoMeta });
 
   // 6b. Emit offline-capable PWA shell (manifest.webmanifest + HAJIMI SVG/PNG icons + sw-offline.js)
-  const ideAssetsDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'assets');
+  //     and publish plain-text AI Agent direct connection guide at same-origin /ai-connect.txt
+  const hajimiRepoRoot = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+  const aiConnectSrc = path.join(hajimiRepoRoot, 'docs', 'web-ide-ai-connect.txt');
+  if (fs.existsSync(aiConnectSrc)) {
+    fs.copyFileSync(aiConnectSrc, path.join(outDir, 'ai-connect.txt'));
+  }
+  const ideAssetsDir = path.join(hajimiRepoRoot, 'assets');
   const iconOutPath = path.join(outAssetsDir, 'icon.svg');
   const srcIconPath = path.join(assetsDir, 'icon.svg');
   const ideIconPath = path.join(ideAssetsDir, 'icon.svg');

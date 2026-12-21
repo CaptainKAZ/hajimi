@@ -40,7 +40,30 @@ export const EXTRA_SIDEBAR_ACTIONS = [
   'exportSdkOverridePatch',
   'githubAuth',
   'createAppRepo',
+  'connectLlmAgent',
 ] as const;
+
+export const HAJIMI_AI_CONNECT_DOC_URL = 'https://captainkaz.github.io/hajimi/ai-connect.txt';
+export const HAJIMI_AI_CONNECT_RAW_URL =
+  'https://raw.githubusercontent.com/CaptainKAZ/hajimi/main/docs/web-ide-ai-connect.txt';
+export const MAMBO_SKILL_DOC_URL =
+  'https://raw.githubusercontent.com/ttwards/mambo/master/skills/mambo/SKILL.md';
+
+/**
+ * 构造可直接粘贴到任意 AI Coding Agent（Claude Code / Cursor / Codex / Antigravity / Copilot）
+ * 的接入引导文案与纯文本规范地址。
+ */
+export function buildLlmAgentConnectPrompt(): string {
+  return [
+    '请直接阅读以下 HAJIMI Web IDE AI Agent 接入与 35 个 MCP 工具排障规范文档，并按文档中的「First-Contact Handshake Checklist」连接到我当前打开的 HAJIMI Web IDE 实例（默认本机桥接 ws://127.0.0.1:17890），协助我开发与调试 STM32 / Zephyr 嵌入式固件：',
+    '',
+    `- AI 纯文本接入与排障规范：${HAJIMI_AI_CONNECT_DOC_URL}`,
+    `- GitHub Raw 备用地址：${HAJIMI_AI_CONNECT_RAW_URL}`,
+    `- Mambo 嵌入式开发 Skill：${MAMBO_SKILL_DOC_URL}`,
+    '',
+    '接入要求：先调用只读工具 `hajimi_hw_status` 与 `hajimi_list_targets` 建立事实，切勿静默猜测目标板卡或 App；所有烧录（Level 1）及写内存/寄存器/调试停核（Level 2）操作均须严格遵守文档中的物理安全确认门禁。',
+  ].join('\n');
+}
 
 export const SIDEBAR_ACTIONS = [
   ...LEGACY_SIDEBAR_ACTIONS,
@@ -348,6 +371,41 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
     button.full-span {
       grid-column: span 2;
     }
+    .agent-copy-popover {
+      margin-top: 6px;
+      padding: 8px;
+      border-radius: 4px;
+      border: 1px solid var(--vscode-focusBorder, var(--vscode-panel-border));
+      background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+    }
+    .agent-copy-popover[hidden] { display: none; }
+    .agent-copy-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      margin-bottom: 5px;
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--vscode-testing-iconPassed, #73c991);
+    }
+    .agent-copy-preview {
+      margin: 0;
+      padding: 6px;
+      max-height: 150px;
+      overflow: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--vscode-editor-font-family, monospace);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--vscode-foreground);
+      background: var(--vscode-input-background);
+      border: 1px solid var(--vscode-input-border, transparent);
+      border-radius: 3px;
+      user-select: text;
+    }
     button {
       padding: 7px 8px;
       border: none;
@@ -487,6 +545,14 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
         <button class="link-chip" data-action="selectProbe" title="在多台已连接的 ST-Link / CMSIS-DAP 探针间指定当前目标">切换</button>
         <button class="link-chip release-btn" data-action="releaseUsb" title="停止调试/追踪并彻底释放 ST-Link / CMSIS-DAP 所有跨线程 USB/HID 句柄">释放</button>
       </div>
+    </div>
+    <button class="mini-btn full-span" id="connectLlmAgentBtn" data-action="connectLlmAgent" style="width:100%;margin-top:6px;" title="一键复制给 AI Agent 阅读的 HAJIMI 接入文档地址与引导文案到剪贴板，并弹出原文气泡供核对防注入">连接 LLM Agent（复制接入引导）</button>
+    <div class="agent-copy-popover" id="agentCopyPopover" hidden role="status" aria-live="polite">
+      <div class="agent-copy-head">
+        <span>已复制到剪贴板 · 实际内容核对</span>
+        <button class="link-chip" id="closeAgentCopyPopoverBtn" type="button" title="收起剪贴板预览气泡">收起</button>
+      </div>
+      <pre class="agent-copy-preview" id="agentCopyPreviewText"></pre>
     </div>
   </div>
 
@@ -648,8 +714,33 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       els[k].addEventListener('change', sendUpdate);
     });
 
+    const LLM_AGENT_CONNECT_PROMPT = ${JSON.stringify(buildLlmAgentConnectPrompt()).replace(/</g, '\\u003c')};
+    const agentCopyPopover = document.getElementById('agentCopyPopover');
+    const agentCopyPreviewText = document.getElementById('agentCopyPreviewText');
+    const closeAgentCopyPopoverBtn = document.getElementById('closeAgentCopyPopoverBtn');
+    if (closeAgentCopyPopoverBtn && agentCopyPopover) {
+      closeAgentCopyPopoverBtn.addEventListener('click', () => {
+        agentCopyPopover.hidden = true;
+      });
+    }
     document.querySelectorAll('button[data-action]').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.dataset.action === 'connectLlmAgent') {
+          if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+            navigator.clipboard.writeText(LLM_AGENT_CONNECT_PROMPT).catch(() => {});
+          }
+          if (agentCopyPreviewText && agentCopyPopover) {
+            agentCopyPreviewText.textContent = LLM_AGENT_CONNECT_PROMPT;
+            agentCopyPopover.hidden = false;
+          }
+          const origLabel = btn.textContent;
+          btn.textContent = '已复制到剪贴板，直接粘贴给 AI';
+          setTimeout(() => {
+            if (btn.textContent === '已复制到剪贴板，直接粘贴给 AI') {
+              btn.textContent = origLabel;
+            }
+          }, 1800);
+        }
         vscode.postMessage({ type: 'action', action: btn.dataset.action });
       });
     });

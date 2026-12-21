@@ -35,7 +35,7 @@ flowchart LR
 
 花 10 秒认识工作台的 4 个核心区域：
 
-- **最左侧活动栏**：包含资源管理器、搜索、运行与调试（Web GDB + CMSIS-SVD）、**HAJIMI**（`HAJIMI Control` 快捷面板 + `Live Watch (SWD)` 实时变量监视）以及 **ARES Plotter** 示波器侧边栏。
+- **最左侧活动栏**：包含资源管理器、搜索、运行与调试（Web GDB + CMSIS-SVD）、**HAJIMI**（`Control Panel` 快捷面板 + `Live Watch (SWD)` 实时变量监视）以及 **ARES Plotter** 示波器侧边栏。
 - **中间编辑区**：既可以编辑 C / Kconfig / DeviceTree 源码，也可以同屏并排打开示波器、Perfetto 追踪器、Build Analyzer、Pinout 引脚图、Hex Memory、Menuconfig 等原生工具标签页。
 - **底部 `HAJIMI West` 终端**：在快捷面板点击任何构建/烧录/诊断按钮，都会在这里回显真实的 `west` 命令并执行，方便新手边点按钮边学会标准命令行。
 - **左下角 `USB 状态栏`**：实时显示调试探针是否被 Web GDB / Plotter 占用，随时可一键点击 **「立即释放全部 USB 调试探针」** 防止设备被锁死。
@@ -56,7 +56,7 @@ flowchart LR
 
 当你的机器人同时插着**云台板 + 底盘板**两台调试器时，千万不要靠运气盲刷！
 
-1. 在左侧 `HAJIMI Control` 展开 **「诊断分析与赛场工具」**，点击 **`多探针切换`**（或在终端执行 `west probe`）。
+1. 在左侧 `Control Panel` 展开 **「诊断分析与赛场工具」**，点击 **`多探针切换`**（或在终端执行 `west probe`）。
 2. Web IDE 会自动读取每台 ST-Link（WebUSB 序列号）与 CMSIS-DAP（`DAP_Info(0x03)` 硬件序列号）的唯一标识。
 3. 给两台探针分别绑定易记别名，例如 `云台-STLink`、`底盘-DAP`，并选中当前要操作的探针；别名会持久化保存，底部状态栏会实时显示当前锁定探针名称（如 `探针: 云台-STLink`），彻底杜绝把云台固件刷进底盘板。
 
@@ -64,7 +64,7 @@ flowchart LR
 
 准备去没有外网的比赛检录区或调试区前，提前做一步 **30 秒准备**：
 
-1. 在 `HAJIMI Control` → **「诊断分析与赛场工具」** 中点击 **`离线 PWA 预缓存`**（或命令面板执行 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`）。
+1. 在 `Control Panel` → **「诊断分析与赛场工具」** 中点击 **`离线 PWA 预缓存`**（或命令面板执行 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`）。
 2. 后台 `sw-offline.js` 会把同源静态工作台与当前板卡工具链/SDK 资产完整缓存到本机（不篡改 COOP/COEP 响应头，兼容浏览器原生直开）。
 3. 看到侧边栏底部显示 **`离线 PWA: 已就绪`** 后，即使彻底断网，刷新页面依然可以全功能编译、烧录、Web GDB 调试、Perfetto 追踪和示波器调参。
 
@@ -76,7 +76,7 @@ HAJIMI Web IDE 支持 **三种工作模式**，按你的使用场景任选其一
 
 ### 方式 A：一键新建 App 并可选自动创建 GitHub 仓库（推荐新手）
 
-在左侧 `HAJIMI Control` 顶部 `App` 下方的一级快捷按钮区直接点击 **`新建 App`**（或在终端执行 `west new my_first_motor`）：
+在左侧 `Control Panel` 顶部 `App` 下方的一级快捷按钮区直接点击 **`新建 App`**（或在终端执行 `west new my_first_motor`）：
 
 1. 输入应用名（如 `my_first_motor`），向导会自动在 `apps/my_first_motor/` 生成开箱即可编译且满足仓库规范（带 SPDX 头与 `west.yml`）的标准六件套：`CMakeLists.txt`、`prj.conf`、`app.overlay`、`src/main.c`、`west.yml`、`README.md`；
 2. 可一键选择 **「同时在 GitHub 自动新建公开/私有独立仓库」**（会自动初始化并推送模板，且生成一条队友点开即用的 `?repo=<你的账号>/<仓库名>` Web IDE 直达链接，后续 `Commit & PR` 会自动路由回你的独立仓）或 **「仅在本地工作区新建」**。
@@ -116,7 +116,7 @@ int main(void)
 }
 ```
 
-保存后，在左侧 `HAJIMI Control` 显式选择 **`App = apps/my_first_motor`**、**`Board = robomaster_board_c`**（Web IDE 始终要求显式指定目标 App，绝不静默猜错），并在终端或侧边栏试跑一次构建：
+保存后，在左侧 `Control Panel` 显式选择 **`App = apps/my_first_motor`**、**`Board = robomaster_board_c`**（Web IDE 始终要求显式指定目标 App，绝不静默猜错），并在终端或侧边栏试跑一次构建：
 
 ```shell
 west build -b robomaster_board_c apps/my_first_motor
@@ -126,7 +126,7 @@ west build -b robomaster_board_c apps/my_first_motor
 
 实际备赛时，每个兵种（步兵、英雄、哨兵、工程）通常有独立的 GitHub 仓库。你不需要把代码强行塞进 Mambo 主仓：
 
-1. **私有仓先登录一次 GitHub**：点击左侧 `HAJIMI Control` 顶部 GitHub 状态条右侧的 **`登录`**（或运行 `gh auth login`），选择 **「前往 GitHub 生成完整仓库 PAT（自动勾选 repo）」**，打开预填好的 GitHub 页面点底部 `Generate token` 复制粘贴即可（仅加密保存在本地 `SecretStorage`，不经过任何第三方服务器；桌面版 VS Code 优先支持原生 OAuth 一键登录）。公开仓可跳过此步。
+1. **私有仓先登录一次 GitHub**：点击左侧 `Control Panel` 顶部 GitHub 状态条右侧的 **`登录`**（或运行 `gh auth login`），选择 **「前往 GitHub 生成完整仓库 PAT（自动勾选 repo）」**，打开预填好的 GitHub 页面点底部 `Generate token` 复制粘贴即可（仅加密保存在本地 `SecretStorage`，不经过任何第三方服务器；桌面版 VS Code 优先支持原生 OAuth 一键登录）。公开仓可跳过此步。
 2. **一行命令导入兵种仓**：
    ```shell
    west import <你的用户名或组织>/<兵种仓库名> --ref main
@@ -140,7 +140,7 @@ west build -b robomaster_board_c apps/my_first_motor
 
 ### 方式 C：直挂电脑本地文件夹（零克隆双向同步）
 
-如果你电脑硬盘上已经有一份本地仓库，点击 `HAJIMI Control` 中的 **`打开本地文件夹`**（支持完整 Mambo 仓，也支持根目录只有 `CMakeLists.txt` 的纯独立兵种仓），通过浏览器 File System Access API 直接读写本地磁盘，零克隆即可享受浏览器秒级 Wasm 编译与全套诊断视图。
+如果你电脑硬盘上已经有一份本地仓库，点击 `Control Panel` 中的 **`打开本地文件夹`**（支持完整 Mambo 仓，也支持根目录只有 `CMakeLists.txt` 的纯独立兵种仓），通过浏览器 File System Access API 直接读写本地磁盘，零克隆即可享受浏览器秒级 Wasm 编译与全套诊断视图。
 
 ---
 
@@ -185,7 +185,7 @@ west build -b robomaster_board_c apps/my_first_motor
 写驱动和调外设时，不必死记几千个配置名和引脚复用表：
 
 1. **可视化 Kconfig 编辑器（`Menuconfig`）**：
-   - 在 `HAJIMI Control` → **「诊断分析与赛场工具」** 点击 **`Menuconfig`**（或执行 `west menuconfig`）。
+   - 在 `Control Panel` → **「诊断分析与赛场工具」** 点击 **`Menuconfig`**（或执行 `west menuconfig`）。
    - 在顶部搜索框输入关键字（如 `LOG`、`CAN`、`MOTOR`、`SEGGER`），按左侧子系统分类浏览选项、查看 `depends on` 依赖和 `help` 说明。
    - 勾选修改后点击 **「应用到 prj.conf 并热重生成」**，即可自动更新当前 App 的 `prj.conf` 并触发浏览器端热重生成 `autoconf.h` 与 `devicetree_generated.h`（同步刷新 LSP 索引）。
 2. **交互式引脚与 DeviceTree 检视器（`Pinout & DTS`）**：
@@ -303,7 +303,7 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 #### ② 浏览器原生 Web GDB 17.2 + 同步反汇编 + CMSIS-SVD + 下边栏 Hex Memory & RTOS Threads
 需要设断点单步跟代码、查外设寄存器或看哪个线程卡死时：
 
-1. 在 `HAJIMI Control` 勾选 **`--debug`**，点击 **`Debug (F5)`**（或在终端执行 `west debug`），确认 24V 断电安全弹窗。
+1. 在 `Control Panel` 勾选 **`--debug`**，点击 **`Debug (F5)`**（或在终端执行 `west debug`），确认 24V 断电安全弹窗。
 2. 停核期间自动冻结 STM32 `DBGMCU` 定时器与看门狗，防止 PWM 输出锁死飞车。
 3. 体验完整桌面级硬件调试：
    - **硬件断点 / 源码同步反汇编 / 复杂 C 悬停**：在编辑器行号左侧打红点，点击调试条图标打开并排 `Disassembly` 反汇编与源码联动高亮，鼠标浮在复杂表达式上直接看真实值；
@@ -341,7 +341,7 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 
 遇到疑难 Bug 需要请老队员或学长远程帮忙看时：
 
-1. 在 `HAJIMI Control` → **「诊断分析与赛场工具」** 点击 **`分享现场包`**（或运行 `west repro export`）。
+1. 在 `Control Panel` → **「诊断分析与赛场工具」** 点击 **`分享现场包`**（或运行 `west repro export`）。
 2. Web IDE 会把你当前的工作区代码 Diff、目标板卡与 App、构建选项以及最近一次崩溃/追踪快照打包成带 SHA-256 完整性校验的 `.mambo-repro.json`（小改动还会自动生成 ≤6 KB 的 `?repro=...` 短链）。
 3. 把链接或文件发给队友，对方点开后先看到清晰的 Diff 文件与增删行数预览，点击确认即可 100% 还原你的代码和故障现场。
 
@@ -389,13 +389,13 @@ git diff
 ### 7.2 配置 GitHub 令牌并一键提交 Commit & PR
 
 1. **首次登录 GitHub**（纯静态零后端，Token 仅加密保存在本地 `SecretStorage`，绝不上传第三方服务器）：
-   - 点击左侧 `HAJIMI Control` 顶部 GitHub 状态条右侧的 **`登录`**，或在终端运行 `gh auth login`；
+   - 点击左侧 `Control Panel` 顶部 GitHub 状态条右侧的 **`登录`**，或在终端运行 `gh auth login`；
    - **网页端（GitHub Pages）**：按弹窗向导点 **「前往 GitHub 生成公开仓 PAT（推荐 · 自动勾选 `public_repo`）」**（如需导入/创建私有仓则选自动勾选 `repo`）→ 浏览器自动打开已填好名称与权限的 GitHub 创建页 → 滑到底部点绿色 `Generate token` → 复制并粘贴回输入框，IDE 会立即联网校验并显示 `@你的用户名`；
    - **桌面端（VS Code VSIX）**：向导首选项支持直接调用 **VS Code 原生 GitHub 账号一键 OAuth 登录**，免手填 Token；
    - > 提示：由于 GitHub 限制 Fine-grained PAT 跨仓 Fork 外部公开仓或自动建仓，向 `ttwards/mambo` 提 PR 或一键自动建仓请优先选择向导自动预填的 Classic PAT（`public_repo` / `repo`）。
 
 2. **一键完成远端 Commit 并创建 PR**（二选一）：
-   - **图形界面**：点击左侧 `HAJIMI Control` 的 **`Commit & PR`** 按钮，按弹窗填写 Conventional Commit 风格的 PR 标题（如 `feat(apps): add my_first_motor demo`）与说明。
+   - **图形界面**：点击左侧 `Control Panel` 的 **`Commit & PR`** 按钮，按弹窗填写 Conventional Commit 风格的 PR 标题（如 `feat(apps): add my_first_motor demo`）与说明。
    - **命令行**：
      ```shell
      gh pr create --title "feat(apps): add my_first_motor demo" --body "## 概要

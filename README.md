@@ -21,7 +21,7 @@
 <p align="center">
   <img src="assets/web-ide/workbench-overview.png" width="920" alt="HAJIMI Web IDE 实机工作台截图">
 </p>
-<p align="center"><sub>HAJIMI Web IDE 实机运行截图：左侧 <b>HAJIMI Control</b>（一键新建 App / 导入 GitHub / 本地目录 / 登录 / 构建烧录）、中间格式化后的 Zephyr C 代码编辑器、底部 <b>HAJIMI West</b> 交互终端</sub></p>
+<p align="center"><sub>HAJIMI Web IDE 实机运行截图：左侧 <b>Control Panel</b>（一键新建 App / 导入 GitHub / 本地目录 / 登录 / 构建烧录 / 连接 LLM Agent）、中间格式化后的 Zephyr C 代码编辑器、底部 <b>HAJIMI West</b> 交互终端</sub></p>
 
 ---
 

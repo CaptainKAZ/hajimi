@@ -638,15 +638,20 @@ test('2. package.json 声明的全部命令与 5 个视图均在 extension.ts �
 
 // ==================== 测试 3：sidebar-view.ts 全部 SIDEBAR_ACTIONS 均被处理 ====================
 
-test('3. sidebar-view.ts 全部 27 个 SIDEBAR_ACTIONS 均在 extension.ts 的 runAction() 中完整处理', () => {
+test('3. sidebar-view.ts 全部 28 个 SIDEBAR_ACTIONS 均在 extension.ts 的 runAction() 中完整处理', () => {
   const harness = createVscodeHarness();
   const sidebarMod = loadBundledModule<typeof import('../src/sidebar-view.ts')>(
     'packages/vscode-ext/src/sidebar-view.ts',
     harness.mockVscode
   );
   const src = fs.readFileSync(extensionSourcePath, 'utf8');
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8'));
+  assert.equal(pkg.contributes.views['hajimi-ide'][0].name, 'Control Panel');
 
-  assert.equal(sidebarMod.SIDEBAR_ACTIONS.length, 27, 'SIDEBAR_ACTIONS 应为 14 legacy + 13 extra = 27 项');
+  assert.equal(sidebarMod.SIDEBAR_ACTIONS.length, 28, 'SIDEBAR_ACTIONS 应为 14 legacy + 14 extra = 28 项');
+  const llmPrompt = sidebarMod.buildLlmAgentConnectPrompt();
+  assert.ok(llmPrompt.includes('https://captainkaz.github.io/hajimi/ai-connect.txt'));
+  assert.ok(llmPrompt.includes('https://raw.githubusercontent.com/ttwards/mambo/master/skills/mambo/SKILL.md'));
   for (const action of sidebarMod.SIDEBAR_ACTIONS) {
     const re = new RegExp(`case\\s+['"]${action}['"]\\s*:`);
     assert.ok(re.test(src), `extension.ts 的 runAction() 缺少对 SidebarAction "${action}" 的处理分支`);
