@@ -137,7 +137,9 @@ jobs:
             WASM_ARGS+=(--clang-res "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz")
           fi
 
-          west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-std
+          EXTRA_LIBS_CONF="${{ github.workspace }}/hajimi/configs/sdk-extra-libs.conf"
+          west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-std \
+            -- -DEXTRA_CONF_FILE="${EXTRA_LIBS_CONF}"
           node hajimi/scripts/export_board_sdk.mjs \
             --workspace . \
             --board ${{ matrix.board }} \
@@ -147,7 +149,7 @@ jobs:
 
           if [ "${{ inputs.build_tracing_sdks }}" != "false" ]; then
             west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-trace \
-              -- -DEXTRA_CONF_FILE="${{ github.workspace }}/hajimi/configs/tracing.conf"
+              -- -DEXTRA_CONF_FILE="${EXTRA_LIBS_CONF};${{ github.workspace }}/hajimi/configs/tracing.conf"
             node hajimi/scripts/export_board_sdk.mjs \
               --workspace . \
               --board ${{ matrix.board }} \

@@ -1221,3 +1221,161 @@ test('compiler-pipeline: ld.lld / objcopy / size 仅接收最小必要 WASI 文�
   assert.deepEqual(objcopyFileKeys, [BUILD_OUTPUT_PATHS.zephyrElf]);
   assert.deepEqual(sizeFileKeys, [BUILD_OUTPUT_PATHS.zephyrElf]);
 });
+
+test('compiler-pipeline: plotter_demo 场景自动展开 Kconfig、编入本地 lib/ 条件库并回退拉取 Zephyr 上游子系统', async () => {
+  const validObj = makeMinimalRelocatableArmObj();
+  const validElf = makeMinimalArmElf32();
+  const validBin = makeValidCortexMBin(0x20020000, 0x08000101);
+  const compiledSources: string[] = [];
+  let lldCallCount = 0;
+
+  const mockToolchain: PipelineToolchainRunner = {
+    maxWorkers: 1,
+    async runClang(args) {
+      const cIdx = args.indexOf('-c');
+      const outIdx = args.indexOf('-o');
+      compiledSources.push(args[cIdx + 1]);
+      return { exitCode: 0, stdout: '', stderr: '', files: { [args[outIdx + 1]]: validObj } };
+    },
+    async runLld(_args, files) {
+      lldCallCount++;
+      // 模拟首次链接发现额外缺失 crc16_itu_t，验证链接级符号回退拉取并二次重链
+      const hasCrc16 = Object.keys(files).some((k) => k.includes('crc16_sw.c.o'));
+      if (!hasCrc16) {
+        return {
+          exitCode: 1,
+          stdout: '',
+          stderr: 'ld.lld: error: undefined symbol: crc16_itu_t\n>>> referenced by main.c:10 (src/main.c:10)\n',
+          files: {},
+        };
+      }
+      return {
+        exitCode: 0,
+        stdout: '',
+        stderr: '',
+        files: {
+          [BUILD_OUTPUT_PATHS.zephyrElf]: validElf,
+          [BUILD_OUTPUT_PATHS.zephyrMap]: new Uint8Array([10]),
+        },
+      };
+    },
+    async runObjcopy() {
+      return { exitCode: 0, stdout: '', stderr: '', files: { [BUILD_OUTPUT_PATHS.zephyrBin]: validBin } };
+    },
+    async runSize() {
+      return { exitCode: 0, stdout: 'text 2048 0x08000000\ndata 128 0x20000000\n', stderr: '', files: {} };
+    },
+  };
+
+  const scheduler = new PyodideConfigScheduler();
+  scheduler.seedBoardBaseline('robomaster_board_c', {
+    zephyrDts: '/ {};',
+    devicetreeGeneratedH: '#define DT_OK 1\n',
+    dotConfig: 'CONFIG_SOC=y\n',
+    autoconfH: '#define CONFIG_SOC 1\n',
+    kconfigValues: { CONFIG_SOC: true },
+  });
+
+  const objCache = new ObjectCache({ forceMemory: true });
+  await objCache.set('prewarm:workspace/mambo/lib/ares/board/init.c', validObj);
+
+  const pipeline = new MamboCompilerPipeline({
+    manifests: {
+      robomaster_board_c: {
+        board: 'robomaster_board_c',
+        commonFlags: ['-O2'],
+        commonDefines: [],
+        includeDirs: ['workspace/mambo/include'],
+        linkerScriptPath: 'sdk/linker.cmd',
+        tier1Archives: ['sdk/lib/libzephyr.a'],
+        sources: [{ path: 'workspace/mambo/lib/ares/board/init.c' }],
+      },
+      robomaster_board_a: {
+        board: 'robomaster_board_a',
+        commonFlags: [],
+        commonDefines: [],
+        includeDirs: [],
+        linkerScriptPath: 'sdk/linker.cmd',
+        tier1Archives: [],
+        sources: [],
+      },
+      dm_mc02: {
+        board: 'dm_mc02',
+        commonFlags: [],
+        commonDefines: [],
+        includeDirs: [],
+        linkerScriptPath: 'sdk/linker.cmd',
+        tier1Archives: [],
+        sources: [],
+      },
+    },
+    toolchain: mockToolchain,
+    codegen: scheduler,
+    objectCache: objCache,
+  });
+
+  const upstreamFiles: Record<string, string> = {
+    'workspace/zephyr/lib/net_buf/buf.c': 'void net_buf_unref(void) {}\n',
+    'workspace/zephyr/lib/net_buf/buf_simple.c': 'void net_buf_simple_init(void) {}\n',
+    'workspace/zephyr/lib/os/ring_buffer.c': 'void ring_buf_put(void) {}\n',
+    'workspace/zephyr/lib/crc/crc16_sw.c': 'unsigned short crc16_itu_t(void) { return 0; }\n',
+  };
+
+  const res = await pipeline.build({
+    board: 'robomaster_board_c',
+    appFiles: {
+      'src/main.c': 'int main(void) { return 0; }\n',
+      'prj.conf': [
+        'CONFIG_ARES_COMM_LIB=y',
+        'CONFIG_UART_INTERFACE=y',
+        'CONFIG_ARES_PLOTTER_PROTOCOL=y',
+        'CONFIG_ARESPLOT_FREQ=1000',
+      ].join('\n'),
+    },
+    sdkFiles: {
+      'sdk/linker.cmd': 'SECTIONS { .text : { *(.text) } }\n',
+      'sdk/lib/libzephyr.a': new Uint8Array([0x21, 0x3c, 0x61, 0x72, 0x63, 0x68, 0x3e, 0x0a]),
+      'workspace/mambo/lib/ares/board/init.c': 'void board_init(void) {}\n',
+      'boards/arm/robomaster_board_c/robomaster_board_c.dts': '/ {};\n',
+      'boards/arm/robomaster_board_c/robomaster_board_c_defconfig': 'CONFIG_SOC=y\n',
+    },
+    workspaceFiles: {
+      'lib/CMakeLists.txt': 'add_subdirectory(ares)\n',
+      'lib/ares/CMakeLists.txt': [
+        'add_subdirectory(board)',
+        'add_subdirectory_ifdef(CONFIG_ARES_COMM_LIB interface)',
+        'add_subdirectory_ifdef(CONFIG_ARES_COMM_LIB protocol)',
+        'add_subdirectory_ifdef(CONFIG_VOFA_LIB vofa)',
+      ].join('\n'),
+      'lib/ares/board/CMakeLists.txt': 'zephyr_library_sources(init.c)\n',
+      'lib/ares/board/init.c': 'void board_init(void) {}\n',
+      'lib/ares/interface/CMakeLists.txt': 'add_subdirectory_ifdef(CONFIG_UART_INTERFACE uart)\n',
+      'lib/ares/interface/uart/CMakeLists.txt': 'set(UART_SRCS uart.c)\nzephyr_library_sources(${UART_SRCS})\n',
+      'lib/ares/interface/uart/uart.c': 'void ares_uart_init_dev(void) {}\n',
+      'lib/ares/interface/uart/Kconfig': 'config ARES_UART_THREAD_STACK_SIZE\n  int "stack"\n  default 1024\n',
+      'lib/ares/protocol/CMakeLists.txt': 'add_subdirectory_ifdef(CONFIG_ARES_PLOTTER_PROTOCOL plotter)\n',
+      'lib/ares/protocol/plotter/CMakeLists.txt':
+        'if(CONFIG_ARES_PLOTTER_PROTOCOL)\n  zephyr_library_sources(aresplot_protocol.c)\nendif()\n',
+      'lib/ares/protocol/plotter/aresplot_protocol.c': 'void plotter_add_variable(void) {}\n',
+      'lib/ares/vofa/CMakeLists.txt': 'zephyr_library_sources(justfloat.c)\n',
+      'lib/ares/vofa/justfloat.c': 'void vofa_unused(void) {}\n',
+    },
+    resolveMissingSource: async (virtualPath) => upstreamFiles[virtualPath] ?? null,
+  });
+
+  assert.equal(res.success, true);
+  assert.equal(lldCallCount, 2, '应在符号回退拉取 crc16_sw.c 后自动重试链接成功');
+  const autoconfText = new TextDecoder().decode(res.buildOutputs[BUILD_OUTPUT_PATHS.autoconfH]);
+  assert.ok(autoconfText.includes('#define CONFIG_NET_BUF 1'));
+  assert.ok(autoconfText.includes('#define CONFIG_RING_BUFFER 1'));
+  assert.ok(autoconfText.includes('#define CONFIG_ARES_UART_THREAD_STACK_SIZE 1024'));
+  assert.ok(autoconfText.includes('#define CONFIG_ARESPLOT_FREQ 1000'));
+  assert.ok(compiledSources.includes('lib/ares/interface/uart/uart.c'));
+  assert.ok(compiledSources.includes('lib/ares/protocol/plotter/aresplot_protocol.c'));
+  assert.ok(compiledSources.includes('workspace/zephyr/lib/net_buf/buf.c'));
+  assert.ok(compiledSources.includes('workspace/zephyr/lib/net_buf/buf_simple.c'));
+  assert.ok(compiledSources.includes('workspace/zephyr/lib/os/ring_buffer.c'));
+  assert.ok(compiledSources.includes('workspace/zephyr/lib/crc/crc16_sw.c'));
+  assert.equal(compiledSources.includes('lib/ares/vofa/justfloat.c'), false, '未启用的 VOFA 库不应编译');
+  assert.equal(compiledSources.includes('lib/ares/board/init.c'), false, '基准 SDK 已有的 init.c 不应重复编译');
+});

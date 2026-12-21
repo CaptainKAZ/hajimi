@@ -150,6 +150,8 @@ interface RawManifest {
     flags?: string[];
     defines?: string[];
     includes?: string[];
+    whenAll?: string[];
+    whenAny?: string[];
   }>;
   sources?: Array<{
     path: string;
@@ -157,6 +159,8 @@ interface RawManifest {
     extraFlags?: string[];
     extraIncludes?: string[];
     extraDefines?: string[];
+    whenAll?: string[];
+    whenAny?: string[];
   }>;
 }
 
@@ -556,6 +560,8 @@ function normalizeManifest(raw: RawManifest, board: SupportedBoardId): PipelineB
     extraFlags: r.flags,
     extraIncludes: r.includes?.map((p) => p.replace(/^\/+/, '')),
     extraDefines: r.defines,
+    ...(r.whenAll && r.whenAll.length > 0 ? { whenAll: r.whenAll } : {}),
+    ...(r.whenAny && r.whenAny.length > 0 ? { whenAny: r.whenAny } : {}),
   }));
 
   const normalizedSources =
@@ -566,6 +572,8 @@ function normalizeManifest(raw: RawManifest, board: SupportedBoardId): PipelineB
           extraFlags: s.extraFlags,
           extraIncludes: s.extraIncludes?.map((p) => p.replace(/^\/+/, '')),
           extraDefines: s.extraDefines,
+          ...(s.whenAll && s.whenAll.length > 0 ? { whenAll: s.whenAll } : {}),
+          ...(s.whenAny && s.whenAny.length > 0 ? { whenAny: s.whenAny } : {}),
         }))
       : sourcesFromRules;
 
@@ -1771,15 +1779,60 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
 
       const fsWithOverlay = this.fs as MamboFsProvider & {
         getZephyrOverlay?: () =>
-          | { getSdkOverridesMap?: () => Record<string, string | Uint8Array> }
+          | {
+              getSdkOverridesMap?: () => Record<string, string | Uint8Array>;
+              readFile?: (
+                rawPath: string,
+                opts?: { allowDirectUpstreamFetch?: boolean }
+              ) => Promise<Uint8Array | null>;
+            }
           | undefined;
       };
-      const overlayOverrides = fsWithOverlay.getZephyrOverlay?.()?.getSdkOverridesMap?.();
+      const zephyrOverlay = fsWithOverlay.getZephyrOverlay?.();
+      const overlayOverrides = zephyrOverlay?.getSdkOverridesMap?.();
       if (overlayOverrides) {
         for (const [k, v] of Object.entries(overlayOverrides)) {
           sdkOverrides[k] = v;
         }
       }
+
+      // 收集工作区 lib/、drivers/、include/ 与 Kconfig 文件，供条件库扫描与 Kconfig select/default 展开使用
+      const workspaceFiles: Record<string, string> = {};
+      for (const [rawPath, content] of fsFiles.entries()) {
+        const rel = rawPath.replace(/^\/+/, '');
+        if (
+          rel === 'Kconfig' ||
+          rel === 'CMakeLists.txt' ||
+          /^(?:lib|drivers|include)\//.test(rel)
+        ) {
+          workspaceFiles[rel] = content;
+        }
+      }
+
+      // 缺失的 Zephyr 上游可选子系统源码回退拉取（通过 ZephyrTreeOverlay 直拉并持久化缓存到 IndexedDB）
+      const resolveMissingSource = async (virtualPath: string): Promise<Uint8Array | null> => {
+        const stripped = virtualPath.replace(/^\/+/, '').replace(/^workspace\//, '');
+        if (zephyrOverlay?.readFile) {
+          const hit = await zephyrOverlay
+            .readFile(stripped, { allowDirectUpstreamFetch: true })
+            .catch(() => null);
+          if (hit && hit.byteLength > 0) return hit;
+        }
+        const commit = sdkBundle.rawManifest.zephyrCommit;
+        if (commit && stripped.startsWith('zephyr/') && typeof globalThis.fetch === 'function') {
+          const subPath = stripped.slice('zephyr/'.length);
+          const url = `https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/${encodeURIComponent(commit)}/${subPath}`;
+          try {
+            const resp = await fetch(url);
+            if (resp.ok) {
+              return new Uint8Array(await resp.arrayBuffer());
+            }
+          } catch {
+            // 离线或网络错误时静默降级
+          }
+        }
+        return null;
+      };
 
       // 将 SDK variant（tracing / standard）与所有 sdkOverrides 路径+内容哈希显式纳入配置指纹注释行
       // （不影响 Kconfig 解析，但确保修改 .h 头文件后未改动 .c 时绝不会误命中旧 .o 对象缓存）
@@ -1816,6 +1869,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           appFiles,
           sdkFiles: sdkBundle.sdkFiles,
           sdkOverrides,
+          workspaceFiles,
+          resolveMissingSource,
           verbose: options.verbose,
           pristine: options.pristine,
           debug: options.debug,
@@ -1850,6 +1905,32 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       const elfBuf = elfBytes instanceof Uint8Array ? elfBytes : undefined;
       const binBuf = binBytes instanceof Uint8Array ? binBytes : undefined;
 
+      // 还原被剥离的 appPrefix，使终端、Problems 面板与 MCP 诊断均显示完整工作区相对路径
+      const restoreAppRelPath = (rawPath: string): string => {
+        if (!rawPath || !appPrefix) return rawPath;
+        const stripped = rawPath.replace(/\\/g, '/').trim().replace(/^\/+/, '').replace(/^\.\//, '');
+        if (!stripped || stripped.startsWith(`${appPrefix}/`)) return rawPath;
+        const withApp = `${appPrefix}/${stripped}`;
+        if (fsFiles.has(withApp)) return withApp;
+        if (!stripped.includes('/')) {
+          const withAppSrc = `${appPrefix}/src/${stripped}`;
+          if (fsFiles.has(withAppSrc)) return withAppSrc;
+        }
+        return rawPath;
+      };
+      const normalizedDiagnostics = result.diagnostics.map((d) => ({
+        ...d,
+        file: restoreAppRelPath(d.file),
+        ...(Array.isArray(d.notes)
+          ? {
+              notes: d.notes.map((n) => ({
+                ...n,
+                file: restoreAppRelPath(n.file),
+              })),
+            }
+          : {}),
+      }));
+
       const boardSpec = BOARD_SPECS[options.board];
       const mem = result.memoryUsage;
       return {
@@ -1865,7 +1946,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         flashTotalBytes: mem?.flashTotalBytes ?? boardSpec.flashSizeBytes,
         sramUsedBytes: mem?.ramUsedBytes,
         sramTotalBytes: mem?.ramTotalBytes ?? boardSpec.sramSizeBytes,
-        diagnostics: result.diagnostics,
+        diagnostics: normalizedDiagnostics,
         stdout: result.logs.join('\n'),
       };
     } catch (err) {

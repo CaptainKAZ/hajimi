@@ -12,7 +12,7 @@
  * - 当运行环境不支持 `SharedArrayBuffer` 或 `crossOriginIsolated === false` 时，优雅降级为单 Worker 顺序编译。
  */
 
-import type { CMakeParseResult } from './cmake-parser.ts';
+import { parseCMakeLists, type CMakeParseResult } from './cmake-parser.ts';
 import { assertMagicBytes } from './gzip-loader.ts';
 import { isValidArmElfObject, ObjectCache } from './object-cache.ts';
 import { PyodideConfigScheduler, type ConfigCodegenInput } from './pyodide-kconfig-dts.ts';
@@ -98,6 +98,10 @@ export interface PipelineProjectInput {
   sdkFiles: Record<string, string | Uint8Array>;
   /** 可选：对任意底层 HAL/Zephyr/Mambo 源码的覆写映射 */
   sdkOverrides?: Record<string, string | Uint8Array>;
+  /** 可选：工作区本地库/驱动/Kconfig 文件（用于按 Kconfig 动态编入 lib/、drivers/ 条件源码及展开 select/default） */
+  workspaceFiles?: Record<string, string | Uint8Array>;
+  /** 可选：当 Board SDK 缺少某个已启用 Zephyr 上游子系统 `.c` 时，按需从上游懒拉取源码进行回退编译 */
+  resolveMissingSource?: (virtualPath: string) => Promise<Uint8Array | string | null>;
   /** 可选：Debug 调试构建模式（用户源码优化标志降为 -Og 并确保携带 -g DWARF 调试信息） */
   debug?: boolean;
   /** 可选：显式指定用户源码优化等级（非 default 时覆盖已有 -O[0123sgz] 或追加） */
@@ -460,6 +464,80 @@ function isRuleEnabled(unit: BuildSourceUnit, kconfig: KconfigMap): boolean {
   return true;
 }
 
+interface ZephyrOptionalSubsystemRule {
+  readonly configKey: string;
+  readonly symbolPrefixes: readonly string[];
+  /** 每个子数组为同一编译单元在不同 Zephyr 版本下的候选虚拟路径（命中首个即停止） */
+  readonly sourceGroups: ReadonlyArray<readonly string[]>;
+  readonly fallbackDefines?: readonly string[];
+}
+
+const ZEPHYR_OPTIONAL_SUBSYSTEM_RULES: readonly ZephyrOptionalSubsystemRule[] = [
+  {
+    configKey: 'CONFIG_NET_BUF',
+    symbolPrefixes: ['net_buf_'],
+    sourceGroups: [
+      ['workspace/zephyr/lib/net_buf/buf.c', 'workspace/zephyr/subsys/net/buf.c'],
+      ['workspace/zephyr/lib/net_buf/buf_simple.c', 'workspace/zephyr/subsys/net/buf_simple.c'],
+    ],
+    fallbackDefines: ['-DCONFIG_NET_BUF_LOG_LEVEL=3', '-DCONFIG_NET_BUF_ALIGNMENT=0'],
+  },
+  {
+    configKey: 'CONFIG_RING_BUFFER',
+    symbolPrefixes: ['ring_buf_'],
+    sourceGroups: [['workspace/zephyr/lib/os/ring_buffer.c']],
+  },
+  {
+    configKey: 'CONFIG_CRC',
+    symbolPrefixes: ['crc8', 'crc16', 'crc32'],
+    sourceGroups: [
+      ['workspace/zephyr/lib/crc/crc8_sw.c'],
+      ['workspace/zephyr/lib/crc/crc16_sw.c'],
+      ['workspace/zephyr/lib/crc/crc32c_sw.c'],
+      ['workspace/zephyr/lib/crc/crc32_ieee_sw.c'],
+    ],
+  },
+  {
+    configKey: 'CONFIG_BASE64',
+    symbolPrefixes: ['base64_'],
+    sourceGroups: [['workspace/zephyr/lib/os/base64.c']],
+  },
+  {
+    configKey: 'CONFIG_JSON_LIBRARY',
+    symbolPrefixes: ['json_'],
+    sourceGroups: [['workspace/zephyr/lib/utils/json.c']],
+  },
+  {
+    configKey: 'CONFIG_SPSC_PBUF',
+    symbolPrefixes: ['spsc_pbuf_'],
+    sourceGroups: [['workspace/zephyr/lib/os/spsc_pbuf.c']],
+  },
+  {
+    configKey: 'CONFIG_MPSC_PBUF',
+    symbolPrefixes: ['mpsc_pbuf_'],
+    sourceGroups: [['workspace/zephyr/lib/os/mpsc_pbuf.c']],
+  },
+];
+
+function canonicalSourceIdentity(rawPath: string): string {
+  const norm = normalizePosixPath(rawPath);
+  if (norm.startsWith('workspace/mambo/')) return norm.slice('workspace/mambo/'.length);
+  if (norm.startsWith('mambo/')) return norm.slice('mambo/'.length);
+  if (norm.startsWith('workspace/zephyr/')) return norm.slice('workspace/'.length);
+  return norm;
+}
+
+function extractUndefinedLinkSymbols(stderr: string): string[] {
+  const clean = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '');
+  const syms: string[] = [];
+  const re = /undefined symbol:\s*([A-Za-z_][A-Za-z0-9_]*)/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(clean)) !== null) {
+    if (!syms.includes(m[1])) syms.push(m[1]);
+  }
+  return syms;
+}
+
 async function runWithConcurrency<T>(
   items: readonly T[],
   limit: number,
@@ -542,10 +620,32 @@ export class MamboCompilerPipeline {
     const buildOutputs: Record<string, Uint8Array> = {};
     const stageTimesMs: Record<string, number> = {};
 
-    // 合并工作区文件：Tier-2 SDK -> 用户 appFiles -> 显式 sdkOverrides（覆写透明生效）
+    // 合并工作区文件：Tier-2 SDK -> 工作区 lib/drivers/include -> 用户 appFiles -> 显式 sdkOverrides（覆写透明生效）
     const workspace: Record<string, Uint8Array> = {};
     for (const [k, v] of Object.entries(project.sdkFiles)) {
       workspace[normalizePosixPath(k)] = toBytes(v);
+    }
+    const workspaceTextFiles: Record<string, string> = {};
+    const kconfigSources: Record<string, string> = {};
+    for (const [k, v] of Object.entries(project.workspaceFiles ?? {})) {
+      const norm = normalizePosixPath(k);
+      if (!norm) continue;
+      const bytes = toBytes(v);
+      if (!workspace[norm]) {
+        workspace[norm] = bytes;
+      }
+      if (!norm.startsWith('workspace/') && !norm.startsWith('sdk/')) {
+        const mamboAlias = `workspace/${norm.startsWith('mambo/') ? norm : `mambo/${norm}`}`;
+        if (!workspace[mamboAlias]) {
+          workspace[mamboAlias] = bytes;
+        }
+      }
+      if (typeof v === 'string') {
+        workspaceTextFiles[norm] = v;
+        if (/(?:^|\/)Kconfig(?:\.[^/]+)?$/.test(norm)) {
+          kconfigSources[norm] = v;
+        }
+      }
     }
     for (const [k, v] of Object.entries(project.appFiles)) {
       workspace[normalizePosixPath(k)] = toBytes(v);
@@ -582,6 +682,7 @@ export class MamboCompilerPipeline {
         : '',
       prjConf: mergedConfParts.join('\n'),
       extraConf: project.extraConf,
+      ...(Object.keys(kconfigSources).length > 0 ? { kconfigSources } : {}),
     };
     const cfgRes = await this.codegen.generate(cfgInput);
     stageTimesMs.codegen = Number((performance.now() - tCfg).toFixed(2));
@@ -707,6 +808,109 @@ export class MamboCompilerPipeline {
         priority: 1,
         tier: 'user',
       });
+    }
+
+    const existingUnitIds = new Set(enabledUnits.map((u) => canonicalSourceIdentity(u.srcPath)));
+
+    // 阶段 2B：按当前 Kconfig 自动扫描工作区 lib/ 与 drivers/ 条件 CMakeLists，编入基准 SDK 未包含的 Mambo 本地可选库
+    const wsAvailablePaths = Object.keys(workspaceTextFiles);
+    if (wsAvailablePaths.length > 0) {
+      const readWsText = (posixPath: string): string | undefined => {
+        const norm = normalizePosixPath(posixPath);
+        return workspaceTextFiles[norm];
+      };
+      const discoveredLocalLibs: string[] = [];
+      for (const rootDir of ['lib', 'drivers']) {
+        const rootCmakePath = `${rootDir}/CMakeLists.txt`;
+        const rootCmakeText = workspaceTextFiles[rootCmakePath];
+        if (!rootCmakeText) continue;
+        const parsedLib = parseCMakeLists(rootCmakeText, {
+          baseDir: rootDir,
+          availableFiles: wsAvailablePaths,
+          kconfig: cfgRes.kconfigValues,
+          readFile: readWsText,
+        });
+        const libExtraIncludes = parsedLib.includeDirs
+          .map(normalizePosixPath)
+          .filter(Boolean)
+          .flatMap((d) => ['-I', d]);
+        const libExtraDefines = parsedLib.defines.map((d) => (d.startsWith('-D') ? d : `-D${d}`));
+        for (const rawSrc of parsedLib.sources) {
+          const srcPath = normalizePosixPath(rawSrc);
+          if (!/\.(c|cpp|cc|cxx|S|s)$/.test(srcPath)) continue;
+          if (!workspace[srcPath]) continue;
+          const id = canonicalSourceIdentity(srcPath);
+          if (existingUnitIds.has(id)) continue;
+          existingUnitIds.add(id);
+          enabledUnits.push({
+            srcPath,
+            objPath: `build/obj/${srcPath}.o`,
+            flags: [...commonFlags, ...libExtraDefines, ...libExtraIncludes],
+            priority: 1,
+            tier: 'user',
+          });
+          discoveredLocalLibs.push(srcPath);
+        }
+      }
+      if (discoveredLocalLibs.length > 0) {
+        log(`[libs] 按当前 Kconfig 动态编入 ${discoveredLocalLibs.length} 个本地可选库源码: ${discoveredLocalLibs.join(', ')}`);
+      }
+    }
+
+    // 阶段 2C：按当前 Kconfig 检查基准 SDK 缺失的 Zephyr 上游可选子系统，按需回退拉取 .c 现场编译并缓存
+    const pulledSubsystemKeys = new Set<string>();
+    const pullAndRegisterZephyrSubsystem = async (
+      rule: ZephyrOptionalSubsystemRule,
+      reason: string
+    ): Promise<Array<{ srcPath: string; objPath: string; flags: string[]; priority: number; tier: 'tier2-sdk' | 'user' | 'override' }>> => {
+      if (pulledSubsystemKeys.has(rule.configKey) || !project.resolveMissingSource) return [];
+      pulledSubsystemKeys.add(rule.configKey);
+      const added: Array<{ srcPath: string; objPath: string; flags: string[]; priority: number; tier: 'tier2-sdk' | 'user' | 'override' }> = [];
+      for (const candidates of rule.sourceGroups) {
+        if (candidates.some((c) => existingUnitIds.has(canonicalSourceIdentity(c)))) {
+          continue;
+        }
+        for (const cand of candidates) {
+          const normCand = normalizePosixPath(cand);
+          let bytes = workspace[normCand];
+          if (!bytes) {
+            const fetched = await project.resolveMissingSource(normCand).catch(() => null);
+            if (!fetched) continue;
+            bytes = toBytes(fetched);
+            workspace[normCand] = bytes;
+          }
+          const extraDefs = (rule.fallbackDefines ?? []).filter((flag) => {
+            const name = flag.replace(/^-D/, '').split('=')[0];
+            return !Object.prototype.hasOwnProperty.call(cfgRes.kconfigValues, name);
+          });
+          const unit = {
+            srcPath: normCand,
+            objPath: `build/obj/${normCand}.o`,
+            flags: [...commonFlags, ...extraDefs],
+            priority: 2,
+            tier: 'override' as const,
+          };
+          existingUnitIds.add(canonicalSourceIdentity(normCand));
+          enabledUnits.push(unit);
+          added.push(unit);
+          break;
+        }
+      }
+      if (added.length > 0) {
+        log(
+          `[sdk-fallback] ${reason}：已按需从上游 Zephyr 拉取 ${added.map((u) => u.srcPath.replace(/^workspace\//, '')).join(', ')} 现场编译并缓存。`
+        );
+      }
+      return added;
+    };
+
+    if (project.resolveMissingSource) {
+      for (const rule of ZEPHYR_OPTIONAL_SUBSYSTEM_RULES) {
+        const val = cfgRes.kconfigValues[rule.configKey];
+        const enabled = val === true || val === 'y' || (typeof val === 'number' && val !== 0);
+        if (!enabled) continue;
+        await pullAndRegisterZephyrSubsystem(rule, `Board SDK 未预编译 ${rule.configKey}`);
+      }
     }
 
     // 为用户源码统一应用默认 -g（0 字节 Flash 增量）、按需 debug: true (-Og) 及显式 optLevel 覆盖；
@@ -935,14 +1139,28 @@ export class MamboCompilerPipeline {
 
     // 阶段 3：链接（输出 zephyr.elf 与 zephyr.map）
     const tLink = performance.now();
-    const orderedObjects = enabledUnits
-      .map((u) => u.objPath)
-      .filter((p) => objectPaths.includes(p));
+    const buildLinkInputFiles = (objs: readonly string[]): Record<string, Uint8Array> => {
+      // 仅向 ld.lld 传入链接必需文件（链接脚本、.o、.a），避免把数千个 .c/.h 源码重复深拷贝进 WASI 内存树
+      const linkFiles: Record<string, Uint8Array> = {};
+      for (const objPath of objs) {
+        if (workspace[objPath]) linkFiles[objPath] = workspace[objPath];
+      }
+      for (const rawArc of manifest.tier1Archives) {
+        const arc = normalizePosixPath(rawArc);
+        if (workspace[arc]) linkFiles[arc] = workspace[arc];
+      }
+      for (const [p, bytes] of Object.entries(workspace)) {
+        if (p === cleanedLinkerPath || p === linkerPath || /\.(ld|cmd|a|o)$/i.test(p)) {
+          linkFiles[p] = bytes;
+        }
+      }
+      return linkFiles;
+    };
 
-    const lldArgs = [
+    const makeLldArgs = (objs: readonly string[]): string[] => [
       '-T',
       workspace[cleanedLinkerPath] ? cleanedLinkerPath : linkerPath,
-      ...orderedObjects,
+      ...objs,
       '--start-group',
       ...manifest.tier1Archives.map(normalizePosixPath),
       '--end-group',
@@ -951,28 +1169,65 @@ export class MamboCompilerPipeline {
       '-o',
       BUILD_OUTPUT_PATHS.zephyrElf,
     ];
+
+    let orderedObjects = enabledUnits
+      .map((u) => u.objPath)
+      .filter((p) => objectPaths.includes(p));
+    let lldArgs = makeLldArgs(orderedObjects);
     if (project.verbose) {
       log(`[LINK] ld.lld ${lldArgs.join(' ')}`);
     }
-    // 仅向 ld.lld 传入链接必需文件（链接脚本、.o、.a），避免把数千个 .c/.h 源码重复深拷贝进 WASI 内存树
-    const linkFiles: Record<string, Uint8Array> = {};
-    for (const objPath of orderedObjects) {
-      if (workspace[objPath]) linkFiles[objPath] = workspace[objPath];
-    }
-    for (const rawArc of manifest.tier1Archives) {
-      const arc = normalizePosixPath(rawArc);
-      if (workspace[arc]) linkFiles[arc] = workspace[arc];
-    }
-    for (const [p, bytes] of Object.entries(workspace)) {
-      if (
-        p === cleanedLinkerPath ||
-        p === linkerPath ||
-        /\.(ld|cmd|a|o)$/i.test(p)
-      ) {
-        linkFiles[p] = bytes;
+    let linkRes = await this.toolchain.runLld(lldArgs, buildLinkInputFiles(orderedObjects));
+
+    // 链接兜底回退：若仍报 undefined symbol 且命中已知 Zephyr 可选子系统前缀，按需补拉上游源码现场编译并重试链接一次
+    if ((linkRes.exitCode !== 0 || !linkRes.files[BUILD_OUTPUT_PATHS.zephyrElf]) && linkRes.stderr && project.resolveMissingSource) {
+      const missingSyms = extractUndefinedLinkSymbols(linkRes.stderr);
+      const fallbackUnits: Array<{ srcPath: string; objPath: string; flags: string[]; priority: number; tier: 'tier2-sdk' | 'user' | 'override' }> = [];
+      for (const rule of ZEPHYR_OPTIONAL_SUBSYSTEM_RULES) {
+        if (missingSyms.some((sym) => rule.symbolPrefixes.some((pfx) => sym.startsWith(pfx)))) {
+          const added = await pullAndRegisterZephyrSubsystem(
+            rule,
+            `链接缺少符号 (${missingSyms.find((sym) => rule.symbolPrefixes.some((pfx) => sym.startsWith(pfx)))})`
+          );
+          fallbackUnits.push(...added);
+        }
+      }
+      if (fallbackUnits.length > 0) {
+        let fallbackOk = true;
+        for (const job of fallbackUnits) {
+          const srcBytes = workspace[job.srcPath];
+          if (!srcBytes) {
+            fallbackOk = false;
+            break;
+          }
+          const cacheKey = await sha256Hex([job.srcPath, srcBytes, job.flags.join('\0'), configHash]);
+          let objBytes = await this.objectCache.get(cacheKey);
+          if (objBytes && !isValidArmElfObject(objBytes)) objBytes = null;
+          if (!objBytes) {
+            const cRes = await this.toolchain.runClang([...job.flags, '-c', job.srcPath, '-o', job.objPath], workspace);
+            if (cRes.exitCode !== 0 || !cRes.files[job.objPath]) {
+              fallbackOk = false;
+              if (cRes.stderr) log(`[CLANG FALLBACK ERROR ${job.srcPath}]\n${cRes.stderr.trim().slice(0, 600)}`);
+              break;
+            }
+            objBytes = cRes.files[job.objPath];
+            compiledCount++;
+            await this.objectCache.set(cacheKey, objBytes);
+          } else {
+            cachedCount++;
+          }
+          workspace[job.objPath] = objBytes;
+          objectPaths.push(job.objPath);
+        }
+        if (fallbackOk) {
+          orderedObjects = enabledUnits
+            .map((u) => u.objPath)
+            .filter((p) => objectPaths.includes(p));
+          lldArgs = makeLldArgs(orderedObjects);
+          linkRes = await this.toolchain.runLld(lldArgs, buildLinkInputFiles(orderedObjects));
+        }
       }
     }
-    const linkRes = await this.toolchain.runLld(lldArgs, linkFiles);
     stageTimesMs.link = Number((performance.now() - tLink).toFixed(2));
     if (linkRes.stderr) {
       log(`[LINK stderr]\n${linkRes.stderr.trim()}`);

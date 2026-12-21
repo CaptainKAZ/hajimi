@@ -259,6 +259,52 @@ function isKconfigEnabled(configKey: string, kconfig?: KconfigMap): boolean {
   return v === true || v === 'y' || v === 'm' || (typeof v === 'number' && v !== 0);
 }
 
+/**
+ * 轻量求值 CMake `if(...)` / `elseif(...)` 表达式：
+ * 仅对显式引用 `CONFIG_*`（含 `NOT` / `AND` / `OR`）的条件按 `kconfig` 严格求值；
+ * 其他未知 CMake 变量条件宽容返回 true，确保不误杀普通应用 CMakeLists 逻辑。
+ */
+function evaluateCmakeIfCondition(args: readonly string[], kconfig?: KconfigMap): boolean {
+  if (args.length === 0) return true;
+  const hasConfigToken = args.some((a) => /^CONFIG_[A-Za-z0-9_]+$/.test(a));
+  if (!hasConfigToken) return true;
+  let result: boolean | null = null;
+  let pendingOp: 'AND' | 'OR' | null = null;
+  let negate = false;
+  for (const raw of args) {
+    const upper = raw.toUpperCase();
+    if (upper === 'NOT') {
+      negate = !negate;
+      continue;
+    }
+    if (upper === 'AND' || upper === 'OR') {
+      pendingOp = upper;
+      continue;
+    }
+    let val: boolean;
+    if (/^CONFIG_[A-Za-z0-9_]+$/.test(raw)) {
+      val = isKconfigEnabled(raw, kconfig);
+    } else if (upper === 'OFF' || upper === 'FALSE' || raw === '0') {
+      val = false;
+    } else {
+      val = true;
+    }
+    if (negate) {
+      val = !val;
+      negate = false;
+    }
+    if (result === null) {
+      result = val;
+    } else if (pendingOp === 'OR') {
+      result = result || val;
+    } else {
+      result = result && val;
+    }
+    pendingOp = null;
+  }
+  return result ?? true;
+}
+
 function pushUnique(target: string[], item: string): void {
   if (!target.includes(item)) target.push(item);
 }
@@ -289,7 +335,38 @@ export function parseCMakeLists(content: string, options: CMakeParseOptions = {}
     vars.set('CMAKE_CURRENT_SOURCE_DIR', currentDir ? [currentDir] : ['.']);
     vars.set('CMAKE_CURRENT_LIST_DIR', currentDir ? [currentDir] : ['.']);
 
+    const ifStack: Array<{ parentActive: boolean; branchTaken: boolean; active: boolean }> = [];
+    const isBlockActive = (): boolean => ifStack.length === 0 || ifStack[ifStack.length - 1].active;
+
     for (const cmd of parseCommands(cmakeText)) {
+      if (cmd.name === 'if') {
+        const parentActive = isBlockActive();
+        const cond = parentActive && evaluateCmakeIfCondition(cmd.args, options.kconfig);
+        ifStack.push({ parentActive, branchTaken: cond, active: cond });
+        continue;
+      }
+      if (cmd.name === 'elseif' && ifStack.length > 0) {
+        const top = ifStack[ifStack.length - 1];
+        const cond =
+          top.parentActive && !top.branchTaken && evaluateCmakeIfCondition(cmd.args, options.kconfig);
+        top.active = cond;
+        if (cond) top.branchTaken = true;
+        continue;
+      }
+      if (cmd.name === 'else' && ifStack.length > 0) {
+        const top = ifStack[ifStack.length - 1];
+        top.active = top.parentActive && !top.branchTaken;
+        top.branchTaken = true;
+        continue;
+      }
+      if (cmd.name === 'endif' && ifStack.length > 0) {
+        ifStack.pop();
+        continue;
+      }
+      if (!isBlockActive()) {
+        continue;
+      }
+
       if (cmd.name === 'set' && cmd.args.length >= 1) {
         const varName = cmd.args[0];
         const rawVals = cmd.args.slice(1).filter((a) => a !== 'CACHE' && a !== 'FORCE' && a !== 'PARENT_SCOPE');
@@ -423,10 +500,28 @@ export function parseCMakeLists(content: string, options: CMakeParseOptions = {}
         continue;
       }
 
-      if (cmd.name === 'zephyr_include_directories') {
+      if (cmd.name === 'zephyr_include_directories' || cmd.name === 'zephyr_library_include_directories') {
         const items = expandTokenList(cmd.args, vars);
         for (const item of items) {
           pushUnique(includeDirs, resolvePath(currentDir, item));
+        }
+        continue;
+      }
+
+      if (cmd.name === 'add_subdirectory_ifdef' && cmd.args.length >= 2) {
+        const configKey = cmd.args[0];
+        if (!isKconfigEnabled(configKey, options.kconfig)) continue;
+        const subRaw = expandTokenList([cmd.args[1]], vars)[0];
+        if (!subRaw) continue;
+        const subDir = resolvePath(currentDir, subRaw);
+        pushUnique(subdirectories, subDir);
+        const subFile = subDir ? `${subDir}/CMakeLists.txt` : 'CMakeLists.txt';
+        if (options.readFile && !visitedFiles.has(subFile)) {
+          const subText = options.readFile(subFile);
+          if (subText !== undefined) {
+            visitedFiles.add(subFile);
+            processContent(subText, subDir, depth + 1);
+          }
         }
         continue;
       }

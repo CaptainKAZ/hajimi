@@ -76,6 +76,8 @@ export interface ReadOverlayFileOptions {
   fetchImpl?: typeof fetch;
   idbCache?: ZephyrTreeIdbCacheLike;
   repo?: string;
+  /** 允许在未先拉取 GitHub Trees 目录索引时，直接按 zephyrCommit 拉取 `zephyr/...` 上游单文件并缓存到 IndexedDB */
+  allowDirectUpstreamFetch?: boolean;
 }
 
 const DEFAULT_ZEPHYR_REPO = 'zephyrproject-rtos/zephyr';
@@ -740,13 +742,18 @@ export class ZephyrTreeOverlay {
     // 4. 二级 IndexedDB 缓存与按需 raw 拉取
     const upstream = this.upstreamNodes.get(canon);
     const commit = this.zephyrCommit;
-    if (!upstream || !commit) {
+    const directSubPath =
+      !upstream && opts?.allowDirectUpstreamFetch && canon.startsWith('zephyr/')
+        ? canon.slice('zephyr/'.length)
+        : undefined;
+    const subPath = upstream?.subPath ?? directSubPath;
+    if (!subPath || !commit) {
       return null;
     }
 
     const cache = opts?.idbCache ?? this.defaultIdbCache;
     try {
-      const idbBytes = await cache.getFile(commit, upstream.subPath);
+      const idbBytes = await cache.getFile(commit, subPath);
       if (idbBytes) {
         this.upstreamFileCache.set(canon, cloneBytes(idbBytes));
         return cloneBytes(idbBytes);
@@ -761,7 +768,7 @@ export class ZephyrTreeOverlay {
     }
 
     const repo = opts?.repo ?? DEFAULT_ZEPHYR_REPO;
-    const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(commit)}/${upstream.subPath}`;
+    const rawUrl = `https://raw.githubusercontent.com/${repo}/${encodeURIComponent(commit)}/${subPath}`;
     try {
       const resp = await fetchFn(rawUrl);
       if (!resp.ok) return null;
@@ -773,7 +780,7 @@ export class ZephyrTreeOverlay {
       }
       this.upstreamFileCache.set(canon, cloneBytes(bytes));
       try {
-        await cache.putFile(commit, upstream.subPath, bytes);
+        await cache.putFile(commit, subPath, bytes);
       } catch {
         // 静默忽略缓存写入失败
       }

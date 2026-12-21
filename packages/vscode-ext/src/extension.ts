@@ -452,25 +452,47 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   const resolveDiagnosticUri = (rawFile: string, fallbackApp: string): vscode.Uri | undefined => {
     const cleaned = rawFile.replace(/\\/g, '/').trim();
+    const normApp = fallbackApp.replace(/\\/g, '/').trim().replace(/^\/+|\/+$/g, '');
+    const hasAppPrefix = Boolean(normApp && normApp !== '.');
     const candidates: string[] = [];
+    const pushCandidate = (p: string) => {
+      const norm = normalizeMamboPath(p);
+      if (norm && !candidates.includes(norm)) candidates.push(norm);
+    };
+
     if (cleaned) {
-      const stripped = cleaned.replace(/^\/+/, '');
-      if (stripped.startsWith('workspace/mambo/')) {
-        candidates.push(stripped.slice('workspace/mambo/'.length));
-      } else if (stripped.startsWith('workspace/')) {
-        candidates.push(stripped.slice('workspace/'.length));
+      const stripped = cleaned.replace(/^\/+/, '').replace(/^\.\//, '');
+      // 构建阶段已剥离 appPrefix（如 samples/communication/plotter_demo/），优先还原应用相对路径
+      if (
+        hasAppPrefix &&
+        !stripped.startsWith(`${normApp}/`) &&
+        !stripped.startsWith('workspace/') &&
+        !stripped.startsWith('zephyr/') &&
+        !stripped.startsWith('modules/') &&
+        !stripped.startsWith('build/')
+      ) {
+        pushCandidate(`${normApp}/${stripped}`);
+        if (!stripped.includes('/')) {
+          pushCandidate(`${normApp}/src/${stripped}`);
+        }
       }
-      candidates.push(stripped);
-    } else if (fallbackApp) {
-      candidates.push(`${fallbackApp.replace(/^\/+|\/+$/g, '')}/src/main.c`);
+      if (stripped.startsWith('workspace/mambo/')) {
+        pushCandidate(stripped.slice('workspace/mambo/'.length));
+      } else if (stripped.startsWith('workspace/')) {
+        pushCandidate(stripped.slice('workspace/'.length));
+      }
+      pushCandidate(stripped);
+    } else if (hasAppPrefix) {
+      pushCandidate(`${normApp}/src/main.c`);
     }
+
     for (const c of candidates) {
-      if (fs.hasFile(c)) {
-        return vscode.Uri.parse(`${MAMBO_FS_SCHEME}:/${c}`);
+      if (fs.hasFile(c) || zephyrOverlay.stat(c)?.type === 'file') {
+        return fs.toUri(c);
       }
     }
     if (candidates[0]) {
-      return vscode.Uri.parse(`${MAMBO_FS_SCHEME}:/${candidates[0]}`);
+      return fs.toUri(candidates[0]);
     }
     return undefined;
   };
@@ -1338,6 +1360,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     }),
     hasJspi: () => getCoreAdapter()?.hasGdbJspi?.() ?? false,
     ensureBuiltElf: async (opts) => {
+      const normApp = normalizeMamboPath(opts.app);
+      const elfPath = 'build/zephyr/zephyr.elf';
+      const existingBuilt = getLastBuiltElf(normApp);
+      const existingElf =
+        (existingBuilt && existingBuilt.board === opts.board ? existingBuilt.elfBytes : undefined) ??
+        (terminal.getLastBuild()?.board === opts.board &&
+        normalizeMamboPath(terminal.getLastBuild()?.app ?? '') === normApp
+          ? terminal.getLastBuild()?.elfBytes
+          : undefined) ??
+        (fs.hasFile(elfPath) ? fs.readBinaryFile(elfPath) : undefined);
+      const currentDirty = getWorkspaceDirtySnapshot();
+      const existingElfFp = computeElfFingerprint(existingElf);
+
+      // 若刚刚已通过 Build & Flash 或上一次调试将同一份最新固件烧录进板子且源码未改动，
+      // 直接复用本地带 -g DWARF 符号的 ELF，跳过重复编译与重复擦写烧录，实现秒级进入 GDB。
+      const alreadySyncedOnTarget = Boolean(
+        !state.pristine &&
+          existingElf &&
+          existingElf.byteLength > 0 &&
+          lastFlashedFirmware &&
+          lastFlashedFirmware.app === normApp &&
+          lastFlashedFirmware.board === opts.board &&
+          lastFlashedFirmware.dirtySnapshot === currentDirty &&
+          (!lastFlashedFirmware.elfFingerprint || lastFlashedFirmware.elfFingerprint === existingElfFp)
+      );
+      if (alreadySyncedOnTarget && existingElf) {
+        return { elfBytes: existingElf, elfPath, flashed: false };
+      }
+
       ensurePrimaryTerminal();
       const parts = ['west', 'build', '-b', opts.board];
       if (opts.debug) parts.push('--debug');
@@ -1345,6 +1396,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         parts.push('--opt', state.optLevel);
         if (state.optAll) parts.push('--opt-all');
       }
+      if (state.tracing) parts.push('--tracing');
       if (state.extraOverlay.trim()) parts.push('--extra-dtc-overlay', state.extraOverlay.trim());
       if (state.extraConf.trim()) parts.push('--extra-conf', state.extraConf.trim());
       parts.push(opts.app);
@@ -1352,11 +1404,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       if (buildRes.exitCode !== 0) {
         throw new Error('调试前构建失败，请查看 HAJIMI West 终端错误输出。');
       }
+      let flashed = false;
       if (opts.flashBeforeDebug) {
         updateProbeStatusBar('flashing');
         try {
           const flashParts = ['west', 'flash', '--board', opts.board, '-r', opts.runner];
           if (state.swdSpeedKhz > 0) flashParts.push('--speed', formatSwdSpeedArg(state.swdSpeedKhz));
+          if (!state.flashVerify) flashParts.push('--no-verify');
           // Web GDB Launch 前置门禁已弹出断电确认模态框，此处免重复弹出第二次
           const flashRes = await arbiter.withPowerDisconnectedConfirmed(() =>
             terminal.runCommand(flashParts.join(' '), true)
@@ -1369,17 +1423,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
                 : '调试前烧录失败，请检查 ST-Link / CMSIS-DAP 连接与授权状态。'
             );
           }
+          flashed = true;
         } finally {
           updateProbeStatusBar(debugSessionActive ? 'debugging' : 'idle');
         }
       }
-      const elfPath = 'build/zephyr/zephyr.elf';
       const elfBytes = terminal.getLastBuild()?.elfBytes ?? fs.readBinaryFile(elfPath);
       if (elfBytes && elfBytes.byteLength > 0) {
-        const normApp = normalizeMamboPath(opts.app);
-        lastBuiltElfByApp.set(normApp, { elfBytes, app: normApp, board: opts.board });
+        lastBuiltElfByApp.set(normApp, { elfBytes, app: normApp, board: opts.board, tracing: state.tracing });
       }
-      return { elfBytes, elfPath };
+      return { elfBytes, elfPath, flashed };
     },
     openRspSession: async (opts) => {
       const core = getCoreAdapter();

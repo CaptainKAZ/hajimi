@@ -28,6 +28,8 @@ export interface ConfigCodegenInput {
   prjConf: string;
   /** 额外 conf 片段（可选） */
   extraConf?: string;
+  /** 可选：工作区 Kconfig 源码（用于确定性合并回退时自动展开 select 链与 default 宏） */
+  kconfigSources?: Record<string, string>;
   /** 额外参与指纹的头文件或 bindings 摘要（可选） */
   extraFingerprintParts?: readonly string[];
 }
@@ -142,10 +144,145 @@ export function parseDotConfig(dotConfig: string): KconfigMap {
   return map;
 }
 
+interface ParsedKconfigRule {
+  symbol: string;
+  guard?: string;
+  selects: string[];
+  defaultValue?: string;
+}
+
+/** 少量 Zephyr 上游基础库的内置 select / default 规则（当工作区不含 zephyr 自身 Kconfig 时生效） */
+const BUILTIN_KCONFIG_SELECTS: Record<string, readonly string[]> = {
+  CONFIG_UART_INTERFACE: ['CONFIG_NET_BUF', 'CONFIG_RING_BUFFER'],
+  CONFIG_USB_BULK_INTERFACE: ['CONFIG_ARES_COMM_LIB', 'CONFIG_NET_BUF'],
+  CONFIG_PLOTTER: ['CONFIG_ARES_COMM_LIB', 'CONFIG_UART_INTERFACE', 'CONFIG_ARES_PLOTTER_PROTOCOL'],
+};
+
+const BUILTIN_KCONFIG_DEFAULTS: ReadonlyArray<{ guard: string; key: string; value: string }> = [
+  { guard: 'CONFIG_NET_BUF', key: 'CONFIG_NET_BUF_LOG_LEVEL', value: '3' },
+  { guard: 'CONFIG_NET_BUF', key: 'CONFIG_NET_BUF_ALIGNMENT', value: '0' },
+  { guard: 'CONFIG_UART_INTERFACE', key: 'CONFIG_ARES_UART_THREAD_STACK_SIZE', value: '1024' },
+  { guard: 'CONFIG_UART_INTERFACE', key: 'CONFIG_ARES_UART_LOG_LEVEL', value: '3' },
+  { guard: 'CONFIG_ARES_PLOTTER_PROTOCOL', key: 'CONFIG_ARESPLOT_FREQ', value: '500' },
+  { guard: 'CONFIG_ARES_PLOTTER_PROTOCOL', key: 'CONFIG_ARESPLOT_MAX_VARS_TO_MONITOR', value: '10' },
+  { guard: 'CONFIG_ARES_PLOTTER_PROTOCOL', key: 'CONFIG_ARESPLOT_SHARED_BUFFER_SIZE', value: '256' },
+];
+
+function parseKconfigSelectsAndDefaults(kconfigSources?: Record<string, string>): ParsedKconfigRule[] {
+  if (!kconfigSources) return [];
+  const rules: ParsedKconfigRule[] = [];
+  for (const text of Object.values(kconfigSources)) {
+    if (!text) continue;
+    const ifStack: string[] = [];
+    let current: ParsedKconfigRule | null = null;
+    for (const rawLine of text.split(/\r?\n/)) {
+      const noComment = rawLine.replace(/#.*$/, '');
+      const trimmed = noComment.trim();
+      if (!trimmed) continue;
+
+      const mIf = /^if\s+([A-Za-z0-9_]+)\b/.exec(trimmed);
+      if (mIf) {
+        current = null;
+        const sym = mIf[1].startsWith('CONFIG_') ? mIf[1] : `CONFIG_${mIf[1]}`;
+        ifStack.push(sym);
+        continue;
+      }
+      if (/^endif\b/.test(trimmed)) {
+        current = null;
+        ifStack.pop();
+        continue;
+      }
+      const mCfg = /^(?:menu)?config\s+([A-Za-z0-9_]+)\b/.exec(trimmed);
+      if (mCfg) {
+        const sym = mCfg[1].startsWith('CONFIG_') ? mCfg[1] : `CONFIG_${mCfg[1]}`;
+        current = {
+          symbol: sym,
+          guard: ifStack.length > 0 ? ifStack[ifStack.length - 1] : undefined,
+          selects: [],
+        };
+        rules.push(current);
+        continue;
+      }
+      if (!current) continue;
+      const mSel = /^select\s+([A-Za-z0-9_]+)\b/.exec(trimmed);
+      if (mSel) {
+        const target = mSel[1].startsWith('CONFIG_') ? mSel[1] : `CONFIG_${mSel[1]}`;
+        if (!current.selects.includes(target)) current.selects.push(target);
+        continue;
+      }
+      const mDef = /^default\s+("[^"]*"|0x[0-9a-fA-F]+|-?\d+)(?:\s|$)/.exec(trimmed);
+      if (mDef && current.defaultValue === undefined && !/\bif\b/.test(trimmed)) {
+        current.defaultValue = mDef[1];
+      }
+    }
+  }
+  return rules;
+}
+
+/**
+ * 在确定性增量合并回退中展开 Kconfig 的 `select` 依赖链与数值/字符串 `default` 默认宏，
+ * 绝不覆写用户或板卡基准已显式设置的配置项。
+ */
+export function expandKconfigSelectsAndDefaults(
+  overrides: Map<string, string | false>,
+  baseKconfig: KconfigMap,
+  kconfigSources?: Record<string, string>
+): void {
+  const parsedRules = parseKconfigSelectsAndDefaults(kconfigSources);
+  const isEnabled = (key: string): boolean => {
+    if (overrides.has(key)) {
+      const v = overrides.get(key);
+      return v !== false && v !== 'n' && v !== '0';
+    }
+    const bv = baseKconfig[key];
+    return bv === true || bv === 'y' || (typeof bv === 'number' && bv !== 0);
+  };
+  const isDefined = (key: string): boolean =>
+    overrides.has(key) || Object.prototype.hasOwnProperty.call(baseKconfig, key);
+
+  // 迭代不动点展开 select 链（最多 6 轮）
+  for (let round = 0; round < 6; round++) {
+    let changed = false;
+    for (const [src, targets] of Object.entries(BUILTIN_KCONFIG_SELECTS)) {
+      if (!isEnabled(src)) continue;
+      for (const t of targets) {
+        if (!isEnabled(t) && overrides.get(t) !== false) {
+          overrides.set(t, 'y');
+          changed = true;
+        }
+      }
+    }
+    for (const rule of parsedRules) {
+      if (!isEnabled(rule.symbol)) continue;
+      for (const t of rule.selects) {
+        if (!isEnabled(t) && overrides.get(t) !== false) {
+          overrides.set(t, 'y');
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+
+  // 补齐已启用作用域内缺失的 default 宏（仅当基准与用户均未显式定义）
+  for (const rule of parsedRules) {
+    if (rule.defaultValue === undefined) continue;
+    if (rule.guard && !isEnabled(rule.guard)) continue;
+    if (!isDefined(rule.symbol)) {
+      overrides.set(rule.symbol, rule.defaultValue);
+    }
+  }
+  for (const def of BUILTIN_KCONFIG_DEFAULTS) {
+    if (isEnabled(def.guard) && !isDefined(def.key)) {
+      overrides.set(def.key, def.value);
+    }
+  }
+}
+
 /**
  * 确定性增量合并回退：
  * 在未注入外部 Pyodide Worker 时，基于 SDK 基准生成文件合并用户 prj.conf / extraConf 与 app.overlay / extraOverlay，
- * 更新 `.config`、`autoconf.h` 与 `zephyr.dts`，保证无网络或轻量浏览器下也能继续编译并透明检视变更。
+ * 并自动展开工作区 Kconfig 的 select 链与默认宏，保证无网络或轻量浏览器下也能继续编译并透明检视变更。
  */
 export function applyDeterministicConfigMerge(
   baseline: ConfigCodegenArtifacts,
@@ -176,6 +313,8 @@ export function applyDeterministicConfigMerge(
       }
     }
   }
+
+  expandKconfigSelectsAndDefaults(overrides, baseline.kconfigValues, input.kconfigSources);
 
   // 合并 .config
   const dotLines = baseline.dotConfig ? baseline.dotConfig.split(/\r?\n/) : [];

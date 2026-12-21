@@ -60,7 +60,7 @@ export interface MamboGdbDebugDeps {
     debug: boolean;
     flashBeforeDebug?: boolean;
     runner: FlashRunnerId;
-  }): Promise<{ elfBytes: Uint8Array; elfPath: string }>;
+  }): Promise<{ elfBytes: Uint8Array; elfPath: string; flashed?: boolean }>;
   /** 连接物理调试器并创建 RSP 会话 */
   openRspSession(opts: {
     board: SupportedBoardId;
@@ -968,7 +968,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       const requestedElfPath = normalizeMamboPath(
         config.program ?? config.elfPath ?? DEFAULT_ELF_WORKSPACE_PATH
       );
-      const elfBytes = await this.loadOrBuildElf({
+      const { elfBytes, flashed } = await this.loadOrBuildElf({
         board,
         app,
         runner,
@@ -976,8 +976,8 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         buildBeforeDebug: Boolean(config.buildBeforeDebug),
         flashBeforeDebug: Boolean(config.flashBeforeDebug),
       });
-      // 若刚刚完成烧录并释放探针，等待 150ms 让 WinUSB 接口与刚复位的 MCU 时钟稳定再附着 GDB RSP
-      if (config.flashBeforeDebug) {
+      // 仅当刚刚真实执行了烧录并释放探针时，等待 150ms 让 WinUSB 接口与刚复位的 MCU 时钟稳定再附着 GDB RSP
+      if (flashed) {
         await new Promise((resolve) => setTimeout(resolve, 150));
       }
 
@@ -1086,8 +1086,6 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
       // (6) 标准 GDB/MI3 初始化序列
       await this.sendMiCommand('-gdb-set mi-async on');
       await this.sendMiCommand('-gdb-set pagination off');
-      // GDB 17+ 推荐直接使用 mi-async（target-async 为已弃用别名）
-      await this.sendMiCommand('-gdb-set mi-async on').catch(() => undefined);
       await this.sendMiCommand('-target-select remote /dev/remote');
 
       if (!isAttach) {
@@ -1166,7 +1164,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     requestedElfPath: string;
     buildBeforeDebug: boolean;
     flashBeforeDebug: boolean;
-  }): Promise<Uint8Array> {
+  }): Promise<{ elfBytes: Uint8Array; flashed: boolean }> {
     const hasExisting = this.deps.fs.hasFile(opts.requestedElfPath);
     if (
       (opts.buildBeforeDebug || opts.flashBeforeDebug || !hasExisting) &&
@@ -1184,12 +1182,21 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         runner: opts.runner,
       });
       if (built.elfBytes && built.elfBytes.byteLength > 0) {
-        return built.elfBytes;
+        if (built.flashed === false && opts.flashBeforeDebug) {
+          this.emitOutput(
+            'console',
+            `[HAJIMI GDB] 检测到板内固件已是最新 (${opts.app} / ${opts.board})，直接复用本地 ELF 跳过重复编译与烧录。\n`
+          );
+        }
+        return {
+          elfBytes: built.elfBytes,
+          flashed: built.flashed ?? Boolean(opts.flashBeforeDebug),
+        };
       }
     }
 
     if (this.deps.fs.hasFile(opts.requestedElfPath)) {
-      return this.deps.fs.readBinaryFile(opts.requestedElfPath);
+      return { elfBytes: this.deps.fs.readBinaryFile(opts.requestedElfPath), flashed: false };
     }
 
     throw new Error(

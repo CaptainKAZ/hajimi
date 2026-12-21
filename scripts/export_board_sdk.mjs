@@ -1202,6 +1202,19 @@ function isCompleteArmRelocatableElf(buf) {
   return true;
 }
 
+async function inferOptionalWhenAll(sourceVirtual) {
+  if (/\/zephyr\/(?:lib\/net_buf|subsys\/net)\/buf(?:_simple)?\.c$/.test(sourceVirtual)) {
+    return ['CONFIG_NET_BUF'];
+  }
+  if (/\/zephyr\/lib\/os\/ring_buffer\.c$/.test(sourceVirtual)) {
+    return ['CONFIG_RING_BUFFER'];
+  }
+  if (/\/zephyr\/lib\/crc\/[^/]+\.c$/.test(sourceVirtual)) {
+    return ['CONFIG_CRC'];
+  }
+  return undefined;
+}
+
 async function main() {
   if (process.argv[2] === '--prewarm-batch' && process.argv[3]) {
     await runPrewarmBatch(process.argv[3]);
@@ -1281,12 +1294,14 @@ async function main() {
     const flagsHash = sha256Hex(
       Buffer.from(JSON.stringify({ flags, defines, includes, forceIncludes })),
     ).slice(0, 16);
+    const whenAll = inferOptionalWhenAll(e.sourceVirtual);
     return {
       source: e.sourceVirtual,
       objName: `${sha256Hex(Buffer.from(e.sourceVirtual)).slice(0, 16)}.o`,
       flags: [...flags, ...forceIncludes],
       defines,
       includes,
+      ...(whenAll ? { whenAll } : {}),
       flagsHash,
       outputReal: e.outputReal,
     };
