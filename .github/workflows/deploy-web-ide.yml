@@ -253,7 +253,7 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/bundle"
           tar -C "$RUNNER_TEMP/pages-dist" -czf "$RUNNER_TEMP/bundle/site.tar.gz" .
-          cp "$RUNNER_TEMP"/vsix-out/{*.vsix,SHA256SUMS.txt} "$RUNNER_TEMP/bundle/"
+          cp "$RUNNER_TEMP"/vsix-out/{*.vsix,hajimi-cli.tgz,SHA256SUMS.txt} "$RUNNER_TEMP/bundle/"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -352,6 +352,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           make_latest: false
+          fail_on_unmatched_files: true
           tag_name: ${{ env.VSIX_RELEASE_TAG }}
           name: HAJIMI VS Code Extensions & CLI (Latest)
           body: |
@@ -388,4 +389,4 @@ jobs:
             --target "$SOURCE_SHA" --prerelease --latest=false \
             --title "HAJIMI Web IDE ${CHANNEL^^} · ${SOURCE_SHA:0:8}" \
             --notes "Source: $SOURCE_SHA. Shared Alpha/Beta preview: ${SITE}preview/" \
-            "$RUNNER_TEMP/preview.tar.gz" "$RUNNER_TEMP"/vsix-out/{*.vsix,SHA256SUMS.txt}
+            "$RUNNER_TEMP/preview.tar.gz" "$RUNNER_TEMP"/vsix-out/{*.vsix,hajimi-cli.tgz,SHA256SUMS.txt}
