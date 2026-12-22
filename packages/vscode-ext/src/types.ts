@@ -368,6 +368,8 @@ export interface SidebarBuildState {
     currentUrl?: string;
   };
   sdkOverrideCount?: number;
+  appVersion?: string;
+  buildCommit?: string;
   githubLogin?: string;
   githubAuthSource?: 'pat' | 'vscode-oauth';
 }

@@ -331,6 +331,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     offlineReady: false,
     pwaIncludeFullSdk: true,
     sdkOverrideCount: 0,
+    appVersion:
+      typeof (context.extension?.packageJSON as { version?: unknown } | undefined)?.version === 'string'
+        ? String((context.extension?.packageJSON as { version?: string }).version)
+        : '1.0.0',
+    buildCommit: '',
   };
 
   const formatSwdSpeedArg = (khz: number): string =>
@@ -3603,6 +3608,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     expectedEntries: number;
     persisted: boolean;
     updateAvailable: boolean;
+    buildCommit: string;
   } | null> => {
     if (typeof BroadcastChannel !== 'function') return null;
     const id = `pwa-status-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -3615,6 +3621,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         expectedEntries: number;
         persisted: boolean;
         updateAvailable: boolean;
+        buildCommit: string;
       } | null) => {
         if (settled) return;
         settled = true;
@@ -3634,6 +3641,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             expectedEntries: typeof msg.expectedEntries === 'number' ? msg.expectedEntries : 0,
             persisted: Boolean(msg.persisted),
             updateAvailable: Boolean(msg.updateAvailable),
+            buildCommit: typeof msg.buildCommit === 'string' ? msg.buildCommit : '',
           });
         };
         ch.postMessage({
@@ -3686,6 +3694,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     state.pwaExpectedEntries = st.expectedEntries;
     state.pwaPersisted = st.persisted;
     state.pwaUpdateAvailable = st.updateAvailable;
+    if (st.buildCommit) {
+      state.buildCommit = st.buildCommit;
+    }
     sidebarRef?.pushState();
   };
 

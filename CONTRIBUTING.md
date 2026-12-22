@@ -51,7 +51,8 @@ MAMBO_REPO_ROOT=/path/to/mambo npm test
 ## CI / CD 流水线说明
 
 - **PR 门禁（`HAJIMI CI`，~40 秒）**：供应链洁净度校验 → 三包 `tsc --noEmit` + `esbuild` 构建 → `vscode-ext` 与 `core` 全量单元测试。
-- **自动部署（`Deploy HAJIMI Web IDE`）**：合入 `main` 后自动组装静态站点发布至 `https://captainkaz.github.io/hajimi/` 并更新 `vscode-ext-latest` VSIX Release；支持手动 `workflow_dispatch` 发布 `alpha` / `beta` 预览至 `/preview/`。
+- **自动部署（`Deploy HAJIMI Web IDE`）**：合入 `main` 后自动组装静态站点发布至 `https://captainkaz.github.io/hajimi/` 并更新 `vscode-ext-latest` VSIX/CLI Release；支持手动 `workflow_dispatch` 发布 `alpha` / `beta` 预览至 `/preview/`。
+- **语义化版本发布（`Release Please`）**：基于 Conventional Commits（`feat:` 升次版本、`fix:` 升补丁、`feat!:` 升主版本），合入 `main` 后自动维护 Release PR 与 `CHANGELOG.md` 并同步更新根与三子包 `package.json` 版本号；合并 Release PR 后自动打 `vX.Y.Z` tag、创建正式 GitHub Release 并附带构建上传 `hajimi-vscode-vX.Y.Z.vsix`、`serial-plotter-vscode.vsix`、`hajimi-cli-vX.Y.Z.tgz` 与 `SHA256SUMS.txt`。
 - **预编译 Board SDK 分离机制**：
   - `CaptainKAZ/hajimi` 提供可复用工作流 `.github/workflows/export-board-sdk.yml` 并托管 `wasm-toolchain-v1`、`vscode-ext-latest` 与 Pages；
   - `ttwards/mambo` 仅用 15 行工作流在 `west.yml` / `boards/**` / `drivers/**` 变更时调用该可复用工作流，将三板卡 `web-sdk-latest` Release 直接发布在 `ttwards/mambo` 下，由 HAJIMI 消费。

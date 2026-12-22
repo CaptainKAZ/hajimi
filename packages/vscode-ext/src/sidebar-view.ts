@@ -671,6 +671,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       <div class="badge badge-sub" id="probePwaBadge">
         <span id="probePwaText">离线 PWA: 在线</span><span id="sdkOverrideBadge" class="badge-accent" hidden></span>
       </div>
+      <div class="badge badge-sub" id="versionBadge">HAJIMI v1.0.0</div>
     </div>
     <p class="motto">You launch a thousand Chromium instances every day &mdash; how about you make sure this is one of them?</p>
   </div>
@@ -706,6 +707,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       pwaPrecacheFill: document.getElementById('pwaPrecacheFill'),
       pwaPrecacheUrl: document.getElementById('pwaPrecacheUrl'),
       sdkOverrideBadge: document.getElementById('sdkOverrideBadge'),
+      versionBadge: document.getElementById('versionBadge'),
       githubBar: document.getElementById('githubBar'),
       githubStatusText: document.getElementById('githubStatusText'),
       githubAuthBtn: document.getElementById('githubAuthBtn'),
@@ -908,6 +910,17 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       } else {
         els.sdkOverrideBadge.textContent = '';
         els.sdkOverrideBadge.hidden = true;
+      }
+      if (els.versionBadge) {
+        const ver = typeof st.appVersion === 'string' && st.appVersion.trim() ? st.appVersion.trim() : '1.0.0';
+        const shortSha =
+          typeof st.buildCommit === 'string' && st.buildCommit.trim()
+            ? st.buildCommit.trim().slice(0, 7)
+            : '';
+        els.versionBadge.textContent = shortSha ? 'HAJIMI v' + ver + ' · ' + shortSha : 'HAJIMI v' + ver;
+        els.versionBadge.title = shortSha
+          ? 'HAJIMI v' + ver + ' (build commit ' + st.buildCommit + ')'
+          : 'HAJIMI v' + ver;
       }
       if (els.githubBar && els.githubStatusText && els.githubAuthBtn) {
         const ghLogin = typeof st.githubLogin === 'string' ? st.githubLogin.trim() : '';
