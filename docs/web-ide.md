@@ -5,7 +5,7 @@
 
 HAJIMI Web IDE 是基于官方 `vscode-web` standalone、纯静态 Wasm 工具链（Clang + LLD Unified `llvm-driver`）与双独立 VS Code Web 扩展构建的零安装浏览器端机器人研发环境：
 
-- **`captainkaz.hajimi-vscode`**：`hajimi-fs` 虚拟/本地混合文件系统、两级懒加载 Zephyr/HAL 只读树与 SDK Override 闭环、`web-tree-sitter` 7 大 C LSP 与 WASI `.clang-format`、三层透明 Board SDK 加载、Wasm 增量编译、WebUSB/WebHID 多探针原子烧录、浏览器原生 Web GDB 17.2 / CMSIS-SVD 调试、Google Perfetto / SEGGER SystemView 三模实时追踪、7 大原生嵌入式诊断工作台、无 COI 纯离线 PWA 壳、`HAJIMI West` 终端与 **35 工具** MCP 路由器。
+- **`captainkaz.hajimi-vscode`**：`hajimi-fs` 虚拟/本地混合文件系统、两级懒加载 Zephyr/HAL 只读树与 SDK Override 闭环、`web-tree-sitter` 7 大 C LSP 与 WASI `.clang-format`、三层透明 Board SDK 加载、Wasm 增量编译、WebUSB/WebHID 多探针原子烧录、浏览器原生 Web GDB 17.2 / CMSIS-SVD 调试、Google Perfetto / SEGGER SystemView 三模实时追踪、原生嵌入式诊断工作台、无 COI 纯离线 PWA 壳、`HAJIMI West` 终端与 **37 工具** MCP 路由器。
 - **`captainkaz.serial-plotter-vscode`**：ARES Plotter 原生多标签示波器，支持串口 AresPlot、SEGGER RTT、SWD 符号观测、RPN 虚拟数学轴与双时基抗抖动 FFT 分析。
 
 <p align="center">
@@ -15,7 +15,7 @@ HAJIMI Web IDE 是基于官方 `vscode-web` standalone、纯静态 Wasm 工具�
 | 分区 | 对应组件 | 主要作用 |
 | :-: | :--- | :--- |
 | **左侧活动栏** | Explorer / Mambo / Plotter / Run & Debug | 快速切换文件浏览器（含 Zephyr/HAL 懒加载只读树与 `SDK`/`RO`/`OVR` 教学角标）、Mambo 快捷面板与 Live Watch、ARES Plotter 示波器、Web GDB / CMSIS-SVD 外设树与源代码管理 |
-| **左侧侧边栏** | `hajimi.sidebar` + `hajimi.liveWatch` | 精简主区选择 `App` / `Board` / `Runner` / `SWD 频率` 及高频开关；折叠区集中承载「诊断分析与赛场工具」（10 个一键直达按钮）与「高级构建与硬件设置」；底部实时显示工作区/探针/离线 PWA/SDK 覆写徽章；下方紧接非停核 `Live Watch (SWD)` 实时变量表 |
+| **左侧侧边栏** | `hajimi.sidebar`（Control Panel） | 主区提供工程入口（`新建 App` / `导入 GitHub` / `本地目录` / `登录` / `Commit & PR`）、`App` / `Board` / `Runner` / `SWD 频率` 及高频开关、构建烧录与调试观测按钮、探针状态条（`切换` / `释放`）和 `连接 LLM Agent（复制接入引导）`；下方 3 个折叠区分别承载 **「静态分析与配置（不占探针）」**、**「规范检查与赛场工具」** 与 **「高级构建与硬件设置」**；底部实时显示工作区/离线 PWA/SDK 覆写徽章（`Live Watch`、`Registers`、`Peripherals (SVD)` 位于 `Run and Debug` 侧边栏，`Hex Memory` 与 `RTOS Threads` 位于下边栏 Debug 专属面板） |
 | **主编辑区** | 标准 Zephyr 工作区 / 原生分析 Tab | 完整 C/DTS 代码编辑（含 Tree-sitter 7 大 LSP、`.clang-format` 格式化与 `Problems` 精准跳转），同屏承载 Build Analyzer、Pinout & DTS、Menuconfig、Hex Memory、Crash Inspector、Target Console、ARES Plotter 示波器与同源 Google Perfetto UI (`v60.0`) |
 | **底部终端** | `HAJIMI West` 终端 | 交互式 POSIX 沙盒 + Wasm ARM `binutils` + 按需 Pyodide `python3`；覆盖 `west build/flash/debug/trace/analyze/pinout/menuconfig/console/probe/repro/format/override`，支持 `↑`/`↓` 命令历史与完整行内光标编辑 |
 
@@ -40,7 +40,7 @@ flowchart TB
       GDBEXT["Web GDB 17.2 DAP & CMSIS-SVD 外设视图"]
       PERFETTO["Perfetto Trace View (同源 Google Perfetto UI v60.0)"]
       ARB["HardwareArbiter (全局互斥锁 + Level 0/1/2 安全门禁)"]
-      MCP["MamboMcpRouter (6 大域 35 工具)"]
+      MCP["MamboMcpRouter (6 大域 37 工具)"]
     end
 
     subgraph ExtPlotter["扩展 2: captainkaz.serial-plotter-vscode"]
@@ -178,7 +178,7 @@ flowchart LR
 
 首次访问时，Web IDE 自动加载同源种子包 `assets/workspace-seed.json.gz`（由当前仓库 commit 生成，自动排除 `.git`、`build`、`node_modules` 与产物目录）。
 
-在支持 File System Access API 的桌面端 Chrome / Edge 中，点击左侧 **Mambo 快捷面板** 中的 **打开本地文件夹** 按钮（页面顶部会弹出授权确认条，点击即可触发系统目录选择器），即可直接挂载本地 Mambo 仓库：
+在支持 File System Access API 的桌面端 Chrome / Edge 中，点击左侧 **`Control Panel`** 顶部的 **`本地目录`** 按钮（页面顶部会弹出授权确认条，点击即可触发系统目录选择器），即可直接挂载本地 Mambo 仓库：
 - 所有源码修改即时写回磁盘，与本地 Git / VS Code 桌面版无缝协作；
 - 仅在内存中维护构建缓存与临时产物，不污染源码树。
 
@@ -199,21 +199,26 @@ flowchart LR
 
 ### 2.4 快捷操作面板 vs 标准 Zephyr 工作区
 
-- **快捷操作面板（`hajimi.sidebar`）与 `Live Watch (SWD)`（`hajimi.liveWatch`）**：`HAJIMI` 侧边栏容器包含主控制面板 `hajimi.sidebar`（分为**精简主区**、默认折叠的 **「诊断分析与赛场工具」**、默认折叠的 **「高级构建与硬件设置」** 以及底部状态徽章）和紧随其下的非停核实时变量监视表 `Live Watch (SWD)`：
-  - **精简主区**：提供 `App`（应用目录）、`Board`（目标板卡）、**`Runner` 与 `SWD 频率` 双列布局**（`Runner` 支持 `stlink` / `cmsis-dap`，切换 `dm_mc02` 自动联动 `cmsis-dap`；`SWD 频率` 支持 `Auto (1.8M/4M)` / `4 MHz` / `1.8 MHz (稳健)` / `950 kHz` / `480 kHz` / `240 kHz` / `125 kHz`，统一作用于烧录、Web GDB 调试、Perfetto 追踪与 Fault 诊断）、4 个高频开关（`--pristine`、`--debug`、`-v`、`Tracing (SystemView SDK)`）以及 12 个核心一键按钮（`Build & Flash`、`West Build`、`West Flash`、`Debug (F5)`、**`Perfetto Trace`**、`RTT Plotter`、`Fault 诊断`、`Pre-commit`、`Commit & PR`、`构建检视 (Dry-Run)`、`导入外部仓库`、`打开本地文件夹`）。
+- **快捷操作面板（`hajimi.sidebar` / `Control Panel`）与调试专属面板**：`HAJIMI` 活动栏容器承载主控制面板 `hajimi.sidebar`（分为**主区**与 3 个默认折叠的分区：**「静态分析与配置（不占探针）」**、**「规范检查与赛场工具」**、**「高级构建与硬件设置」**，底部附实时状态徽章）；而 `Live Watch (SWD)`、`Registers`、`Peripherals (SVD)` 位于 `Run and Debug` 侧边栏，`Hex Memory` 与 `RTOS Threads` 位于下边栏面板（激活 Web GDB 调试会话时自动关联当前目标）：
+  - **主区**：
+    - **工程与协作**：`App`（应用目录）及快捷行（`新建 App`、`导入 GitHub`、`本地目录`），GitHub 登录状态条（`登录`、`Commit & PR`）；
+    - **目标与编译选项**：`Board`（目标板卡）、**`Runner` 与 `SWD 频率` 双列布局**（`Runner` 支持 `stlink` / `cmsis-dap`，切换 `dm_mc02` 自动联动 `cmsis-dap`；`SWD 频率` 支持 `Auto (1.8M/4M)` / `4 MHz` / `1.8 MHz (稳健)` / `950 kHz` / `480 kHz` / `240 kHz` / `125 kHz`，统一作用于烧录、Web GDB 调试、Perfetto 追踪与 Fault 诊断）以及 4 个高频开关（`--pristine`、`--debug`、`-v`、`Tracing (SystemView SDK)`）；
+    - **构建与烧录 / 调试与实时观测**：`Build & Flash`、`West Build`、`West Flash`、`Debug (F5)`、`RTT Plotter`、`Perfetto Trace`、`Crash Inspector`，紧接探针状态条（含多探针 **`切换`** 与 **`释放`** 按钮）以及一键 **`连接 LLM Agent（复制接入引导）`** 按钮（复制后弹出原文核对气泡防提示词注入）。
     - **`--pristine`（简写 `-p`，纯净重编）**：清理上一次增量编译缓存后从头编译。仅改 `.c` / `.h` 业务代码时不勾选（走增量 `.o` 缓存最快）；修改 `prj.conf` / `.overlay` / `CMakeLists.txt` 或切换板卡时勾选。勾选 `--pristine` 仅清空应用与覆写增量缓存（`ObjectCache.clearIncremental()`），**保留只读板卡 SDK 预热基线（`prewarm:*`）**，纯净重编约 0.5~1 秒即可完成。
     - **`--debug`（调试优化级别）**：默认构建已对用户源码附带 `-g`（零 Flash 增量）；勾选 `--debug`（或执行 `west build --debug`）会将用户源码优化等级切换为 `-Og -g`，避免变量被优化折叠（`<optimized out>`），提供精准单步体验。
     - **`-v`（详细模式）**：打印每个编译单元（`[CACHE HIT]` / `[WASI CLANG]`）及链接步骤的完整命令行。
     - **`Tracing (SystemView SDK)`**：勾选后（或执行 `west build --tracing`）优先链接预编译的 `<board>-tracing` Board SDK（内置 `CONFIG_SEGGER_SYSTEMVIEW=y`），用于 Mode C SystemView RTT 纳秒级中断与任务调度追踪，并与标准 SDK 缓存隔离。
-  - **折叠区「诊断分析与赛场工具」（10 个一键直达按钮）**：
-    - `Build Analyzer`（固件 Flash/SRAM 分区与 Treemap 体积分析）、`Pinout & DTS`（板卡引脚复用与 DMA 冲突检视）、`Menuconfig`（浏览器可视化 Kconfig 编辑与热重生成）、`Hex Memory`（十六进制实时内存查看与安全编辑）、`Crash Inspector`（HardFault 异常栈帧还原与 Backtrace）、`Target Console`（目标板彩色日志与 Zephyr Shell 控制台）、`多探针切换`（多台 ST-Link / CMSIS-DAP 序列号别名管理与绑定）、`分享现场包`（导出 `.mambo-repro.json` 或 `?repro=` 短链）、`导入现场包`（SHA-256 校验与 Diff 确认还原）、`离线 PWA 预缓存`（一键下载工具链与 SDK 供无网赛场使用）。
+  - **折叠区「静态分析与配置（不占探针）」（4 个按钮）**：
+    - `Build Analyzer`（固件 Flash/SRAM 分区与 Treemap 体积分析）、`Pinout & DTS`（真实物理封装 UFBGA176 / LQFP100 引脚复用与 DMA 冲突检视）、`Menuconfig`（浏览器可视化 Kconfig 编辑与热重生成）、`构建检视 (Dry-Run)`（预览编译参数与源文件清单而不实际编译）。
+  - **折叠区「规范检查与赛场工具」（5 个按钮）**：
+    - `Pre-commit`（SPDX、LF 换行、尾随空白静态规范检查）、`Target Console`（目标板彩色日志与 Zephyr Shell 控制台）、`分享现场包`（导出 `.mambo-repro.json` 或 `?repro=` 短链）、`导入现场包`（SHA-256 校验与 Diff 确认还原）、`离线 PWA 预缓存`（一键预下载同源工作台、扩展、Perfetto UI、工具链与 Board SDK 供无网赛场使用，附实时进度条）。
   - **折叠区「高级构建与硬件设置」**：
     - **优化等级**：支持 `默认 (SDK)` / `-Og (调试友好)` / `-O0 (零优化)` / `-O2 (速度优先)` / `-Os (体积优先)`，覆写用户与覆写源码的编译器优化等级，并自动将 `optLevel` 纳入 SHA-256 配置指纹隔离增量 `.o` 缓存。
     - **`--opt-all`（连同底层 Zephyr/HAL/驱动一并重编）**：在优化等级非默认时可勾选；启用后跳过 Tier-3 预热基线，将 Tier-2 全部 Zephyr / HAL / Mambo 底层源码与用户代码统一按指定优化等级全源码重编并持久化缓存到浏览器 IndexedDB（首次约 1.5~2.5 分钟，后续修改应用代码仍保持秒级增量构建）。
     - **烧录控制**：`100% 回读校验 (--verify)`（关闭时附加 `--no-verify`）与 `烧录后自动复位 (--reset)`（关闭时保持停核并附加 `--no-reset`）。
     - **配置扩展与安全**：`Extra Overlay (.overlay)`、`Extra Conf (.conf)` 与 `Agent 硬件控制授权`（`prompt` / `session_trust`）。
-    - **维护按钮**：**「释放 USB 探针」**（停止调试/追踪并立即关闭所有打开的 WebUSB/WebHID 探针句柄）、**「清理本地工具链缓存」**（清空 Cache API / IndexedDB 中持久化的 Wasm 工具链、SDK 与 GDB 资源）以及 **「导出 SDK 覆写补丁」**（导出针对上游 `zephyr/` / `modules/` 源码的独立 unified diff `.patch`，绝不混入主仓 PR）。
-  - **底部实时状态徽章**：实时展示工作区模式与脏文件数（`Workspace: <模式> | Dirty: <数量>`）以及 **`探针: <活跃探针别名或自动> | 离线 PWA: <在线/已就绪>`**；当存在已解锁的上游 SDK 覆写文件时，自动在右侧亮显橙色 **`| SDK 覆写: <数量>`** 提示，提醒当前构建包含本地 SDK 覆写。
+    - **维护按钮**：**「清理本地工具链缓存」**（清空 Cache API / IndexedDB 中持久化的 Wasm 工具链、SDK 与 GDB 资源，并同步清理 SW 离线缓存）以及 **「导出 SDK 覆写补丁」**（导出针对上游 `zephyr/` / `modules/` 源码的独立 unified diff `.patch`，绝不混入主仓 PR）。（USB 探针释放位于主区探针状态条的 **`释放`** 按钮与左下角 `USB:` 状态栏。）
+  - **底部实时状态徽章**：实时展示工作区模式与脏文件数（`Workspace: <模式> | Dirty: <数量>`）以及 **`离线 PWA: <在线/预缓存中/已就绪 (X/Y)>`**（探针连接与占用状态位于主区探针状态条）；当存在已解锁的上游 SDK 覆写文件时，自动在右侧亮显橙色 **`| SDK 覆写: <数量>`** 提示，提醒当前构建包含本地 SDK 覆写。
 - **实时编译报错与 `Problems` 面板精确跳转**：`west build` 编译期间会实时流式回显 Clang 与 LLD 报错，经 `parseCompilerDiagnostics()` 自动剥离 ANSI 颜色码，完整保留紧随其后的 `note:` 宏展开链/候选声明以及 `ld.lld` 链接错误与 `>>> referenced by ... (file:line)` 引用位置，并同步写入 VS Code `Problems` 面板（`mambo-west-build` / `mambo-lld`），点击直接跳转到对应源码精确行号与列号。
 - **硬性回显契约与命令历史**：点击任意快捷面板按钮，均会在底部 `HAJIMI West` 终端无冗余 `$` 回显真实命令并自动写入历史栈；随后在终端按 **`↑` / `↓`** 即可直接调出刚才快捷面板执行的命令，并支持 `←` `→` `Home` `End` `Delete`、`Ctrl+A/E/U/K/W/L/C` 行内编辑。
 - **标准 Zephyr 工作区**：保持与原生仓库一致的目录结构（`boards/`、`drivers/`、`lib/`、`samples/`、`build/zephyr/`），构建产物包含 `compile_commands.json`、`.config`、`zephyr.dts`、`autoconf.h`、`devicetree_generated.h`、`zephyr.elf` 与 `zephyr.bin`。
@@ -265,7 +270,7 @@ Web IDE 提供两类互补的终端与命令行能力：
 
 2. **开放式分仓库开发（不设框架拓扑限制）**
    - **独立兵种仓一条链接直开**：访问 `?repo=<owner>/<robot-repo>&ref=<branch>&board=dm_mc02`（或在终端执行 `west import <owner>/<robot-repo>`），自动挂载到 `/apps/<robot-repo>/`，保留底层 Mambo 树与 `/sdk/python/` 供查阅跳转；私有仓自动复用 `gh auth login` 存在 `SecretStorage` 中的 PAT。
-   - **本地独立仓无损挂载**：点击「打开本地文件夹」选择纯应用仓（根目录含 `CMakeLists.txt` 但无 `drivers/`）时自动挂载到 `/apps/<dirName>` 并识别应用；递归解析 `add_subdirectory`、`include`、`target_compile_definitions`、`target_compile_options`。
+   - **本地独立仓无损挂载**：点击 **`本地目录`** 选择纯应用仓（根目录含 `CMakeLists.txt` 但无 `drivers/`）时自动挂载到 `/apps/<dirName>` 并识别应用；递归解析 `add_subdirectory`、`include`、`target_compile_definitions`、`target_compile_options`。
    - **按仓自动路由 PR**：`west status` 按挂载仓库分组展示修改，`gh pr create` 自动剥离 `/apps/<robot-repo>/` 前缀向对应兵种仓发起 PR。
 
 ```mermaid
@@ -383,7 +388,7 @@ HAJIMI Web IDE 内置同源静态托管的官方 **Google Perfetto UI (`v60.0`)*
 
 #### Mode B：`mambo-ring`（`include/ares/trace/mambo_trace.h` 单头文件纳秒埋点）
 
-[`include/ares/trace/mambo_trace.h`](../../include/ares/trace/mambo_trace.h) 是纯 C99/C11/C++17 零外部依赖单头文件（仅依赖 `<stdint.h>` / `<stddef.h>`，无需 CMSIS，多翻译单元可直接 `#include`），通过 `__mambo_trace_ring`（魔数 `0x4D425452` `'MBTR'`）将 `DWT->CYCCNT` 事件写入 SRAM 环形缓冲，主机通过 SWD 非停核搬运并还原为 64 位单调纳秒时间轴（定义 `MAMBO_TRACE_DISABLE` 即可零开销编译期关闭）。
+上游 Mambo 仓库中的 [`include/ares/trace/mambo_trace.h`](https://github.com/ttwards/mambo/blob/master/include/ares/trace/mambo_trace.h) 是纯 C99/C11/C++17 零外部依赖单头文件（仅依赖 `<stdint.h>` / `<stddef.h>`，无需 CMSIS，多翻译单元可直接 `#include`），通过 `__mambo_trace_ring`（魔数 `0x4D425452` `'MBTR'`）将 `DWT->CYCCNT` 事件写入 SRAM 环形缓冲，主机通过 SWD 非停核搬运并还原为 64 位单调纳秒时间轴（定义 `MAMBO_TRACE_DISABLE` 即可零开销编译期关闭）。
 
 对外提供完整埋点宏：`MAMBO_TRACE_INIT(cpu_hz)`、`MAMBO_TRACE_SCOPE(name)`（GCC/Clang `cleanup` 属性自动成对闭合）、`MAMBO_TRACE_BEGIN(name)`、`MAMBO_TRACE_END(name)`、`MAMBO_TRACE_INSTANT(name)`、`MAMBO_TRACE_COUNTER(name, val_i32)`（内联函数 `mambo_trace_counter_i32`）、`MAMBO_TRACE_COUNTER_F(name, val_f32)`（内联函数 `mambo_trace_counter_f32`）。
 
@@ -414,7 +419,7 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 
 #### Mode C：`sysview-rtt`（SEGGER SystemView RTT + `-tracing` SDK + 因果唤醒链）
 
-1. **一键切换 SystemView 固件**：在侧边栏勾选 **`Tracing (SystemView SDK)`**（或执行 `west build --tracing`）并烧录，编译管线自动加载预编译的 `<board>-tracing` Board SDK（内置 `tools/mambo-ide/configs/tracing.conf`，开启 `CONFIG_SEGGER_SYSTEMVIEW=y` 与 4 KB RTT 上行缓冲），无需手写任何追踪初始化代码。
+1. **一键切换 SystemView 固件**：在侧边栏勾选 **`Tracing (SystemView SDK)`**（或执行 `west build --tracing`）并烧录，编译管线自动加载预编译的 `<board>-tracing` Board SDK（内置 `configs/tracing.conf`，开启 `CONFIG_SEGGER_SYSTEMVIEW=y` 与 4 KB RTT 上行缓冲），无需手写任何追踪初始化代码。
 2. **RTT Down 通道自动主机握手**：采集启动时自动定位 `_SEGGER_RTT` 上/下行通道，向 RTT Down 通道写入 `STOP -> START -> GET_SYSDESC -> GET_TASKLIST` 命令序列（停止时发送 `STOP`），确保无论固件是否开机自启均完整获取精确主频、系统描述与全部线程名称/优先级。
 3. **Zephyr `_sw_isr_table` 驱动 ISR 自动反解**：无需为不同芯片维护硬编码中断向量表，采集收尾时自动从目标板读取 Zephyr `_sw_isr_table` 中的 ISR 函数指针，并结合 `zephyr.elf` 符号表反解出真实驱动处理函数名（如 `IRQ#... (stm32_can_isr)` / `spi_stm32_isr` / `dma_stm32_isr`），跨 STM32F4/H7 通用。
 4. **Perfetto 原生 `Flow` 唤醒因果箭头与延迟分析**：解码器（`sysview-decoder.ts`）将 SystemView `TASK_START_READY` / `TASK_START_EXEC` 映射为 Perfetto 原生 `TrackEvent.flow_ids` / `terminating_flow_ids` 连线与 `FtraceEvent.sched_waking` 事件，并在被唤醒线程切片上自动写入 **`woken_by`**、**`waker_kind`**（`irq` / `timer` / `task`）、**`wakeup_latency_us`** 与 **`woken_tasks`** 调试注解——点击任意线程切片即可沿着橙色 Flow 箭头一眼看清「是哪个硬件中断或线程唤醒了它、从就绪到真正上核延迟了多少微秒」。
@@ -422,7 +427,7 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 #### ARES Plotter CSV 波形叠加、原生主题跟随与离线文件互通
 
 - **ARES Plotter CSV 波形无损叠加**：点击工具栏 **「叠加 Plotter CSV」** 或直接将 ARES Plotter 导出的 `.csv` / `.txt` 文件拖入 Perfetto 视图，经 `parsePlotterCsvToCounters()` 自动识别分隔符与时间单位并调用 `mergePlotterCountersIntoTrace()`，利用 Protobuf `repeated TracePacket` Wire 可拼接特性将电机电流、转速、姿态曲线以独立 `ARES Plotter` Counter Tracks 无损叠加到同一时间轴上，与 RTOS 调度火焰图同屏对照。
-- **同源 Perfetto UI 原生暗/亮色主题跟随**：`build_gh_pages.mjs` 在同源 `/perfetto/` 中注入 `hajimi-theme-bridge.js`，通过 `MutationObserver` 实时监听 VS Code 主题类变化并同步写入 Perfetto 原生 `perfettoSettings.theme`；切换暗/亮色时自动重载 iframe 并重新握手注入当前轨迹，不丢失已录波形。
+- **同源 Perfetto UI 原生暗/亮色主题跟随**：`build_gh_pages.mjs` 在同源 `/perfetto/` 中注入 `hajimi-theme-bridge.js`——首次加载时读取 iframe URL 参数 `?hajimiTheme=dark|light` 写入 `localStorage.perfettoSettings.theme`；运行期由宿主 Webview 通过 `postMessage({ type: 'hajimi:setTheme', theme })` 驱动更新，检测主题变更后向父窗口回传 `{ type: 'hajimi:themeReloading', theme }` 并触发 `location.replace` 重载 iframe、重新握手注入当前轨迹，不丢失已录波形。
 - **`.pftrace` / `.SVDat` 双向互通**：点击 **「导出 .pftrace」** 可下载标准 Perfetto 轨迹（兼容官方 `ui.perfetto.dev`）；点击 **「导入 .pftrace / .SVDat」** 或直接拖放文件即可离线打开 `.pftrace` 或由 J-Link/Ozone 录制的 SEGGER SystemView `.SVDat` 文件。
 
 ### 2.9 Zephyr/HAL 完整懒加载树、Tree-sitter 7 大 C LSP、SDK 一键覆写与 `.clang-format` 格式化
@@ -470,11 +475,11 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 内置官方 **`@wasm-fmt/clang-format` (`v23.1.7`)** 纯 WASI Preview 1 模块（复用 `WasiLlvmApp` 零 Node 依赖内存运行时），自动读取仓库根目录 `.clang-format` 规则执行 `clang-format -style=file`：
 
 - 在任意 `.c` / `.h` 编辑器中按 **`Shift+Alt+F`**（`Format Document`）、调用命令面板 **`HAJIMI: 使用仓库 .clang-format 格式化 C/C++`**，或在终端执行 **`west format [path/to/file.c]`** 即可一键对齐仓库代码规范；
-- 若离线状态下 `clang-format-cli.wasm.gz` 尚未加载，自动启用确定性 C 排版兜底引擎（解析 `.clang-format` 中的 `UseTab` / `IndentWidth` / `TabWidth` / `BreakBeforeBraces` / `IndentCaseLabels`，严格保护注释与字符串、规范 LF 与行尾空白）并明确标注引擎来源。
+- 若离线状态下 `clang-format.wasm.gz` 尚未加载，自动启用确定性 C 排版兜底引擎（解析 `.clang-format` 中的 `UseTab` / `IndentWidth` / `TabWidth` / `BreakBeforeBraces` / `IndentCaseLabels`，严格保护注释与字符串、规范 LF 与行尾空白）并明确标注引擎来源。
 
 ### 2.10 嵌入式深度诊断工作台（Live Watch、Hex Memory、Build Analyzer、Pinout & DTS、Menuconfig、Crash Inspector、Target Console）
 
-除示波器与 Perfetto 外，HAJIMI Web IDE 内置 7 大原生嵌入式诊断视图，除 `Live Watch (SWD)` 常驻左侧 `HAJIMI` 侧边栏外，其余 6 大视图均可在侧边栏折叠区 **「诊断分析与赛场工具」** 或 `HAJIMI West` 终端一键打开：
+除示波器与 Perfetto 外，HAJIMI Web IDE 内置 7 大原生嵌入式诊断视图：其中 `Live Watch (SWD)` 位于 `Run and Debug` 侧边栏，`Hex Memory` 位于下边栏 Debug 专属面板（进入 Web GDB 调试会话时激活，亦可通过命令面板打开），`Crash Inspector` 位于 `Control Panel` 主区「调试与实时观测」，其余视图分别位于 **「静态分析与配置（不占探针）」**、**「规范检查与赛场工具」** 或通过 `HAJIMI West` 终端一键打开：
 
 <p align="center">
   <img src="../assets/web-ide/build-analyzer-pinout-dts.png" width="920" alt="Build Analyzer Squarified Treemap 增量对比与 Pinout & DTS 引脚冲突检视实拍">
@@ -489,30 +494,30 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
    - 快通道按目标采样，慢通道最高 20 Hz。趋势图约每 50 ms 刷新，保留最近两秒内的分段极值。每个变量保留最近 4096 个数值样本，CSV 按变量导出主机接收时间和数值。Plotter 按表格顺序转发快通道，请选 Default 协议。
    - **安全边界**：在线修改目标变量值强制触发 **Level 2 物理安全强门禁**（需确认断动力电或架空车轮），校验 STM32F4/H7 合法 SRAM 区间，采用 4 字节对齐 RMW（读-改-写）并执行回读验证；探针断开或异常时自动停表，避免挂死会话。
 
-2. **Hex Memory（十六进制实时内存查看器）**
-   - **入口**：侧边栏折叠区 **`Hex Memory`** 或命令 `HAJIMI: 打开十六进制内存查看器 (Hex Memory)`。
+2. **Hex Memory（十六进制实时内存查看器，Debug 专属下边栏视图）**
+   - **入口**：Web GDB 调试期间的下边栏 **`Hex Memory`** 面板（首次加载自动读取默认地址段），或命令面板 `HAJIMI: 打开十六进制内存查看器 (Hex Memory)`。
    - **核心用法**：内置 `robomaster_board_c` / `robomaster_board_a` / `dm_mc02` 官方地址段快捷预设与 ELF 符号定位，强制 4 字节对齐读取（单页上限 `4096 B` 防阻塞探针），以 `16 B/行 + ASCII` 展示并高亮刷新前后的逐字节 Diff；点击任意字节即时解码 `u8`/`i8`/`u16`/`i16`/`u32`/`i32`/`f32`/`hex`/`bin`/`ascii`。
    - **安全边界**：默认仅允许写入合法 SRAM 区间；即便显式放开外设写权限，底层仍**硬拒绝写入 Flash 主程序区（`0x08000000`）、STM32F4/H7 Option Bytes 及 `FLASH_OPTCR` 控制区（杜绝误写 RDP Level 2 导致芯片永久锁死）以及 `GPIOA` SWD 引脚区（PA13 SWDIO / PA14 SWCLK，防止切断 ST-Link 连接）**。
 
 3. **Build Analyzer（构建内存与栈风险分析器）**
-   - **入口**：侧边栏折叠区 **`Build Analyzer`** 或终端执行 **`west analyze`**。
+   - **入口**：侧边栏折叠区 **「静态分析与配置（不占探针）」** → **`Build Analyzer`** 或终端执行 **`west analyze`**。
    - **核心用法**：零外部依赖纯 TS 解析 `zephyr.elf`、`zephyr.map`（兼容 LLD 与 GNU ld 格式）及 `.su` 静态栈帧文件，按当前板卡硬件规格精确切分 `FLASH` / `SRAM` / `CCM`（C/A 板）及 `DTCM` / `AXI_SRAM` / `SRAM1_2` / `ITCM`（达妙 H723）占用进度条；内置标准 Bruls-Huizing-van Wijk **Squarified Treemap** 模块体积分布图、相对上次构建的 **`+Δ` / `-Δ` 字节级增量对比胶囊**、Top 体积符号排行，并将静态栈深与运行时 `0xAA` 栈水位联立评估栈溢出风险。
 
 4. **Pinout & DTS（板卡引脚复用与 DeviceTree 检视器）**
-   - **入口**：侧边栏折叠区 **`Pinout & DTS`** 或终端执行 **`west pinout`**。
+   - **入口**：侧边栏折叠区 **「静态分析与配置（不占探针）」** → **`Pinout & DTS`** 或终端执行 **`west pinout`**。
    - **核心用法**：纯 TS 递归下降解析展平后的 `build/zephyr/zephyr.dts` 与 `.overlay`，展示全部 `status = "okay"` 外设卡片（SPI/CAN/UART/I2C/TIM/PWM/ADC/USB/GPIO）及其总线子节点摘要，精准反推 `pinctrl-*` 与 `*-gpios` 对应的物理引脚（如 `PA5` / `PC4`）以及 STM32 `dma1`/`dma2`/`dmamux1` Stream/Channel 分配表；自动检测 **物理引脚冲突（`pin-conflict`）** 与 **DMA Stream/通道冲突（`dma-conflict`）**，点击任意引脚或冲突条目直接跳转 `zephyr.dts` 精确行号。
 
 5. **Kconfig Menuconfig（浏览器可视化配置与热重生成）**
-   - **入口**：侧边栏折叠区 **`Menuconfig`** 或终端执行 **`west menuconfig`**。
+   - **入口**：侧边栏折叠区 **「静态分析与配置（不占探针）」** → **`Menuconfig`** 或终端执行 **`west menuconfig`**。
    - **核心用法**：解析 `.config`、`autoconf.h`、`prj.conf` 与工作区 `Kconfig*` 源码，按 `ARES / Mambo`、`Zephyr Kernel`、`Drivers / CAN & Motor`、`Tracing & Logging`、`Networking & USB` 等子系统分组展示，支持搜索、查看依赖链/Help 帮助文档并高亮标注已被 App 覆写的配置项。
    - **热重生成机制**：保存改动时保留原有注释与 LF 换行原地写回 `prj.conf`，随即触发浏览器端热重生成——优先通过 Pyodide 运行真实 Zephyr `kconfiglib` / `edtlib`；在离线或脚本不可用时无缝降级为增强确定性增量合并（同步刷新 `autoconf.h` 与 overlay `DT_N_NODELABEL_*` 宏），永不阻塞编译。
 
 6. **Crash Inspector（一键崩溃现场还原）**
-   - **入口**：侧边栏折叠区 **`Crash Inspector`** 或命令 `HAJIMI: 打开一键崩溃现场还原 (Crash Inspector)`。
+   - **入口**：`Control Panel` 主区「调试与实时观测」→ **`Crash Inspector`** 或命令 `HAJIMI: 打开一键崩溃现场还原 (Crash Inspector)`。
    - **核心用法**：支持在线 SWD 现场抓取与离线 `.mambo-repro.json` 快照导入双模式；完整解码 `CFSR`（MMFSR/BFSR/UFSR）、`HFSR`、`DFSR`、`MMFAR`、`BFAR`、`AFSR`、`SHCSR`、`ICSR`，按 ARMv7-M 硬件压栈规约还原异常栈帧（通过 `EXC_RETURN` 判断 MSP/PSP 与 18 字 FPU 扩展帧、通过 `xPSR[9]` 修正 8 字节对齐填充）；结合 ELF `.symtab` 与 Thumb-2 `BL`/`BLX` 指令验证重建多帧**可点击跳转源码的 Backtrace 调用栈**，输出中文根因诊断与排查建议，支持一键导出 Markdown 崩溃报告。
 
 7. **Target Console（目标板彩色日志与 Zephyr Shell 控制台）**
-   - **入口**：侧边栏折叠区 **`Target Console`** 或终端执行 **`west console`**。
+   - **入口**：侧边栏折叠区 **「规范检查与赛场工具」** → **`Target Console`** 或终端执行 **`west console`**。
    - **核心用法**：完整解析 ANSI SGR 彩色码（严格白名单防注入）并识别 Zephyr Logging（`<err>`/`<wrn>`/`<inf>`/`<dbg>`、目标时间戳、模块名），内置 5000 行核心环形缓冲（前端 2000 行高速渲染）、按级别/模块/文本或正则过滤、常用 Zephyr Shell 快捷按钮（`help`、`kernel threads`、`kernel stacks`、`device list`、`log status`）、命令历史上下翻页与带时间戳的 `.log` 导出。
    - **与 `ARES: Stream Terminal` 的零 USB 抢占极简分工**：遵循 KISS 原则，`Target Console` 启动时主动探测 ARES Plotter 连接状态——若 `serial-plotter-vscode` 正在占用 USB 调试口/串口，面板立即提示「USB 零抢占协同」并提供一键 **「切换/聚焦 ARES Stream Terminal」** 按钮，绝不抢占或打断示波器波形采集；仅在 Plotter 空闲时直连非停核 SEGGER RTT Up/Down 通道收发 Zephyr 日志与 Shell 指令。
 
@@ -525,11 +530,15 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 - **标准 PWA 安装与同源离线壳**：`build_gh_pages.mjs` 生成标准 `manifest.webmanifest`（`display: "standalone"`，可在 Chrome/Edge 地址栏一键安装为桌面独立窗口）与极简同源 Service Worker **`sw-offline.js`**；缓存版本号由构建 commit 与 `assets-manifest.json` 内容哈希确定性派生（同 commit 重建不清空离线缓存），升级期间保留上一代缓存并经右下角版本更新提示由用户确认后再安全切换，避免运行中旧页面 chunk 404。
 - **绝不篡改 COOP/COEP**：`sw-offline.js` 严格原样透传静态 HTTP 响应，不注入任何跨域隔离响应头（旧会话残留的 `coi-serviceworker.js` 在首屏自动注销），保证无首屏二次 reload、Webview 零阻断；对不可变静态资产（`/assets/`、`/toolchain/`、`/svd/`、`/perfetto/`、`/extensions/`、`/out/`）采用 Cache-First，对 HTML 与 Manifest 采用 Stale-While-Revalidate。
 - **赛前一键预缓存与真实就绪校验**：有网时点击侧边栏 **「规范检查与赛场工具」** → **「离线 PWA 预缓存」**（或执行命令 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`），预缓存前自动申请 `navigator.storage.persist()` 持久化存储，通过侧边栏实时进度条把 `assets-manifest.json` 收录的同源工作台（`/out/**`）、双扩展（`/extensions/**`）、Perfetto UI（`/perfetto/**`）与 canonical 路径下的 Wasm 工具链、Board SDK、GDB/SVD、Tree-sitter/clang-format 及工作区种子全量写入 `hajimi-ide-offline-*` 缓存；仅当缓存条目完整命中期望清单且失败数为 0 时，底部状态徽章才切换为 **`离线 PWA: 已就绪 (X/Y)`**（部分失败会提示并提供强制重试；执行「清理本地工具链缓存」会一并清理运行时与 SW 离线缓存）。
+- **离线边界说明（实事求是）**：完成一键预缓存后，工作区编辑、C/DTS LSP、`.clang-format`、增量编译、WebUSB/WebHID 烧录、Web GDB 17.2 + SVD、Live Watch、Hex Memory、RTOS Threads、同源 Perfetto 追踪、ARES Plotter、Build Analyzer、Pinout & DTS、Menuconfig（确定性合并引擎）、Crash Inspector、Target Console 以及一级 Zephyr/HAL 参编源码树均**100% 离线可用**；仅以下三类强外部联网能力在断网时自动优雅降级：
+  1. 未参编且之前未点开过的二级上游 Zephyr 源码文件（依赖 GitHub API 懒拉取，断网时保留一级参编树 + 已打开缓存）；
+  2. 依赖外网 CDN 的 Pyodide `python3`（断网时 Menuconfig 仍自动降级到内置零依赖 TS 引擎）；
+  3. GitHub 远端操作（`导入 GitHub`、`Commit & PR`、登录鉴权）。
 
 #### 多探针序列号记忆与防误刷保护
 
 - **全探针硬件序列号读取**：`ProbeRegistry` 统一纳管在线与历史已记忆的多台调试器——WebUSB ST-Link 直接读取 USB `serialNumber`；WebHID CMSIS-DAP 在握手时自动发送标准 **`DAP_Info(0x00, 0x03)`** 读取硬件序列号，按 `(kind, vendorId, productId, serialNumber)` 生成跨会话稳定 ID。
-- **持久化别名与快速切换**：点击侧边栏折叠区 **「多探针切换」** 或在终端执行 `west probe list` / `west probe select <id|serial>` / `west probe alias <id|serial> <别名>`，可为每台探针设置易辨识的持久化别名（例如 **`云台-STLink`**、**`底盘-DAP`**），按探针类型分别记忆活跃目标并在侧边栏底部徽章实时显示 `探针: 云台-STLink (SN: ...)`。
+- **持久化别名与快速切换**：点击 `Control Panel` 主区探针状态条中的 **`切换`** 按钮，或在终端执行 `west probe list` / `west probe select <id|serial>` / `west probe alias <id|serial> <别名>`，可为每台探针设置易辨识的持久化别名（例如 **`云台-STLink`**、**`底盘-DAP`**），按探针类型分别记忆活跃目标并在主区探针状态条实时显示。
 - **双板防盲连保护**：当电脑同时接入两台以上同类探针且用户尚未指定首选探针时，底层 `hajimi-hw-bridge.js` 自动弹出浏览器设备选择器而绝不盲目连接第一台设备，彻底杜绝「想刷底盘却误刷云台」的赛场事故。
 
 #### 一键「可复现现场」分享包（`.mambo-repro.json` 与 `?repro=...` 短链）
@@ -543,8 +552,8 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 `captainkaz.hajimi-vscode` 与 `captainkaz.serial-plotter-vscode` 采用通用（Universal）架构，同一份源码同时打包为 `dist/web/extension.js`（浏览器 Worker）与 `dist/node/extension.js`（桌面 Node.js），并由 GitHub Actions 自动构建发布到 **`vscode-ext-latest` Release**（含 `hajimi-vscode.vsix`、`serial-plotter-vscode.vsix` 与 `SHA256SUMS.txt`）：
 
 ```shell
-# 从 Release 下载并校验安装到本地桌面版 VS Code（以当前 Release 地址为例）
-gh release download vscode-ext-latest -R CaptainKAZ/mambo
+# 从 CaptainKAZ/hajimi Release 下载并校验安装到本地桌面版 VS Code
+gh release download vscode-ext-latest -R CaptainKAZ/hajimi
 sha256sum -c SHA256SUMS.txt
 code --install-extension serial-plotter-vscode.vsix
 code --install-extension hajimi-vscode.vsix
@@ -553,7 +562,7 @@ code --install-extension hajimi-vscode.vsix
 - 在本地桌面 VS Code 打开 `Mambo` 仓库时，可直接复用 `hajimi.sidebar`、`HAJIMI West` 终端、原生 `west build`/`west flash` 以及 `vscode.lm` 工具注册。
 - 推荐扩展清单见 `VSC_sample_configs/extensions.json`。
 
-### 2.13 三端 Agent MCP 接入配置与 35 工具完整契约
+### 2.13 三端 Agent MCP 接入配置与 37 工具完整契约
 
 #### 接入方式 1：浏览器 `WebMCP`
 宿主页 `webmcp-host-shim.js` 将工具列表与调用挂载到顶层 `navigator.modelContext`，并通过 `BroadcastChannel('hajimi-mcp')` 转发到 VS Code Extension Worker：
@@ -566,9 +575,28 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 #### 接入方式 2：VS Code `vscode.lm`
 扩展启动时自动遍历 `contributes.languageModelTools`，调用 `vscode.lm.registerTool()` 注册同名工具，供内置聊天 Agent / Copilot 直接调用。
 
-#### 接入方式 3：外部 CLI Agent（源码直跑 `packages/cli/dist/cli.js mcp`）
+#### 接入方式 3：外部 CLI Agent（GitHub Release `npx` 直跑或源码直跑）
 
-先在本地 `CaptainKAZ/hajimi` 根目录执行 `npm ci && npm run build:cli`，再配置：
+**免克隆（通过 `vscode-ext-latest` GitHub Release `hajimi-cli.tgz` 直接 `npx` 运行，无需 npm registry 账号）**：
+
+```json
+{
+  "mcpServers": {
+    "hajimi-web-ide": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz",
+        "mcp",
+        "--host", "127.0.0.1",
+        "--port", "17890"
+      ]
+    }
+  }
+}
+```
+
+**从源码构建直跑（开发/离线环境推荐）**：先在本地 `CaptainKAZ/hajimi` 根目录执行 `npm ci && npm run build:cli`，再配置：
 
 ```json
 {
@@ -580,8 +608,6 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
   }
 }
 ```
-
-（若未来 `@hajimi/cli` 发布到 npm 后，亦可将 `"command"` / `"args"` 替换为 `"npx"` / `["-y", "@hajimi/cli", "mcp", "--host", "127.0.0.1", "--port", "17890"]`。）
 
 安全约束：`@hajimi/cli` 强制仅绑定本机回环地址（`127.0.0.1` / `localhost` / `::1`），WebSocket 握手强制校验 Origin 白名单（`https://ttwards.github.io`、`https://*.github.io`、`http://localhost:*`、`http://127.0.0.1:*`）；多 Tab 在线时按 `显式 sessionId > usbAuthorized (优先 focused) > focused > 最新活跃` 自动路由。
 
@@ -641,7 +667,7 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 
 ### 3.2 三层透明 Board SDK 与增量编译边界
 
-三块板卡（`robomaster_board_c`、`robomaster_board_a`、`dm_mc02`）各自导出 **标准变体** 与 **`-tracing` SystemView 变体**（共 **6 套 SDK** = 3 板卡 × 标准/SystemView，`-tracing` 变体由 [`tools/mambo-ide/configs/tracing.conf`](../../tools/mambo-ide/configs/tracing.conf) 附加 `CONFIG_SEGGER_SYSTEMVIEW=y` 导出），并在 `assets/sdk/index.json` 中声明可用变体矩阵。运行时按变体隔离 `ObjectCache`（标准库与 `hajimi-ide-object-cache-tracing` 分库）及配置指纹，避免交叉污染。每套 SDK 均由独立的 `MSDK` 二进制容器与元数据组成：
+三块板卡（`robomaster_board_c`、`robomaster_board_a`、`dm_mc02`）各自导出 **标准变体** 与 **`-tracing` SystemView 变体**（共 **6 套 SDK** = 3 板卡 × 标准/SystemView，`-tracing` 变体由 [`configs/tracing.conf`](../configs/tracing.conf) 附加 `CONFIG_SEGGER_SYSTEMVIEW=y` 导出），并在 `assets/sdk/index.json` 中声明可用变体矩阵。运行时按变体隔离 `ObjectCache`（标准库与 `hajimi-ide-object-cache-tracing` 分库）及配置指纹，避免交叉污染。每套 SDK 均由独立的 `MSDK` 二进制容器与元数据组成：
 
 | 层级 | 文件 | 内容 | 典型用户可修改性与边界 |
 | :--- | :--- | :--- | :--- |
@@ -681,7 +707,7 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 
 ### 3.5 同源直开架构、硬件授权桥接与 CSP 动态补丁
 
-由 `tools/mambo-ide/scripts/build_gh_pages.mjs` 自动组装生成：
+由 `scripts/build_gh_pages.mjs` 自动组装生成：
 
 1. **无刷新首屏直开与零 COI 篡改离线 PWA 壳**：WASI `llvm-arm.wasm` 与 JSPI `gdb.wasm` 均不依赖 `SharedArrayBuffer`，已彻底移除易导致首屏二次 reload 与 Webview `ERR_BLOCKED_BY_RESPONSE` 的 `coi-serviceworker.js`（旧浏览器残留自动注销）；改为注册纯离线同源 **`sw-offline.js`** 与标准 **`manifest.webmanifest`**，严格保留原始 HTTP 响应头，兼顾零刷新首屏直开与断网赛场全功能离线运行。
 2. **顶层硬件、多探针、URL 与 PWA 授权桥接（`hajimi-hw-bridge.js`）**：VS Code Web 的 Extension Host 运行在 Web Worker 中，无法直接访问顶层地址栏与需用户手势的硬件/目录 API。`hajimi-hw-bridge.js` 通过 `BroadcastChannel('hajimi-hw-bridge')` 在宿主页顶部弹出轻量授权栏完成 `navigator.usb.requestDevice()`、`navigator.hid` 与 `window.showDirectoryPicker()` 授权，透明代理 WebHID 64B 报文与 `FileSystemDirectoryHandle`，并新增多探针枚举与防盲连选择（`usb.list` / `hid.list` / `hid.open`）、顶层 URL 查询参数透传（`host.getUrlSearch`，支撑 `?repro=` / `?repo=` 深链）以及 PWA 离线状态查询与进度预缓存桥接（`host.pwaStatus` / `host.pwaPrecache`）。
@@ -691,17 +717,17 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 
 ```mermaid
 flowchart LR
-  PUSH["push master / workflow_dispatch"] --> CHK["check-releases 探测 web-sdk-latest"]
+  PUSH["push main / workflow_dispatch"] --> CHK["check-releases 探测 web-sdk-latest"]
   CHK -->|"首次缺失 (冷启动)"| BOOT["release-wasm-sdk.yml (workflow_call)"]
   BOOT --> WASM["拉取锁清单 LLVM/GDB Wasm + Perfetto UI (镜像归档)"]
-  WASM --> SDK["矩阵并发导出 6 套 Board SDK (3 板卡 x 标准/-tracing)"]
+  WASM --> SDK["可选复用 export-board-sdk.yml 导出 6 套 Board SDK"]
   SDK --> REL["发布 wasm-toolchain-v1 与 web-sdk-latest"]
   REL --> PAGES["Build & Deploy GitHub Pages"]
   CHK -->|"资产已存在 (日常快路径 1~2 min)"| PAGES
   PAGES --> VER["verify_clean_provenance 硬门禁 + build_gh_pages.mjs"]
 ```
 
-仓库源码绝不提交任何预编译二进制（`.wasm`、`.a`、`.o`、`.elf`、`.bin`、`.flm`、`.gz`、`.vsix`）或本机路径，全部上游预编译工具链与前端静态依赖统一锁定在 **[`tools/mambo-ide/upstream-pins.json`](../../tools/mambo-ide/upstream-pins.json)**（含逐文件 SHA-256 摘要）：
+仓库源码绝不提交任何预编译二进制（`.wasm`、`.a`、`.o`、`.elf`、`.bin`、`.flm`、`.gz`、`.vsix`）或本机路径，全部 **9 项**上游预编译工具链、前端静态依赖与官方引脚数据源（以及 `mambo` 上游固件 ref）统一锁定在 **[`upstream-pins.json`](../upstream-pins.json)**（含逐文件 SHA-256 摘要或完整 40 位 commit）：
 
 | 锁清单条目 | 上游包 / 仓库 | 锁定版本 / Commit | 校验方式 |
 | :--- | :--- | :--- | :--- |
@@ -710,37 +736,36 @@ flowchart LR
 | `perfettoUi` | GitHub `google/perfetto` | `v60.0` (`perfetto-ui.zip`) | 校验压缩包 SHA-256、`trace_processor.wasm` 与 `< 25 MB` 限制 |
 | `webTreeSitter` | GitHub `tree-sitter/tree-sitter` | `v0.27.3` (`web-tree-sitter.tar.gz`) | 校验压缩包 SHA-256、`tree-sitter.wasm` 魔数与 `WebAssembly.validate()` |
 | `treeSitterC` | GitHub `tree-sitter/tree-sitter-c` | `v0.24.2` (`tree-sitter-c.wasm`) | 校验 Wasm SHA-256 与 `WebAssembly.validate()` |
-| `clangFormatWasm` | GitHub `wasm-fmt/clang-format` | `v23.1.7` (`clang-format-cli.wasm`) | 校验 WASI Wasm SHA-256 与 `WebAssembly.validate()` |
+| `clangFormatWasm` | GitHub `wasm-fmt/clang-format` | `v23.1.7` (`clang-format.wasm`) | 校验 WASI Wasm SHA-256 与 `WebAssembly.validate()` |
 | `vscodeWeb` | 微软官方 `web-standalone/stable` | `1.151.1` (`5333c1dd67`) | 校验发布包 SHA-256 |
-| `plotter` | GitHub `CaptainKAZ/web-serial-plotter` | `refactor/v3` (`0cf09307a2`) | 锁定完整 Commit 现场源码构建 |
+| `plotter` | GitHub `CaptainKAZ/web-serial-plotter` | `refactor/v3` (`9514892a90`) | 锁定完整 Commit 现场源码构建 |
+| `stm32OpenPinData` | GitHub `STMicroelectronics/STM32_open_pin_data` | `master` (`45c04599e2`) | 锁定完整 Commit（BSD-3-Clause 官方芯片封装引脚 XML） |
 
-三条协同工作流保障零断源与高安全可重现构建：
+协同工作流保障零断源与高安全可重现构建：
 
-- **[`.github/workflows/release-wasm-sdk.yml`](../../.github/workflows/release-wasm-sdk.yml)**
-  - `prepare-wasm-toolchain`：默认快路径调用 `fetch_upstream_toolchains.mjs` 拉取并校验 `upstream-pins.json` 中的 ARM LLVM Wasm、GDB 17 Wasm 与 Perfetto UI 静态包，并同步镜像归档至本仓 `wasm-toolchain-v1` Release（同时保留 `workflow_dispatch` 手动触发 `build_wasm_toolchain.sh` / `build_gdb_wasm.sh` 从权威上游源码从零复现的兜底能力）。
-  - `build-board-sdk` & `build-board-sdk-tracing`：按矩阵 `[robomaster_board_c, robomaster_board_a, dm_mc02]` 并发执行标准构建与附加 `tools/mambo-ide/configs/tracing.conf` 的 SystemView 构建，调用 `export_board_sdk.mjs` 导出 **6 套三层 SDK** 发布至 `web-sdk-latest` Release。
-  - `publish-vsix-release`：现场构建并打包 `hajimi-vscode.vsix`、`serial-plotter-vscode.vsix` 与 `SHA256SUMS.txt` 发布至 `vscode-ext-latest` Release。
-- **[`.github/workflows/deploy-web-ide.yml`](../../.github/workflows/deploy-web-ide.yml)**
-  - **Release 镜像优先防断源**：部署前先尝试下载本仓 `wasm-toolchain-v1` Release 缓存，传给 `fetch_upstream_toolchains.mjs --release-cache-dir --smoke-test`；脚本严格校验解压/原始字节与 `upstream-pins.json` SHA-256 一致后直接复用（免疫 npm/上游临时故障），仅当缺失或锁清单升级时自动回源上游并跑通冒烟测试；下载 `web-sdk-latest` 时同步强制 `sha256sum -c`。
-  - **智能冷启动与硬门禁**：若 `web-sdk-latest` 缺失则经 `workflow_call` 自动冷启动 `release-wasm-sdk.yml`；随后执行 `verify_clean_provenance.mjs` 硬门禁，现场源码构建双扩展、发布 VSIX，并调用 `build_gh_pages.mjs` 组装同源 `pages-dist/`（含 `/perfetto/`、`toolchain/`、`svd/` 与 `assets-manifest.json`）部署 GitHub Pages。
-- **[`.github/workflows/roll-upstream-deps.yml`](../../.github/workflows/roll-upstream-deps.yml)（上游滚动巡检与第三方 alpha Wasm 双防线）**
-  - 每周一 02:00 UTC 执行 `check_upstream_updates.mjs` 探测 8 个上游新版本并重算 SHA-256。
-  - **第一道防线（4 关自动验证）**：依次通过洁净度门禁与扩展全量构建 → 上游 SHA-256 校验与 Cortex-M4F/M7DP + Perfetto 冒烟 → Node 24 全量单元测试（含实时 GDB 17 JSPI 集成测试）→ 完整 `vscode-web` + `web-serial-plotter` + 同源 `/perfetto/` 静态站点干跑。
-  - **第二道防线（第三方 alpha Wasm 禁止自动合并）**：一旦检测到第三方社区 Wasm 工具链（`microbit-clang-wasm` 或 `arm-none-eabi-gdb-wasm`）版本变更，即标记 `has_third_party_wasm_updates=true`，工作流仅创建带警示说明的 PR 而**绝不自动合并**，必须由维护者人工审阅上游 release notes 后合并；仅微软 `vscode-web` / `web-serial-plotter` / 官方 `google/perfetto` 变更且 4 关全绿时才自动 squash 合并并触发 Pages 重部署。
+- **[`.github/workflows/release-wasm-sdk.yml`](../.github/workflows/release-wasm-sdk.yml)** & **[`.github/workflows/export-board-sdk.yml`](../.github/workflows/export-board-sdk.yml)**
+  - `prepare-wasm-toolchain`：默认快路径调用 `fetch_upstream_toolchains.mjs` 拉取并校验 `upstream-pins.json` 中的 ARM LLVM Wasm、GDB 17 Wasm 与 Perfetto UI 静态包，并同步镜像归档至本仓 `wasm-toolchain-v1` Release（同时保留 `workflow_dispatch` 手动触发 `build_wasm_toolchain.sh` 从权威上游源码从零复现的兜底能力）。
+  - `export-board-sdk.yml`：可复用工作流，供上游 `ttwards/mambo` 直接发布 `web-sdk-latest`（按矩阵 `[robomaster_board_c, robomaster_board_a, dm_mc02]` 并发导出标准与附加 `configs/tracing.conf` 的 **6 套三层 SDK**），也可在 `release-wasm-sdk.yml` 手动勾选 `export_mambo_sdks` 作为本仓兜底导出。
+- **[`.github/workflows/deploy-web-ide.yml`](../.github/workflows/deploy-web-ide.yml)**
+  - **Release 镜像优先防断源**：部署前优先消费 `ttwards/mambo` 的 `web-sdk-latest`（缺失时回退本仓或冷启动 `release-wasm-sdk.yml`），并复用本仓 `wasm-toolchain-v1` Release 缓存传给 `fetch_upstream_toolchains.mjs --release-cache-dir --smoke-test` 校验 SHA-256；随后执行 `verify_clean_provenance.mjs` 硬门禁，现场源码构建双扩展与 `@hajimi/cli`、打包 `hajimi-vscode.vsix` / `serial-plotter-vscode.vsix` / `hajimi-cli.tgz` 发布到 `vscode-ext-latest` Release，并调用 `build_gh_pages.mjs` 组装同源 `pages-dist/`（含 `/perfetto/`、`toolchain/`、`svd/`、`ai-connect.txt`、`llms.txt` 与 `assets-manifest.json`）部署 GitHub Pages。
+- **[`.github/workflows/roll-upstream-deps.yml`](../.github/workflows/roll-upstream-deps.yml)（上游滚动巡检与第三方 Wasm 双防线）**
+  - 每周一 02:00 UTC 在 Node 24 下执行 `check_upstream_updates.mjs` 探测 **9 个**上游新版本并重算 SHA-256。
+  - **第一道防线（2 关自动验证）**：依次通过 **Gate 1**（`verify_clean_provenance.mjs` 洁净度门禁 + `npm ci` + `npm run build` + `vscode-ext` 与 Node 24 JSPI `core` 全量单测）与 **Gate 2**（`fetch_upstream_toolchains.mjs --smoke-test` 上游 SHA-256 校验与 Cortex-M4F/M7DP + Perfetto 冒烟）。
+  - **第二道防线（第三方 Wasm / 外部数据源禁止自动合并）**：一旦检测到 `llvmArm`、`gdbWasm`、`webTreeSitter`、`treeSitterC`、`clangFormatWasm` 或 `stm32OpenPinData` 变更，`check_upstream_updates.mjs` 即输出 `has_third_party_wasm_updates=true`，工作流仅创建带警示横幅的 PR 并**跳过自动合并**（需维护者人工复核）；仅官方/自研项（`vscodeWeb` / `plotter` / `perfettoUi`）变更且 Gate 1 + Gate 2 全绿、未关闭 `auto_merge` 时才自动 squash 合并并触发 Pages 重部署。
 - **供应链洁净度硬门禁（`verify_clean_provenance.mjs`）**：强制检查单文件 `<= 1024 KB`（白名单仅保留历史 SVD/手册 PDF）、禁止二进制扩展名、扫描禁止本机路径与私有镜像 URL，并校验 `upstream-pins.json` 与工作流锁定完整性。
 
 ---
 
 ## 4. 本地验证与构建命令
 
-详情见 [`tools/mambo-ide/README.md`](../../tools/mambo-ide/README.md)：
+详情见 [`README.md`](../README.md) 与 [`CONTRIBUTING.md`](../CONTRIBUTING.md)：
 
 ```shell
 # 供应链洁净度硬门禁
-node tools/mambo-ide/scripts/verify_clean_provenance.mjs --repo .
+node scripts/verify_clean_provenance.mjs --repo .
 
 # 基于已有 west 构建目录导出单板 SDK
-node tools/mambo-ide/scripts/export_board_sdk.mjs \
+node scripts/export_board_sdk.mjs \
   --workspace <west-workspace> \
   --build-dir <build-dir> \
   --board robomaster_board_c \
@@ -749,12 +774,12 @@ node tools/mambo-ide/scripts/export_board_sdk.mjs \
   --clang-res <path-to-clang-res-bundle.json.gz>
 
 # 组装同源静态站点（可选附加同源 Perfetto UI）
-node tools/mambo-ide/scripts/build_gh_pages.mjs \
+node scripts/build_gh_pages.mjs \
   --vscode-web-dir <vscode-web> \
-  --hajimi-ext-dir tools/mambo-ide/packages/vscode-ext \
+  --hajimi-ext-dir packages/vscode-ext \
   --plotter-ext-dir <serial-plotter-vscode> \
   --assets-dir <assets> \
   --perfetto-dir <perfetto-ui> \
   --repo-root . \
-  --out-dir tools/mambo-ide/.pages-dist
+  --out-dir .pages-dist
 ```

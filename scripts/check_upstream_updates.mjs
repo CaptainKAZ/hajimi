@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Check upstream sources for newer versions and update tools/mambo-ide/upstream-pins.json
+ * Check upstream sources for newer versions and update upstream-pins.json
  * with freshly computed SHA-256 hashes.
  *
  * Upstreams tracked:

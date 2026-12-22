@@ -1,12 +1,12 @@
 # 贡献指南
 
-感谢你参与 **HAJIMI**（*Hostless AI-native JTAG & Inspection HAJIMI*）的开发！
+感谢你参与 **HAJIMI**（*Hostless AI-native JTAG & Inspection Mambo IDE*）的开发！
 
 ## 快速开始
 
 ### 1. 环境要求
 
-- **Node.js 22+**（运行全部 Web GDB JSPI 单测推荐 **Node.js 24+**）
+- **Node.js >= 22.6.0**（CI 与运行全部 Web GDB JSPI 单测使用 **Node.js 24**）
 - 如需同时运行依赖上游真实板卡 SVD 与 `mambo_trace.h` 的回归测试，可并行克隆 [ttwards/mambo](https://github.com/ttwards/mambo) 并设置环境变量 `MAMBO_REPO_ROOT`。
 
 ### 2. 本地安装、构建与测试

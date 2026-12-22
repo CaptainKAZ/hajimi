@@ -2,7 +2,7 @@
 
 > **适用人群**：首次接触 Mambo / Zephyr RTOS 嵌入式开发的新队员，以及希望在赛场/实验室零安装快速调车、查 Bug、提 PR 的电控同学。
 > **全程耗时**：约 20~30 分钟（无需在本地安装 Zephyr SDK、`west`、OpenOCD 或交叉编译工具链）。
-> **配套技术参考**：如需查阅完整架构设计、底层原理、全部命令行参数与 35 工具 MCP 契约，请配合阅读 [HAJIMI Web IDE 使用手册与架构参考](web-ide.md)。
+> **配套技术参考**：如需查阅完整架构设计、底层原理请读 [HAJIMI Web IDE 使用手册与架构参考](web-ide.md)，如需查阅全部命令行参数与 **37 工具 MCP 契约** 请配合阅读 [HAJIMI Web IDE & MCP 工具参考](web-ide-mcp.md)。
 
 ---
 
@@ -16,7 +16,7 @@ flowchart LR
   S2 --> S3["3. 读底层与写代码<br/>Zephyr 树 / 7 大 LSP / Menuconfig / Pinout"]
   S3 --> S4["4. 编译与安全烧录<br/>Wasm 编译 / Build Analyzer / 24V 门禁"]
   S4 --> S5["5. 全栈真机调试<br/>Plotter / Live Watch / Web GDB / Perfetto"]
-  S5 --> S6["6. 协同与 AI 副驾驶<br/>Repro 现场包 / 35 工具 MCP"]
+  S5 --> S6["6. 协同与 AI 副驾驶<br/>Repro 现场包 / 37 工具 MCP"]
   S6 --> S7["7. 规范自检与提 PR<br/>format / pre-commit / gh pr create"]
 ```
 
@@ -56,7 +56,7 @@ flowchart LR
 
 当你的机器人同时插着**云台板 + 底盘板**两台调试器时，千万不要靠运气盲刷！
 
-1. 在左侧 `Control Panel` 展开 **「诊断分析与赛场工具」**，点击 **`多探针切换`**（或在终端执行 `west probe`）。
+1. 在左侧 `Control Panel` 主区的探针状态行点击 **`切换`**（或在终端执行 `west probe`）。
 2. Web IDE 会自动读取每台 ST-Link（WebUSB 序列号）与 CMSIS-DAP（`DAP_Info(0x03)` 硬件序列号）的唯一标识。
 3. 给两台探针分别绑定易记别名，例如 `云台-STLink`、`底盘-DAP`，并选中当前要操作的探针；别名会持久化保存，底部状态栏会实时显示当前锁定探针名称（如 `探针: 云台-STLink`），彻底杜绝把云台固件刷进底盘板。
 
@@ -91,12 +91,14 @@ HAJIMI Web IDE 支持 **三种工作模式**，按你的使用场景任选其一
 > ls -la apps/my_first_motor
 > ```
 
-展开左侧资源管理器的 `apps/my_first_motor/`，你会看到标准的 Mambo / Zephyr 应用四件套：
+展开左侧资源管理器的 `apps/my_first_motor/`，你会看到标准的 Mambo / Zephyr 应用**六件套**：
 
 - `CMakeLists.txt`：声明应用名和要编译的 `.c` 源码文件（`target_sources(app PRIVATE src/main.c)`）。
 - `prj.conf`：开启所需功能模块的 Kconfig 开关（如电机、日志、RTT、数学库等）。
-- `app.overlay`（及 `boards/<board>.overlay`）：配置本应用挂接的电机、传感器、CAN/SPI/UART 引脚与参数。
+- `app.overlay`（及可选 `boards/<board>.overlay`）：配置本应用挂接的电机、传感器、CAN/SPI/UART 引脚与参数。
 - `src/main.c`：应用主逻辑入口。
+- `west.yml`：声明上游 `ttwards/mambo` 依赖清单，供 `west update` 与开放多仓导入识别。
+- `README.md`：预填 `?repo=` / `?app=` Web IDE 直达链接与构建说明。
 
 打开 `apps/my_first_motor/src/main.c`，在顶部补充标准许可证头并写一段简单的心跳计数逻辑（稍后我们将用它演练编译、Live Watch 与提 PR）：
 
@@ -140,7 +142,7 @@ west build -b robomaster_board_c apps/my_first_motor
 
 ### 方式 C：直挂电脑本地文件夹（零克隆双向同步）
 
-如果你电脑硬盘上已经有一份本地仓库，点击 `Control Panel` 中的 **`打开本地文件夹`**（支持完整 Mambo 仓，也支持根目录只有 `CMakeLists.txt` 的纯独立兵种仓），通过浏览器 File System Access API 直接读写本地磁盘，零克隆即可享受浏览器秒级 Wasm 编译与全套诊断视图。
+如果你电脑硬盘上已经有一份本地仓库，点击 `Control Panel` 顶部的 **`本地目录`**（支持完整 Mambo 仓，也支持根目录只有 `CMakeLists.txt` 的纯独立兵种仓），通过浏览器 File System Access API 直接读写本地磁盘，零克隆即可享受浏览器秒级 Wasm 编译与全套诊断视图。
 
 ---
 
@@ -185,11 +187,11 @@ west build -b robomaster_board_c apps/my_first_motor
 写驱动和调外设时，不必死记几千个配置名和引脚复用表：
 
 1. **可视化 Kconfig 编辑器（`Menuconfig`）**：
-   - 在 `Control Panel` → **「诊断分析与赛场工具」** 点击 **`Menuconfig`**（或执行 `west menuconfig`）。
+   - 在 `Control Panel` → **「静态分析与配置（不占探针）」** 点击 **`Menuconfig`**（或执行 `west menuconfig`）。
    - 在顶部搜索框输入关键字（如 `LOG`、`CAN`、`MOTOR`、`SEGGER`），按左侧子系统分类浏览选项、查看 `depends on` 依赖和 `help` 说明。
    - 勾选修改后点击 **「应用到 prj.conf 并热重生成」**，即可自动更新当前 App 的 `prj.conf` 并触发浏览器端热重生成 `autoconf.h` 与 `devicetree_generated.h`（同步刷新 LSP 索引）。
 2. **交互式引脚与 DeviceTree 检视器（`Pinout & DTS`）**：
-   - 点击 **`Pinout & DTS`**（或执行 `west pinout`），自动解析 `zephyr.dts` 绘制交互式 **LQFP 芯片封装图** 与 **`PA..PI` 端口矩阵**。
+   - 点击 **`Pinout & DTS`**（或执行 `west pinout`），自动解析 `zephyr.dts` 绘制交互式 **真实物理封装引脚图（UFBGA176 / LQFP100）** 与 **`PA..PI` 端口矩阵**。
    - 右侧一眼看清所有启用的外设详情（如 `SPI1 -> bmi08x (8 MHz, PC4 EXTI4)`、`CAN1`、`USART1 DMA2`），**物理引脚复用冲突与 DMA Stream 冲突会直接标红预警**；点击任意引脚或外设卡片即可直跳 `zephyr.dts` 对应源码行。
 
 <p align="center">
@@ -341,13 +343,19 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 
 遇到疑难 Bug 需要请老队员或学长远程帮忙看时：
 
-1. 在 `Control Panel` → **「诊断分析与赛场工具」** 点击 **`分享现场包`**（或运行 `west repro export`）。
+1. 在 `Control Panel` → **「规范检查与赛场工具」** 点击 **`分享现场包`**（或运行 `west repro export`）。
 2. Web IDE 会把你当前的工作区代码 Diff、目标板卡与 App、构建选项以及最近一次崩溃/追踪快照打包成带 SHA-256 完整性校验的 `.mambo-repro.json`（小改动还会自动生成 ≤6 KB 的 `?repro=...` 短链）。
 3. 把链接或文件发给队友，对方点开后先看到清晰的 Diff 文件与增删行数预览，点击确认即可 100% 还原你的代码和故障现场。
 
 ### 6.2 接入 AI 副驾驶（37 个受控 MCP 工具）
 
-如果你使用支持 MCP 的本地编程 Agent（如 Claude Code、Cursor、Gemini CLI 等），只需在本机拉取 `CaptainKAZ/hajimi` 后启动一行回环桥接命令（未来发布 npm 后亦支持 `npx @hajimi/cli mcp`）：
+如果你使用支持 MCP 的本地编程 Agent（如 Claude Code、Cursor、Gemini CLI 等），可直接通过 GitHub Release 发布的 `hajimi-cli.tgz` 一行运行（**免 npm 账号、免 `git clone`**）：
+
+```shell
+npx -y https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz mcp --host 127.0.0.1 --port 17890
+```
+
+或从本地源码仓库直跑（离线/内网环境推荐）：
 
 ```shell
 npm ci --no-audit --no-fund && npm run build:cli
@@ -414,7 +422,7 @@ git diff
 
 > **重要避坑提示（浏览器虚拟工作区中 `git commit` 与 `gh pr create` 的分工）**：
 > - **`gh pr create` / 侧边栏 `Commit & PR`** 读取的是当前工作区所有**未提交改动（`Dirty` 文件）**，直接一次性在远端创建真实 Git Commit 与 PR——因此准备发 PR 时，请在 `pre-commit run` 通过后**直接执行 `gh pr create` 或点击 `Commit & PR`**。
-> - 终端里的 **`git commit -m "..."`** 是浏览器虚拟工作区的**本地会话检查点**（会将当前改动标为已提交并清空 `Dirty` 列表，记入当前会话 `git log`）。如果先执行了 `git commit -m`，再执行 `gh pr create` 会提示“工作区尚无未提交修改”。需要分次提交复杂历史时，推荐使用「打开本地文件夹」配合本机 Git，或点击命令面板 `HAJIMI: Export Unified Patch` 导出 `.patch` 归档。
+> - 终端里的 **`git commit -m "..."`** 是浏览器虚拟工作区的**本地会话检查点**（会将当前改动标为已提交并清空 `Dirty` 列表，记入当前会话 `git log`）。如果先执行了 `git commit -m`，再执行 `gh pr create` 会提示“工作区尚无未提交修改”。需要分次提交复杂历史时，推荐使用「本地目录」配合本机 Git，或点击命令面板 `HAJIMI: Export Unified Patch` 导出 `.patch` 归档。
 
 ### 7.3 PR 提交后的 CI 跟进
 
@@ -439,12 +447,12 @@ git diff
 | 看彩色日志 / 发 Shell 命令 | `Target Console` | `west console` |
 | 非停核实时看变量 / 改参数 | 侧边栏 `Live Watch (SWD)` | — |
 | 查内存十六进制与浮点解码 | `Hex Memory` | — |
-| 死机 HardFault 一键诊断 | `Crash Inspector` / `Fault 诊断` | `west fault-dump` |
+| 死机 HardFault 一键诊断 | `Crash Inspector` | `west fault-dump` |
 | 硬件断点单步 / SVD / 线程栈 | `Debug (F5)` | `west debug` |
 | 非停核火焰图 / 中断唤醒链 | `Perfetto Trace` | `west trace --mode swd\|ring\|sysview --duration 3s` |
 | 解锁修改 Zephyr/HAL 源码 | 编辑器顶栏「解锁覆写」 | `west override list\|export-patch` |
 | 格式化 / 规范自检 | `Pre-commit` | `west format <file>` / `pre-commit run` |
-| 管理多台探针别名与切换 | `多探针切换` | `west probe` |
+| 管理多台探针别名与切换 | 探针状态条 `切换` | `west probe` |
 | 导出 / 还原可复现现场包 | `分享现场包` / `导入现场包` | `west repro export\|import` |
 | 赛场无网离线准备 | `离线 PWA 预缓存` | 命令面板 `HAJIMI: 预缓存纯离线赛场模式 (PWA)` |
 | 一键提交远端 Commit & PR | `Commit & PR` | `gh auth login` → `gh pr create --title "..."` |

@@ -1618,7 +1618,7 @@ const AI_AGENT_DISCOVERY_NOSCRIPT_HTML = [
   '      <h2>AI Agent Connection Reference (37 MCP Tools)</h2>',
   '      <ul>',
   '        <li>Plain-text AI connection guide: <a href="./ai-connect.txt">https://captainkaz.github.io/hajimi/ai-connect.txt</a> (mirror: <a href="./llms.txt">./llms.txt</a>)</li>',
-  '        <li>Local stdio MCP bridge (from source checkout): <code>npm ci &amp;&amp; npm run build:cli &amp;&amp; node packages/cli/dist/cli.js mcp --host 127.0.0.1 --port 17890</code> (browser tab auto-connects to <code>ws://127.0.0.1:17890</code>; <code>npx @hajimi/cli mcp</code> once published to npm)</li>',
+  '        <li>Local stdio MCP bridge: <code>npx -y https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz mcp --host 127.0.0.1 --port 17890</code> (or from source checkout: <code>npm ci &amp;&amp; npm run build:cli &amp;&amp; node packages/cli/dist/cli.js mcp --host 127.0.0.1 --port 17890</code>; browser tab auto-connects to <code>ws://127.0.0.1:17890</code>)</li>',
   '        <li>In-browser WebMCP API: <code>navigator.modelContext.listTools()</code> / <code>navigator.modelContext.callTool(name, args)</code></li>',
   '        <li>Source repository: <a href="https://github.com/CaptainKAZ/hajimi">https://github.com/CaptainKAZ/hajimi</a></li>',
   '      </ul>',
