@@ -20,7 +20,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0"
+    "esbuild": "^0.25.0",
+    "happy-dom": "^20.14.6"
   },
   "engines": {
     "node": ">=22.6.0"
