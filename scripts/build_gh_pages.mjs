@@ -102,6 +102,12 @@ const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
 </svg>
 `;
 
+/**
+ * 可选「完整 SDK」离线资产目录（位于 assets/ 下）。唯一声明点：
+ * 构建期据此生成 assets-manifest.json 的 fullSdkAssetFiles，Service Worker 运行时只消费该清单。
+ */
+const FULL_SDK_ASSET_DIRS = ['pyodide', 'zephyr-offline'];
+
 const AUXILIARY_TOOLCHAIN_FILES = [
   'web-tree-sitter.js',
   'tree-sitter.wasm.gz',
@@ -1043,10 +1049,6 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     }
   }
 
-  function isFullSdkOptionalRel(rel) {
-    return rel.startsWith("pyodide/") || rel.startsWith("zephyr-offline/");
-  }
-
   async function collectPrecacheUrls(extraUrls, includeFullSdk = true) {
     const urls = new Set();
     const add = (rel) => {
@@ -1075,10 +1077,15 @@ function renderOfflineServiceWorkerJs(buildVersion) {
             }
             // 2. 仅收录 canonical ./assets/** 路径，避免与根镜像 ./toolchain/ 或 ./svd/ 双份重复下载
             const hashedRels = new Set();
+            const optionalFullSdk = new Set(
+              Array.isArray(manifest.fullSdkAssetFiles)
+                ? manifest.fullSdkAssetFiles.map((r) => String(r).replace(/^\\/+/, ""))
+                : []
+            );
             if (manifest.fileHashes && typeof manifest.fileHashes === "object") {
               for (const rel of Object.keys(manifest.fileHashes)) {
                 const clean = rel.replace(/^\\/+/, "");
-                if (!includeFullSdk && isFullSdkOptionalRel(clean)) continue;
+                if (!includeFullSdk && optionalFullSdk.has(clean)) continue;
                 hashedRels.add(clean);
                 add("./assets/" + clean);
               }
@@ -1919,7 +1926,7 @@ function findWorkbenchHtml(vscodeWebDir) {
 
 function copyAssetsTree(assetsDir, outAssetsDir) {
   if (!assetsDir || !fs.existsSync(assetsDir)) return;
-  const subdirs = ['toolchain', 'sdk', 'pyodide', 'zephyr-offline'];
+  const subdirs = ['toolchain', 'sdk', ...FULL_SDK_ASSET_DIRS];
   for (const sub of subdirs) {
     const src = path.join(assetsDir, sub);
     if (fs.existsSync(src)) {
@@ -2293,8 +2300,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
           ent.name === 'web-tree-sitter.js' ||
           ent.name.endsWith('.svd') ||
           ent.name === 'manifest.json' ||
-          rel.startsWith('pyodide/') ||
-          rel.startsWith('zephyr-offline/')
+          FULL_SDK_ASSET_DIRS.some((d) => rel.startsWith(`${d}/`))
         ) {
           const buf = fs.readFileSync(full);
           assetHashEntries.push([
@@ -2353,7 +2359,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
   const basePrecacheSet = new Set(expectedPrecacheSet);
   for (const rel of Object.keys(fileHashes)) {
     expectedPrecacheSet.add(`./assets/${rel}`);
-    if (rel.startsWith('pyodide/') || rel.startsWith('zephyr-offline/')) {
+    if (FULL_SDK_ASSET_DIRS.some((d) => rel.startsWith(`${d}/`))) {
       fullSdkAssetFiles.push(rel);
     } else {
       basePrecacheSet.add(`./assets/${rel}`);
