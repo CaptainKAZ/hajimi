@@ -14,6 +14,7 @@
   const PRECACHE_JOB_VERSION = 1;
   const activePrecacheJobs = new Map();
   let precacheJobDbPromise = null;
+  let maintenanceInProgress = false;
 
   function toSameOriginUrl(rawPath) {
     try {
@@ -114,6 +115,20 @@
       });
     } catch (_) {
       return null;
+    }
+  }
+
+  async function deletePrecacheJobRecord() {
+    try {
+      const db = await openPrecacheJobDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(PRECACHE_JOB_STORE, "readwrite");
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error || new Error("IndexedDB delete failed"));
+        tx.objectStore(PRECACHE_JOB_STORE).delete(CACHE_NAME);
+      });
+    } catch (_) {
+      // Best effort cleanup only.
     }
   }
 
@@ -596,12 +611,10 @@
       job.retrying = 0;
 
       if (job.failed === 0 && job.total > 0) {
-        const allKeys = await caches.keys();
-        await Promise.all(
-          allKeys
-            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
-            .map((k) => caches.delete(k))
-        );
+        // Do not delete the previous generation here: another window may
+        // still be running the old page and lazily loading old chunks.
+        // Activation keeps one previous generation; explicit maintenance
+        // clear is the only operation allowed to remove it immediately.
         job.status = "complete";
         job.errorCode = "";
         job.error = "";
@@ -635,6 +648,31 @@
   }
 
   function attachPrecacheSubscriber(event, msg) {
+    if (maintenanceInProgress) {
+      const client = event.source;
+      if (client && typeof client.postMessage === "function") {
+        client.postMessage({
+          type: "hajimi.pwa.precacheProgress",
+          requestId: msg.requestId || "",
+          jobId: "",
+          cacheName: CACHE_NAME,
+          done: 0,
+          total: 0,
+          cached: 0,
+          failed: 0,
+          reused: 0,
+          downloaded: 0,
+          retrying: 0,
+          currentUrl: "",
+          finished: true,
+          status: "failed",
+          errorCode: "CACHE_MAINTENANCE_BUSY",
+          error: "缓存正在清理，请稍后重试预缓存。",
+          failedItems: [],
+        });
+      }
+      return;
+    }
     const includeFullSdk = msg.includeFullSdk !== false;
     let job = activePrecacheJobs.get(CACHE_NAME);
     if (job && job.includeFullSdk !== includeFullSdk) {
@@ -797,6 +835,53 @@
           };
           if (event.source && typeof event.source.postMessage === "function") {
             event.source.postMessage(payload);
+          }
+        })()
+      );
+      return;
+    }
+
+    if (msg.type === "hajimi.pwa.clearCache") {
+      const requestId = msg.requestId || "";
+      event.waitUntil(
+        (async () => {
+          const source = event.source;
+          const reply = (payload) => {
+            if (source && typeof source.postMessage === "function") {
+              source.postMessage({
+                type: "hajimi.pwa.clearCacheResult",
+                requestId,
+                ...payload,
+              });
+            }
+          };
+          if (activePrecacheJobs.size > 0) {
+            reply({
+              ok: false,
+              errorCode: "PRECACHE_BUSY",
+              error: "预缓存正在进行，请等待完成或稍后再清空缓存。",
+              deletedCaches: 0,
+            });
+            return;
+          }
+          maintenanceInProgress = true;
+          try {
+            const keys = (await caches.keys()).filter((key) => key.startsWith(CACHE_PREFIX));
+            let deletedCaches = 0;
+            for (const key of keys) {
+              if (await caches.delete(key)) deletedCaches++;
+            }
+            await deletePrecacheJobRecord();
+            reply({ ok: true, deletedCaches });
+          } catch (err) {
+            reply({
+              ok: false,
+              errorCode: "CACHE_CLEAR_FAILED",
+              error: err && err.message ? err.message : String(err),
+              deletedCaches: 0,
+            });
+          } finally {
+            maintenanceInProgress = false;
           }
         })()
       );

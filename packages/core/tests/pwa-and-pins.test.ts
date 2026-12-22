@@ -353,6 +353,12 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   assert.match(swCode, /hajimi-pwa-cache-jobs/);
   assert.match(swCode, /itemTimeoutMs/);
   assert.match(swCode, /maxAttempts/);
+  assert.match(swCode, /maintenanceInProgress/);
+  assert.match(swCode, /PRECACHE_BUSY/);
+  assert.match(swCode, /CACHE_MAINTENANCE_BUSY/);
+  assert.match(swCode, /hajimi\.pwa\.clearCacheResult/);
+  // 成功预缓存不再直接删旧代：旧窗口可能仍依赖它懒加载旧 chunk。
+  assert.match(swCode, /another window may/);
   // 持久化存储申请、逐文件故障详情与 SW 缓存清理通道
   assert.match(bridgeJs, /navigator\.storage\.persist/);
   assert.match(bridgeJs, /host\.pwaClearCache/);
@@ -360,6 +366,10 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   assert.match(bridgeJs, /host\.pwaApplyUpdate/);
   assert.match(bridgeJs, /failedItems/);
   assert.match(bridgeJs, /resetPrecacheWatchdog/);
+  assert.match(bridgeJs, /navigator\.locks/);
+  assert.match(bridgeJs, /hardware-owner/);
+  assert.match(bridgeJs, /HARDWARE_BUSY/);
+  assert.match(bridgeJs, /withExclusiveLockUnless/);
   // #2: failed > 0 时 ok 不得为 true
   assert.match(bridgeJs, /const allOk = failedCount === 0 && totalCount > 0 && cachedCount >= totalCount/);
   // #7: 宿主页注入构建 commit，监听 updatefound/controllerchange/visibilitychange 与 channel.json

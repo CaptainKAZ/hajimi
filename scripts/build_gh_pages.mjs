@@ -125,6 +125,11 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
   const ch = new BroadcastChannel(CHANNEL_NAME);
   const hidSessions = new Map();
   const pendingPrecache = new Map();
+  const pendingWorkerRpc = new Map();
+  const completedHostRequests = new Set();
+  const hasWebLocks = Boolean(navigator.locks && typeof navigator.locks.request === "function");
+  let localHardwareLease = null;
+  let localHardwareRefs = 0;
 
   if ("serviceWorker" in navigator && typeof navigator.serviceWorker.addEventListener === "function") {
     navigator.serviceWorker.addEventListener("message", (ev) => {
@@ -156,6 +161,15 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           pendingPrecache.delete(reqId);
           entry.resolve(data);
         }
+        return;
+      }
+      if (data.type === "hajimi.pwa.clearCacheResult") {
+        const rpc = pendingWorkerRpc.get(data.requestId || "");
+        if (rpc) {
+          pendingWorkerRpc.delete(data.requestId || "");
+          clearTimeout(rpc.timer);
+          rpc.resolve(data);
+        }
       }
     });
   }
@@ -177,6 +191,81 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       pendingPrecache.delete(reqId);
       entry.reject(new Error("PWA 离线预缓存长时间无进度，已停止等待；已成功项会保留，可稍后继续。"));
     }, entry.timeoutMs);
+  }
+
+  function requestWorkerRpc(worker, type, extra, timeoutMs) {
+    const requestId = "worker-rpc-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pendingWorkerRpc.delete(requestId);
+        reject(new Error("Service Worker 未在预期时间内响应"));
+      }, timeoutMs || 8000);
+      pendingWorkerRpc.set(requestId, { resolve, reject, timer });
+      try {
+        worker.postMessage({ type, requestId, ...(extra || {}) });
+      } catch (err) {
+        clearTimeout(timer);
+        pendingWorkerRpc.delete(requestId);
+        reject(err);
+      }
+    });
+  }
+
+  async function withExclusiveLock(name, fn) {
+    return withExclusiveLockUnless(name, fn, null);
+  }
+
+  async function withExclusiveLockUnless(name, fn, shouldSkip) {
+    if (!hasWebLocks) {
+      // Legacy browsers keep the previous behaviour; supported Chrome/Edge
+      // always coordinate through Web Locks within this storage partition.
+      return { acquired: true, value: await fn() };
+    }
+    const deadline = Date.now() + 12000;
+    while (Date.now() < deadline) {
+      if (shouldSkip && shouldSkip()) return { acquired: true, skipped: true, value: null };
+      const attempt = await navigator.locks.request(CHANNEL_NAME + ":" + name, { ifAvailable: true }, async (lock) => {
+        if (!lock) return { acquired: false };
+        return { acquired: true, value: await fn() };
+      });
+      if (attempt.acquired) return attempt;
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    }
+    return { acquired: false, timedOut: true };
+  }
+
+  function acquireHardwareLease() {
+    if (!hasWebLocks) return Promise.resolve({ acquired: true });
+    if (localHardwareLease) {
+      localHardwareRefs++;
+      return Promise.resolve({ acquired: true });
+    }
+    return new Promise((resolve) => {
+      navigator.locks
+        .request(CHANNEL_NAME + ":hardware-owner", { ifAvailable: true }, async (lock) => {
+          if (!lock) {
+            resolve({ acquired: false });
+            return;
+          }
+          let releaseGate;
+          const gate = new Promise((done) => { releaseGate = done; });
+          localHardwareLease = { release: () => releaseGate && releaseGate() };
+          localHardwareRefs = 1;
+          resolve({ acquired: true });
+          await gate;
+        })
+        .catch((err) => resolve({ acquired: false, error: err }));
+    });
+  }
+
+  function releaseHardwareLease() {
+    if (!localHardwareLease || localHardwareRefs <= 0) return;
+    localHardwareRefs--;
+    if (localHardwareRefs > 0) return;
+    const lease = localHardwareLease;
+    localHardwareLease = null;
+    localHardwareRefs = 0;
+    try { lease.release(); } catch (_) { /* ignore */ }
   }
 
   function showGesturePrompt(title, desc, actionLabel) {
@@ -371,6 +460,14 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
   ch.addEventListener("message", async (ev) => {
     const msg = ev.data;
     if (!msg || typeof msg !== "object") return;
+    if ((msg.type === "host.pwaClearCacheResult" || msg.type === "host.pwaPrecacheResult") && msg.id) {
+      completedHostRequests.add(msg.id);
+      if (completedHostRequests.size > 100) {
+        const oldest = completedHostRequests.values().next().value;
+        completedHostRequests.delete(oldest);
+      }
+      return;
+    }
 
     if (msg.type === "usb.list") {
       try {
@@ -465,6 +562,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
     }
 
     if (msg.type === "hid.open") {
+      let hardwareLeaseOwned = false;
       try {
         if (!navigator.hid || typeof navigator.hid.requestDevice !== "function") {
           throw new Error("当前浏览器不支持 WebHID，请使用 Chrome 或 Edge。");
@@ -513,6 +611,13 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           dev = (list && list[0]) || null;
         }
         if (!dev) throw new Error("未选择任何 CMSIS-DAP 设备");
+        const lease = await acquireHardwareLease();
+        if (!lease.acquired) {
+          const busy = new Error("调试探针正在被另一个 HAJIMI 窗口使用，请先在该窗口释放探针。");
+          busy.code = "HARDWARE_BUSY";
+          throw busy;
+        }
+        hardwareLeaseOwned = true;
         if (!dev.opened) await dev.open();
         const listener = (iev) => {
           const src = new Uint8Array(iev.data.buffer, iev.data.byteOffset, iev.data.byteLength);
@@ -520,7 +625,8 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           ch.postMessage({ type: "hid.input", sessionId: msg.sessionId, reportId: iev.reportId, data: copy });
         };
         dev.addEventListener("inputreport", listener);
-        hidSessions.set(msg.sessionId, { dev, listener });
+        hidSessions.set(msg.sessionId, { dev, listener, ownsLease: true });
+        hardwareLeaseOwned = false;
         ch.postMessage({
           type: "hid.opened",
           id: msg.id,
@@ -530,11 +636,13 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           productName: dev.productName || "CMSIS-DAP",
         });
       } catch (err) {
+        if (hardwareLeaseOwned) releaseHardwareLease();
         ch.postMessage({
           type: "hid.opened",
           id: msg.id,
           ok: false,
           error: err && err.message ? err.message : String(err),
+          ...(err && err.code ? { errorCode: String(err.code) } : {}),
         });
       }
       return;
@@ -563,6 +671,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
             ]);
           }
         } catch (_) { /* ignore */ }
+        if (s.ownsLease) releaseHardwareLease();
       }
       if (msg.id) {
         ch.postMessage({ type: "hid.closed", id: msg.id, ok: true });
@@ -591,6 +700,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           }
           closedHidSessions++;
         } catch (_) { /* ignore */ }
+        if (s.ownsLease) releaseHardwareLease();
       }
 
       // 2. Sweep any opened WebUSB devices held in main window context (releaseInterface first, then close)
@@ -691,28 +801,67 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
 
     if (msg.type === "host.pwaClearCache") {
       try {
-        let deletedCaches = 0;
-        if (typeof caches !== "undefined" && typeof caches.keys === "function") {
-          const keys = await caches.keys();
-          for (const key of keys) {
-            if (!String(key).startsWith("hajimi-ide-offline-")) continue;
-            if (await caches.delete(key)) deletedCaches++;
+        const coordinated = await withExclusiveLockUnless("pwa-clear-cache", async () => {
+          let deletedCaches = 0;
+          let deleteError = "";
+          let deleteErrorCode = "";
+          let reg = null;
+          if ("serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistration === "function") {
+            reg = await navigator.serviceWorker.getRegistration("./");
           }
-        }
-        let unregistered = false;
-        if (msg.unregister && "serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistration === "function") {
-          const reg = await navigator.serviceWorker.getRegistration("./");
-          if (reg) {
+          const worker =
+            "serviceWorker" in navigator ? navigator.serviceWorker.controller || (reg && reg.active) : null;
+          if (worker) {
+            try {
+              const swResult = await requestWorkerRpc(worker, "hajimi.pwa.clearCache", {}, 6000);
+              deletedCaches = Number(swResult.deletedCaches || 0);
+              if (!swResult.ok) {
+                deleteError = String(swResult.error || "离线缓存清理失败");
+                deleteErrorCode = String(swResult.errorCode || "CACHE_CLEAR_FAILED");
+              }
+            } catch (_) {
+              // Older service workers do not implement the maintenance RPC.
+              // Fall back to the old CacheStorage deletion path.
+              const keys = await caches.keys();
+              for (const key of keys) {
+                if (!String(key).startsWith("hajimi-ide-offline-")) continue;
+                if (await caches.delete(key)) deletedCaches++;
+              }
+            }
+          } else if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+            const keys = await caches.keys();
+            for (const key of keys) {
+              if (!String(key).startsWith("hajimi-ide-offline-")) continue;
+              if (await caches.delete(key)) deletedCaches++;
+            }
+          }
+          if (deleteError) {
+            return { ok: false, deletedCaches, error: deleteError, errorCode: deleteErrorCode };
+          }
+          let unregistered = false;
+          if (msg.unregister && reg) {
             unregistered = Boolean(await reg.unregister().catch(() => false));
           }
+          return { ok: true, deletedCaches, unregistered };
+        }, () => completedHostRequests.has(msg.id));
+        // Every window receives the broadcast; only the Web Lock owner sends
+        // the result, so callers never see duplicate results or duplicate deletes.
+        if (coordinated.acquired && !coordinated.skipped) {
+          ch.postMessage({
+            type: "host.pwaClearCacheResult",
+            id: msg.id,
+            ...coordinated.value,
+          });
+          completedHostRequests.add(msg.id);
+        } else if (coordinated.timedOut) {
+          ch.postMessage({
+            type: "host.pwaClearCacheResult",
+            id: msg.id,
+            ok: false,
+            deletedCaches: 0,
+            error: "等待其它窗口释放缓存维护锁超时，请稍后重试。",
+          });
         }
-        ch.postMessage({
-          type: "host.pwaClearCacheResult",
-          id: msg.id,
-          ok: true,
-          deletedCaches,
-          unregistered,
-        });
       } catch (err) {
         ch.postMessage({
           type: "host.pwaClearCacheResult",

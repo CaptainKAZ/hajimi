@@ -193,7 +193,8 @@ test('partial failure is resumable after reload and only missing URLs hit the ne
     assert.ok(second.events.some((event) => event.reused > 0), 'progress reports cache reuse');
 
     snap = await snapshotCache(page);
-    assert.deepEqual(snap.keys, [cacheName], 'success removes obsolete generations only after full validation');
+    assert.ok(snap.keys.includes(cacheName));
+    assert.ok(snap.entries['hajimi-ide-offline-stale-e2e'], 'a different window may still need the previous generation');
     const record = snap.records.find((item) => item.cacheName === cacheName);
     assert.equal(record.status, 'complete');
     assert.equal(record.failed, 0);
