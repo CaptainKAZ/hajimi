@@ -365,6 +365,9 @@ export interface SidebarBuildState {
     total: number;
     cached: number;
     failed: number;
+    reused?: number;
+    downloaded?: number;
+    retrying?: number;
     currentUrl?: string;
   };
   sdkOverrideCount?: number;

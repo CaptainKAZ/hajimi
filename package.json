@@ -16,10 +16,12 @@
     "build:cli": "npm run build -w packages/cli",
     "build": "npm run typecheck && npm run build:core && npm run build:ext:node && npm run build:ext:web && npm run build:cli",
     "test": "node --test packages/core/tests/*.test.ts",
+    "test:e2e": "node --test tests/pwa/*.e2e.mjs",
     "verify:provenance": "node scripts/verify_clean_provenance.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present"
   },
   "devDependencies": {
+    "@playwright/test": "^1.56.1",
     "esbuild": "^0.25.0",
     "happy-dom": "^20.14.6"
   },
