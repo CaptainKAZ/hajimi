@@ -730,8 +730,20 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
         if ("serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistration === "function") {
           const reg = await navigator.serviceWorker.getRegistration("./");
           if (reg && reg.waiting) {
-            reg.waiting.postMessage({ type: "hajimi.pwa.skipWaiting" });
+            await new Promise((resolve, reject) => {
+              const timer = setTimeout(() => {
+                navigator.serviceWorker.removeEventListener("controllerchange", onChange);
+                reject(new Error("等待新版 Service Worker 接管超时，可稍后重试"));
+              }, 8000);
+              function onChange() {
+                clearTimeout(timer);
+                resolve();
+              }
+              navigator.serviceWorker.addEventListener("controllerchange", onChange, { once: true });
+              reg.waiting.postMessage({ type: "hajimi.pwa.skipWaiting", protocolVersion: 2 });
+            });
             ch.postMessage({ type: "host.pwaApplyUpdateResult", id: msg.id, ok: true, reloading: true });
+            window.location.reload();
             return;
           }
         }
@@ -922,130 +934,8 @@ function renderOfflineServiceWorkerJs(buildVersion, options = {}) {
 }
 
 function buildServiceWorkerRegistrationCode() {
-  return `    // Clean up any legacy root COI service worker registered by older sessions,
-    // then register the offline-only PWA service worker with controlled upgrade prompts & first-visit warmup.
-    if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
-      let updateBannerShown = false;
-      let reloadScheduled = false;
-      const showUpdateBanner = (reg, remoteCommit) => {
-        window.__HAJIMI_UPDATE_AVAILABLE__ = true;
-        try {
-          if (typeof BroadcastChannel === 'function') {
-            const bc = new BroadcastChannel('hajimi-hw-bridge');
-            bc.postMessage({ type: 'host.pwaUpdateAvailable', commit: remoteCommit || '' });
-            bc.close();
-          }
-        } catch (_) {}
-        if (updateBannerShown || !document.body) return;
-        updateBannerShown = true;
-        const bar = document.createElement('div');
-        bar.id = 'hajimi-update-banner';
-        bar.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:6px;background:#1f2937;border:1px solid #38bdf8;box-shadow:0 8px 24px rgba(0,0,0,0.45);color:#f8fafc;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;';
-        const text = document.createElement('span');
-        text.textContent = remoteCommit ? ('发现 HAJIMI Web IDE 新版本 (' + String(remoteCommit).slice(0, 7) + ')') : '发现 HAJIMI Web IDE 新版本已就绪';
-        const btn = document.createElement('button');
-        btn.textContent = '立即更新';
-        btn.style.cssText = 'padding:4px 10px;border:0;border-radius:4px;background:#0284c7;color:#fff;cursor:pointer;font-weight:600;';
-        btn.addEventListener('click', () => {
-          btn.disabled = true;
-          btn.textContent = '切换中...';
-          if (reg && reg.waiting) {
-            reg.waiting.postMessage({ type: 'hajimi.pwa.skipWaiting' });
-          } else {
-            window.location.reload();
-          }
-        });
-        const closeBtn = document.createElement('button');
-        closeBtn.textContent = '稍后';
-        closeBtn.style.cssText = 'padding:4px 8px;border:1px solid #475569;border-radius:4px;background:transparent;color:#cbd5e1;cursor:pointer;';
-        closeBtn.addEventListener('click', () => bar.remove());
-        bar.appendChild(text);
-        bar.appendChild(btn);
-        bar.appendChild(closeBtn);
-        document.body.appendChild(bar);
-      };
-
-      const checkRemoteChannelUpdate = async (reg) => {
-        try {
-          if (reg && typeof reg.update === 'function') {
-            await reg.update().catch(() => {});
-          }
-          if (reg && reg.waiting) {
-            showUpdateBanner(reg, '');
-            return;
-          }
-          const buildCommit = typeof window.__HAJIMI_BUILD_COMMIT__ === 'string' ? window.__HAJIMI_BUILD_COMMIT__ : '';
-          if (!buildCommit) return;
-          const resp = await fetch('./channel.json', { cache: 'no-cache' });
-          if (!resp || !resp.ok) return;
-          const info = await resp.json();
-          if (info && typeof info.commit === 'string' && info.commit && !buildCommit.startsWith(info.commit) && !info.commit.startsWith(buildCommit)) {
-            showUpdateBanner(reg, info.commit);
-          }
-        } catch (_) {
-          // Offline or channel.json absent in local preview
-        }
-      };
-
-      navigator.serviceWorker.getRegistrations().then(async (regs) => {
-        const legacy = regs.filter((reg) => {
-          const url = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || '';
-          return url.endsWith('/coi-serviceworker.js');
-        });
-        if (legacy.length > 0) {
-          await Promise.all(legacy.map((reg) => reg.unregister().catch(() => false)));
-          if (window.crossOriginIsolated === true) {
-            window.location.reload();
-            return;
-          }
-        }
-        if (typeof navigator.serviceWorker.register === 'function') {
-          const hadController = Boolean(navigator.serviceWorker.controller);
-          navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (hadController && !reloadScheduled) {
-              // 新版 SW 接管后不强行打断正在编辑的页面，而是展示更新横幅引导用户刷新切换至新版工作台
-              showUpdateBanner(null, '');
-            }
-          });
-          const reg = await navigator.serviceWorker.register('./sw-offline.js', { scope: './' }).catch(() => null);
-          if (!reg) return;
-          if (reg.waiting) {
-            showUpdateBanner(reg, '');
-          }
-          reg.addEventListener('updatefound', () => {
-            const worker = reg.installing;
-            if (!worker) return;
-            worker.addEventListener('statechange', () => {
-              if (worker.state === 'installed' && navigator.serviceWorker.controller) {
-                showUpdateBanner(reg, '');
-              }
-            });
-          });
-          // 首次访问竞态补抓：SW 激活后将首屏在 SW 接管前已加载的同源 /out/ 与 /extensions/ 资源补写入缓存
-          navigator.serviceWorker.ready.then((readyReg) => {
-            const target = navigator.serviceWorker.controller || readyReg.active;
-            if (!target || typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return;
-            const loaded = performance
-              .getEntriesByType('resource')
-              .map((e) => (e && typeof e.name === 'string' ? e.name : ''))
-              .filter((u) => u.startsWith(window.location.origin) && (u.includes('/out/') || u.includes('/extensions/')));
-            if (loaded.length > 0) {
-              target.postMessage({ type: 'hajimi.pwa.warmup', urls: loaded.slice(0, 120) });
-            }
-          }).catch(() => {});
-          document.addEventListener('visibilitychange', () => {
-            if (document.visibilityState === 'visible') {
-              void checkRemoteChannelUpdate(reg);
-            }
-          });
-          setInterval(() => {
-            if (document.visibilityState === 'visible') {
-              void checkRemoteChannelUpdate(reg);
-            }
-          }, 10 * 60 * 1000);
-        }
-      }).catch(() => {});
-    }`;
+  const templatePath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pwa', 'update-client.template.js');
+  return fs.readFileSync(templatePath, 'utf8').trimEnd();
 }
 
 const WEBMCP_HOST_SHIM_JS = `// SPDX-License-Identifier: Apache-2.0
