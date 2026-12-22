@@ -436,7 +436,8 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
   {
     name: 'hajimi_git_create_pr',
     domain: 'workflow',
-    description: '基于 SecretStorage Fine-grained PAT 直调 GitHub API Fork -> Tree -> PR。',
+    description:
+      '基于 SecretStorage PAT（跨仓 Fork 推荐 Classic PAT，本人仓库可用 Fine-grained PAT）或桌面端 GitHub OAuth 直调 GitHub API Fork -> Tree -> PR。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -456,7 +457,7 @@ export const MAMBO_MCP_TOOLS: readonly McpToolDefinition[] = [
     name: 'hajimi_lsp_query',
     domain: 'editor',
     description:
-      '通过内置 Clangd/Wasm LSP 与符号引擎查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。',
+      '基于内置 web-tree-sitter + tree-sitter-c C/Zephyr AST LSP 与符号引擎（离线不可用时降级为确定性词法/语法引擎，感知 compile_commands.json 的 -I/-isystem/-D）查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',

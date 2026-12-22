@@ -1164,6 +1164,95 @@ test('6. build_gh_pages 渲染的 index.html 包含 AI 自发现元数据 (ai-co
   assert.ok(html.includes('href="./llms.txt"'), 'index.html 必须链接 ./llms.txt');
   assert.ok(html.includes('application/ld+json'), 'index.html 必须包含 JSON-LD 结构化元数据');
   assert.ok(html.includes('<noscript>'), 'index.html 必须包含供非 JS 抓取器读取的 noscript 区块');
-  assert.ok(html.includes('npx @hajimi/cli mcp'), 'index.html 必须提供 MCP 桥接命令');
+  assert.ok(html.includes('node packages/cli/dist/cli.js mcp'), 'index.html 必须提供可立即执行的源码直跑 MCP 桥接命令');
   assert.ok(html.includes('37 MCP Tools'), 'index.html 必须声明 37 个 MCP 工具');
+});
+
+test('7. 配置命名空间 (#20): 扩展所有配置读取均以 hajimi 为主命名空间且在 package.json 完整声明', () => {
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
+    contributes: {
+      configuration: {
+        properties: Record<string, unknown>;
+      };
+    };
+  };
+  const declaredProps = new Set(Object.keys(pkg.contributes.configuration.properties));
+  const requiredKeys = [
+    'hajimi.defaultBoard',
+    'hajimi.defaultRunner',
+    'hajimi.agent.hardwareAuthMode',
+    'hajimi.bridge.wsUrl',
+    'hajimi.workspace.seedUrl',
+    'hajimi.pyodide.indexUrl',
+  ];
+  for (const k of requiredKeys) {
+    assert.ok(declaredProps.has(k), `package.json#contributes.configuration 缺少配置声明: ${k}`);
+  }
+
+  const extSrc = fs.readFileSync(extensionSourcePath, 'utf8');
+  const termSrc = fs.readFileSync(path.join(extRoot, 'src', 'west-terminal.ts'), 'utf8');
+  assert.ok(extSrc.includes("getConfiguration('hajimi')"), 'extension.ts 必须优先读取 hajimi 配置命名空间');
+  assert.ok(termSrc.includes("getConfiguration('hajimi')"), 'west-terminal.ts 必须优先读取 hajimi 配置命名空间');
+});
+
+test('8. 工具描述 (#22) 与 ai-connect.txt 契约 (#12) 及 CLI 打包/SKILL 资源 (#21/#13) 100% 对齐', async () => {
+  const harness = createVscodeHarness();
+  const agentBridgeMod = loadBundledModule<typeof import('../src/agent-bridge.ts')>(
+    'packages/vscode-ext/src/agent-bridge.ts',
+    harness.mockVscode
+  );
+  const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
+    contributes: {
+      languageModelTools: Array<{ name: string; modelDescription: string }>;
+    };
+  };
+
+  // #22: 三处 hajimi_lsp_query 不得出现 clangd，且与 hajimi_git_create_pr 描述三端一致
+  for (const toolName of ['hajimi_lsp_query', 'hajimi_git_create_pr']) {
+    const extDesc = agentBridgeMod.MAMBO_MCP_TOOLS.find((t) => t.name === toolName)?.description ?? '';
+    const cliDesc = MAMBO_CLI_TOOLS.find((t) => t.name === toolName)?.description ?? '';
+    const pkgDesc = pkg.contributes.languageModelTools.find((t) => t.name === toolName)?.modelDescription ?? '';
+    assert.equal(cliDesc, extDesc, `${toolName} 在 CLI 与 EXT 的描述必须一致`);
+    assert.equal(pkgDesc, extDesc, `${toolName} 在 package.json 与 EXT 的描述必须一致`);
+    assert.ok(!/clangd/i.test(extDesc), `${toolName} 描述不得包含不存在的 Clangd`);
+  }
+
+  // #12: ai-connect.txt 必须包含全部 37 个工具名及其必填参数名
+  const aiConnectText = fs.readFileSync(path.join(ideRoot, 'docs', 'web-ide-ai-connect.txt'), 'utf8');
+  for (const tool of MAMBO_CLI_TOOLS) {
+    const lineRe = new RegExp(`^\\s*\\d+\\.\\s+${tool.name}\\b[^\\n]*\\{([^}]*)\\}`, 'm');
+    const match = lineRe.exec(aiConnectText);
+    assert.ok(match, `docs/web-ide-ai-connect.txt 缺少工具参数签名行: ${tool.name}`);
+    const paramBlock = match[1];
+    for (const reqKey of tool.inputSchema.required ?? []) {
+      assert.ok(
+        new RegExp(`\\b${reqKey}\\*`).test(paramBlock),
+        `ai-connect.txt 中 ${tool.name} 缺少必填参数标记 "${reqKey}*" (当前: {${paramBlock}})`
+      );
+    }
+    for (const propKey of Object.keys(tool.inputSchema.properties)) {
+      assert.ok(
+        new RegExp(`\\b${propKey}\\b`).test(paramBlock),
+        `ai-connect.txt 中 ${tool.name} 缺少参数 "${propKey}" (当前: {${paramBlock}})`
+      );
+    }
+  }
+
+  // #21 & #13: CLI 产物完整且 resources/read 返回完整 SKILL.md（而非 7 行 fallback）
+  const cliDistIndex = path.join(ideRoot, 'packages', 'cli', 'dist', 'index.js');
+  const cliDistTypes = path.join(ideRoot, 'packages', 'cli', 'dist', 'index.d.ts');
+  const cliDistBin = path.join(ideRoot, 'packages', 'cli', 'dist', 'cli.js');
+  assert.ok(fs.existsSync(cliDistIndex), 'packages/cli/dist/index.js 必须存在');
+  assert.ok(fs.existsSync(cliDistTypes), 'packages/cli/dist/index.d.ts 必须存在');
+  assert.ok(fs.existsSync(cliDistBin), 'packages/cli/dist/cli.js 必须存在');
+
+  const cliExports = (await import(cliDistIndex)) as {
+    MamboStdioMcpServer: new (bridge: unknown) => { readSkillResource(): Promise<string> };
+    MAMBO_CLI_TOOLS: readonly unknown[];
+  };
+  assert.equal(cliExports.MAMBO_CLI_TOOLS.length, 37);
+  const server = new cliExports.MamboStdioMcpServer({});
+  const skillText = await server.readSkillResource();
+  assert.ok(skillText.length > 2000, `mambo://skills/mambo 应返回完整 SKILL.md，实际仅 ${skillText.length} 字节`);
+  assert.ok(skillText.includes('# Mambo'), 'SKILL.md 应包含主标题 # Mambo');
 });

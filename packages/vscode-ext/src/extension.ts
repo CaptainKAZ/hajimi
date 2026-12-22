@@ -263,8 +263,44 @@ function flattenTreemapModules(
   );
 }
 
+function readHajimiSetting<T>(
+  primary: vscode.WorkspaceConfiguration,
+  legacy: vscode.WorkspaceConfiguration,
+  key: string,
+  defaultValue: T
+): T {
+  const inspectPrimary = typeof primary.inspect === 'function' ? primary.inspect<T>(key) : undefined;
+  if (
+    inspectPrimary &&
+    (inspectPrimary.workspaceFolderValue !== undefined ||
+      inspectPrimary.workspaceValue !== undefined ||
+      inspectPrimary.globalValue !== undefined)
+  ) {
+    const v = primary.get<T>(key);
+    if (v !== undefined) return v;
+  } else {
+    const v = primary.get<T>(key);
+    if (v !== undefined && v !== defaultValue) return v;
+  }
+  const inspectLegacy = typeof legacy.inspect === 'function' ? legacy.inspect<T>(key) : undefined;
+  if (
+    inspectLegacy &&
+    (inspectLegacy.workspaceFolderValue !== undefined ||
+      inspectLegacy.workspaceValue !== undefined ||
+      inspectLegacy.globalValue !== undefined)
+  ) {
+    const lv = legacy.get<T>(key);
+    if (lv !== undefined) return lv;
+  } else {
+    const lv = legacy.get<T>(key);
+    if (lv !== undefined && lv !== defaultValue) return lv;
+  }
+  return primary.get<T>(key, defaultValue);
+}
+
 export async function activate(context: vscode.ExtensionContext): Promise<MamboExtensionExports> {
-  const cfg = vscode.workspace.getConfiguration('mambo');
+  const cfg = vscode.workspace.getConfiguration('hajimi');
+  const legacyCfg = vscode.workspace.getConfiguration('mambo');
   const deepLink = parseDeepLinkParams();
 
   let coreAdapter: MamboCoreAdapter | undefined;
@@ -272,8 +308,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   const state: SidebarBuildState = {
     app: deepLink.app ?? 'template',
-    board: deepLink.board ?? cfg.get<SupportedBoardId>('defaultBoard', 'robomaster_board_c'),
-    runner: cfg.get<FlashRunnerId>('defaultRunner', 'stlink'),
+    board: deepLink.board ?? readHajimiSetting<SupportedBoardId>(cfg, legacyCfg, 'defaultBoard', 'robomaster_board_c'),
+    runner: readHajimiSetting<FlashRunnerId>(cfg, legacyCfg, 'defaultRunner', 'stlink'),
     swdSpeedKhz: 0,
     flashVerify: true,
     flashReset: true,
@@ -285,7 +321,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     tracing: false,
     extraOverlay: '',
     extraConf: '',
-    authMode: cfg.get<HardwareAuthMode>('agent.hardwareAuthMode', 'prompt'),
+    authMode: readHajimiSetting<HardwareAuthMode>(cfg, legacyCfg, 'agent.hardwareAuthMode', 'prompt'),
     apps: [],
     workspaceMode: 'memory',
     dirtyCount: 0,
@@ -302,7 +338,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   // 1. hajimi-fs 虚拟文件系统（基于站点根路径解析同源 assets/workspace-seed.json.gz）
   const assetsBaseUri = vscode.Uri.joinPath(context.extensionUri, '..', '..', 'assets');
   const assetsBaseUrl = assetsBaseUri.toString().replace(/\/+$/, '') + '/';
-  const configuredSeed = cfg.get<string>('workspace.seedUrl', '');
+  const configuredSeed = readHajimiSetting<string>(cfg, legacyCfg, 'workspace.seedUrl', '');
   const resolvedSeedUrl =
     configuredSeed && configuredSeed !== './workspace-seed.json.gz'
       ? configuredSeed
@@ -4412,7 +4448,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   };
   terminal.setTerminalOptions(westTerminalOptionsRef);
 
-  // 7. 统一 MCP Router (6 大域 35 工具 + 3 条通道)
+  // 7. 统一 MCP Router (6 大域 37 工具 + 3 条通道)
   const mcpRouter = new MamboMcpRouter(
     fs,
     arbiter,
@@ -4429,7 +4465,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       optLevel: state.optLevel,
       optAll: state.optAll,
     }),
-    cfg.get<string>('bridge.wsUrl', 'ws://127.0.0.1:17890')
+    readHajimiSetting<string>(cfg, legacyCfg, 'bridge.wsUrl', 'ws://127.0.0.1:17890')
   );
   mcpRouter.setPerfettoTraceHost(perfettoView);
   mcpRouter.setRouterOptions({

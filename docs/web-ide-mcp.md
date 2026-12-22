@@ -12,39 +12,34 @@
 | :--- | :--- | :--- | :--- |
 | **浏览器 WebMCP** | 宿主页 `webmcp-host-shim.js` 注入 `navigator.modelContext`，经 `BroadcastChannel('hajimi-mcp')` 转发到 Extension Worker | 浏览器内置 Agent / 扩展直调 | `navigator.modelContext.listTools()` / `callTool(name, args)` |
 | **VS Code Language Model** | `vscode.lm.registerTool`（读取扩展 `package.json` 中的 `contributes.languageModelTools`） | 桌面端或 Web 端 Copilot / 内置聊天 Agent | `captainkaz.hajimi-vscode` |
-| **外部 CLI Agent（stdio MCP）** | `npx @hajimi/cli mcp` 启动 stdio JSON-RPC 2.0 服务（自动兼容 `Content-Length` 与 NDJSON），同时监听本机回环 `ws://127.0.0.1:17890` | Codex / Claude Code / Cursor 等外部终端 Agent | `packages/cli` |
+| **外部 CLI Agent（stdio MCP）** | `node packages/cli/dist/cli.js mcp`（发布 npm 后亦可用 `npx @hajimi/cli mcp`）启动 stdio JSON-RPC 2.0 服务（自动兼容 `Content-Length` 与 NDJSON），同时监听本机回环 `ws://127.0.0.1:17890` | Codex / Claude Code / Cursor 等外部终端 Agent | `packages/cli` |
 
 ### 外部 CLI Agent MCP 配置示例
 
-```json
-{
-  "mcpServers": {
-    "hajimi-web-ide": {
-      "command": "npx",
-      "args": ["@hajimi/cli", "mcp", "--host", "127.0.0.1", "--port", "17890"]
-    }
-  }
-}
-```
+从 `CaptainKAZ/hajimi` 源码构建并直跑（当前推荐，无需 npm 发布）：
 
-如果本地直接从源码运行（未发布到 npm registry 时）：
+```shell
+npm ci --no-audit --no-fund && npm run build:cli
+```
 
 ```json
 {
   "mcpServers": {
     "hajimi-web-ide": {
       "command": "node",
-      "args": ["packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"]
+      "args": ["<ABS_PATH_TO_HAJIMI>/packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"]
     }
   }
 }
 ```
 
+（若未来 `@hajimi/cli` 发布到 npm registry 后，亦可替换为 `"command": "npx", "args": ["-y", "@hajimi/cli", "mcp", "--host", "127.0.0.1", "--port", "17890"]`。）
+
 安全边界说明：
 - `--host` 强制限制为本机回环地址（`127.0.0.1`、`localhost`、`::1`），拒绝监听公网或局域网接口。
 - WebSocket 握手强制校验 Origin 白名单：`https://ttwards.github.io`、`https://*.github.io`、`http://localhost:*`、`http://127.0.0.1:*`。
 - 多标签页同时在线时，会话路由优先级为：显式 `sessionId` > `usbAuthorized === true`（优先 `focused`）> `focused === true` > 最新活跃会话。
-- 资源端点：`mambo://skills/mambo` 提供本仓库 `skills/mambo/SKILL.md` 契约文本。
+- 资源端点：`mambo://skills/mambo` 优先读取当前工作区 `skills/mambo/SKILL.md`，未命中时读取 CLI 包内置的 `packages/cli/skills/mambo/SKILL.md` 完整契约文本。
 
 ## 2. 6 大域 37 个 MCP 工具速查表
 

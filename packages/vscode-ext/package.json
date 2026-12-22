@@ -611,6 +611,11 @@
           "type": "string",
           "default": "./workspace-seed.json.gz",
           "description": "Same-origin gzipped JSON workspace seed mounted by hajimi-fs on first launch."
+        },
+        "hajimi.pyodide.indexUrl": {
+          "type": "string",
+          "default": "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/",
+          "description": "Base URL for Pyodide CPython runtime used by in-browser Kconfig/DTS regeneration and python3 commands."
         }
       }
     },
@@ -753,12 +758,12 @@
       {
         "name": "hajimi_git_create_pr",
         "displayName": "hajimi_git_create_pr",
-        "modelDescription": "基于 SecretStorage Fine-grained PAT 直调 GitHub API Fork -> Tree -> PR。"
+        "modelDescription": "基于 SecretStorage PAT（跨仓 Fork 推荐 Classic PAT，本人仓库可用 Fine-grained PAT）或桌面端 GitHub OAuth 直调 GitHub API Fork -> Tree -> PR。"
       },
       {
         "name": "hajimi_lsp_query",
         "displayName": "hajimi_lsp_query",
-        "modelDescription": "通过内置 Clangd/Wasm LSP 与符号引擎查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。"
+        "modelDescription": "基于内置 web-tree-sitter + tree-sitter-c C/Zephyr AST LSP 与符号引擎（离线不可用时降级为确定性词法/语法引擎，感知 compile_commands.json 的 -I/-isystem/-D）查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。"
       },
       {
         "name": "hajimi_build_analyze",

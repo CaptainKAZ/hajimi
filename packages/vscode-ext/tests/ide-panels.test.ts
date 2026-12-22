@@ -1230,6 +1230,9 @@ test('9. 下边栏 Hex Memory / RTOS Threads、侧边栏 Registers 单步高亮�
   bottomHex.resolveWebviewView(hexView as never);
   assertStrictWebviewHtmlSecurity(hexView.webview.html, 'hex-memory-bottom-view');
   assert.equal(memReads, 0, '挂载下边栏 Hex Memory 时不主动拉取硬件内存');
+  // 首次加载完成发送 ready 消息时，在活跃 Debug 会话下应自动读取默认 SRAM 展示首屏内存
+  await bottomHex.handleWebviewMessage({ type: 'ready' });
+  assert.equal(memReads, 1, 'Debug 态下 Hex Memory 首次 ready 必须自动读取默认地址并显示');
   bottomHex.dispose();
 
   // 5) DAP -data-disassemble -- 5 源码+机器码+汇编混合同步解析（同 C 行仅首条带 location/line）

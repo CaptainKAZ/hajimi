@@ -392,9 +392,11 @@ export class MamboStdioMcpServer {
   async readSkillResource(): Promise<string> {
     const here = dirname(fileURLToPath(import.meta.url));
     const candidates = [
-      resolve(here, '../../../../../skills/mambo/SKILL.md'),
       resolve(process.cwd(), 'skills/mambo/SKILL.md'),
       resolve(process.cwd(), 'Mambo/skills/mambo/SKILL.md'),
+      resolve(here, '../skills/mambo/SKILL.md'),
+      resolve(here, '../../skills/mambo/SKILL.md'),
+      resolve(here, '../../../skills/mambo/SKILL.md'),
     ];
     for (const candidate of candidates) {
       try {

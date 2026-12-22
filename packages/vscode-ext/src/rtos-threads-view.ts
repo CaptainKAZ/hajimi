@@ -123,8 +123,12 @@ export class MamboRtosThreadsViewProvider implements vscode.WebviewViewProvider,
     });
     const visDisp = webviewView.onDidChangeVisibility?.(() => {
       if (webviewView.visible) {
+        const inDebug = this.deps.isDebugSessionActive
+          ? this.deps.isDebugSessionActive()
+          : this.debugSessionActive;
+        this.debugSessionActive = inDebug;
         this.pushState();
-        if (this.debugSessionActive && this.threads.length === 0) {
+        if (inDebug && this.threads.length === 0 && !this.loading) {
           void this.refresh(false);
         }
       }
@@ -237,9 +241,17 @@ export class MamboRtosThreadsViewProvider implements vscode.WebviewViewProvider,
   async handleWebviewMessage(msg: Record<string, unknown>): Promise<void> {
     const type = typeof msg.type === 'string' ? msg.type : '';
     switch (type) {
-      case 'ready':
+      case 'ready': {
+        const inDebug = this.deps.isDebugSessionActive
+          ? this.deps.isDebugSessionActive()
+          : this.debugSessionActive;
+        this.debugSessionActive = inDebug;
         this.pushState();
+        if (inDebug && this.threads.length === 0 && !this.loading) {
+          await this.refresh(false);
+        }
         return;
+      }
       case 'refresh':
         await this.refresh(true);
         return;

@@ -2153,10 +2153,15 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
 
   private getPyodideIndexUrl(): string {
     try {
-      const cfg = vscode.workspace.getConfiguration('mambo');
+      const cfg = vscode.workspace.getConfiguration('hajimi');
       const custom = cfg.get<string>('pyodide.indexUrl', '');
       if (custom && custom.trim()) {
         return custom.endsWith('/') ? custom : `${custom}/`;
+      }
+      const legacy = vscode.workspace.getConfiguration('mambo');
+      const legacyCustom = legacy.get<string>('pyodide.indexUrl', '');
+      if (legacyCustom && legacyCustom.trim()) {
+        return legacyCustom.endsWith('/') ? legacyCustom : `${legacyCustom}/`;
       }
     } catch {
       // ignore in unit tests
