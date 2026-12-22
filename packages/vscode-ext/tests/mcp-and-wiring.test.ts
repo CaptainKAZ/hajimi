@@ -1444,9 +1444,48 @@ test('12. 启动挂载竞态: 恢复的 SDK 标签页等待 Overlay 挂载完成
   assert.doesNotMatch(fsSrc, /'zephyr\/'|'modules\/'|'sdk\/generated'/, 'hajimi-fs-provider.ts 不应写死覆盖层目录名');
 });
 
-test('13. 全部 Webview 内联脚本可被浏览器解析（防模板字符串转义导致整页按钮失效）', async () => {
-  const vm = await import('node:vm');
+const WEBVIEW_TARGETS: Array<[string, string]> = [
+  ['sidebar-view.ts', 'MamboSidebarViewProvider'],
+  ['build-analyzer-view.ts', 'MamboBuildAnalyzerPanel'],
+  ['crash-inspector-view.ts', 'MamboCrashInspectorPanel'],
+  ['hex-memory-view.ts', 'MamboHexMemoryPanel'],
+  ['kconfig-menuconfig-view.ts', 'MamboMenuconfigPanel'],
+  ['live-watch-view.ts', 'MamboLiveWatchViewProvider'],
+  ['perfetto-view.ts', 'PerfettoTraceViewProvider'],
+  ['pinout-dts-view.ts', 'MamboPinoutInspectorPanel'],
+  ['registers-view.ts', 'MamboRegistersViewProvider'],
+  ['rtos-threads-view.ts', 'MamboRtosThreadsViewProvider'],
+  ['target-console-view.ts', 'MamboTargetConsolePanel'],
+];
+
+/** 渲染各 Webview 的完整 HTML（用宽松 this 代理跳过完整构造流程），返回 HTML 与内联脚本 */
+function renderWebviewForTest(file: string, className: string): { html: string; scripts: string[] } {
   const harness = createVscodeHarness();
+  const mod = loadBundledModule<Record<string, { prototype: { renderHtml: (w: unknown) => string } }>>(
+    `packages/vscode-ext/src/${file}`,
+    harness.mockVscode
+  );
+  const Cls = mod[className];
+  assert.ok(Cls, `${file} 应导出 ${className}`);
+  // 缺失字段返回可无限链式调用的空桩
+  const stub: unknown = new Proxy(function () {}, {
+    get(_t, prop) {
+      if (prop === Symbol.toPrimitive) return () => '';
+      if (prop === Symbol.iterator) return function* () {};
+      if (prop === 'then') return undefined;
+      if (prop === 'length') return 0;
+      return stub;
+    },
+    apply() {
+      return stub;
+    },
+  });
+  const self = new Proxy(Object.create(Cls.prototype), {
+    get(target, prop, receiver) {
+      if (prop in target) return Reflect.get(target, prop, receiver);
+      return stub;
+    },
+  });
   const fakeWebview = {
     cspSource: 'vscode-resource:',
     options: {},
@@ -1455,55 +1494,132 @@ test('13. 全部 Webview 内联脚本可被浏览器解析（防模板字符串�
     onDidReceiveMessage: () => ({ dispose() {} }),
     postMessage: async () => true,
   };
-  const targets: Array<[string, string]> = [
-    ['sidebar-view.ts', 'MamboSidebarViewProvider'],
-    ['build-analyzer-view.ts', 'MamboBuildAnalyzerPanel'],
-    ['crash-inspector-view.ts', 'MamboCrashInspectorPanel'],
-    ['hex-memory-view.ts', 'MamboHexMemoryPanel'],
-    ['kconfig-menuconfig-view.ts', 'MamboMenuconfigPanel'],
-    ['live-watch-view.ts', 'MamboLiveWatchViewProvider'],
-    ['perfetto-view.ts', 'PerfettoTraceViewProvider'],
-    ['pinout-dts-view.ts', 'MamboPinoutInspectorPanel'],
-    ['registers-view.ts', 'MamboRegistersViewProvider'],
-    ['rtos-threads-view.ts', 'MamboRtosThreadsViewProvider'],
-    ['target-console-view.ts', 'MamboTargetConsolePanel'],
-  ];
-  for (const [file, className] of targets) {
-    const mod = loadBundledModule<Record<string, { prototype: { renderHtml: (w: unknown) => string } }>>(
-      `packages/vscode-ext/src/${file}`,
-      harness.mockVscode
-    );
-    const Cls = mod[className];
-    assert.ok(Cls, `${file} 应导出 ${className}`);
-    // 用宽松的 this 代理渲染 HTML：缺失字段返回可无限链式调用的空桩，避免依赖完整构造流程
-    const stub: unknown = new Proxy(function () {}, {
-      get(_t, prop) {
-        if (prop === Symbol.toPrimitive) return () => '';
-        if (prop === Symbol.iterator) return function* () {};
-        if (prop === 'then') return undefined;
-        if (prop === 'length') return 0;
-        return stub;
-      },
-      apply() {
-        return stub;
-      },
-    });
-    const self = new Proxy(Object.create(Cls.prototype), {
-      get(target, prop, receiver) {
-        if (prop in target) return Reflect.get(target, prop, receiver);
-        return stub;
-      },
-    });
-    const html = Cls.prototype.renderHtml.call(self, fakeWebview);
-    const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
-      .filter((m) => !/\ssrc=/.test(m[0]))
-      .map((m) => m[1]);
+  const html = Cls.prototype.renderHtml.call(self, fakeWebview);
+  const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+    .filter((m) => !/\ssrc=/.test(m[0]))
+    .map((m) => m[1]);
+  return { html, scripts };
+}
+
+test('13. 全部 Webview 内联脚本可被浏览器解析（防模板字符串转义导致整页按钮失效）', async () => {
+  const vm = await import('node:vm');
+  for (const [file, className] of WEBVIEW_TARGETS) {
+    const { scripts } = renderWebviewForTest(file, className);
     assert.ok(scripts.length > 0, `${file} 应至少包含一段内联脚本`);
     for (const code of scripts) {
       assert.doesNotThrow(
         () => new vm.Script(code, { filename: `${file}:inline` }),
         `${file} 的内联 Webview 脚本存在语法错误（常见原因：模板字符串内正则或字符串的反斜杠被吞掉）`
       );
+    }
+  }
+});
+
+test('14. 全部 Webview 在模拟 DOM 中运行无运行时异常，点击每个按钮都不报错，Control Panel 每个按钮都通知扩展', async () => {
+  const { Window } = await import('happy-dom');
+  for (const [file, className] of WEBVIEW_TARGETS) {
+    const { html, scripts } = renderWebviewForTest(file, className);
+    const win = new Window({
+      url: 'https://webview.test/',
+      settings: {
+        enableJavaScriptEvaluation: true,
+        suppressInsecureJavaScriptEnvironmentWarning: true,
+        disableIframePageLoading: true,
+        disableJavaScriptFileLoading: true,
+        disableCSSFileLoading: true,
+      },
+    });
+    const posted: Array<Record<string, unknown>> = [];
+    const errors: string[] = [];
+    const w = win as unknown as Record<string, unknown>;
+    w.acquireVsCodeApi = () => ({
+      postMessage: (m: Record<string, unknown>) => posted.push(m),
+      getState: () => undefined,
+      setState() {},
+    });
+    w.confirm = () => true;
+    w.prompt = () => '';
+    // 测试环境刻意禁止 iframe 加载外部页面（如 Perfetto UI），由此产生的提示不属于 Webview 脚本缺陷
+    const isEnvNoise = (msg: string) => /Iframe page loading is disabled/.test(msg);
+    win.addEventListener('error', (e) => {
+      const ev = e as unknown as { error?: { message?: string }; message?: string };
+      const msg = String(ev.error?.message ?? ev.message);
+      if (!isEnvNoise(msg)) errors.push(msg);
+    });
+    win.console.error = (...args: unknown[]) => {
+      const msg = args.map(String).join(' ');
+      if (!isEnvNoise(msg)) errors.push(msg);
+    };
+    try {
+      win.document.write(html.replace(/<script[\s\S]*?<\/script>/g, ''));
+      for (const code of scripts) {
+        const s = win.document.createElement('script');
+        s.textContent = code;
+        win.document.body.appendChild(s);
+      }
+      await win.happyDOM.waitUntilComplete();
+      assert.deepEqual(errors, [], `${file} 脚本加载期抛出运行时异常`);
+      assert.ok(posted.length > 0, `${file} 脚本未运行到发送首条消息（可能在加载期中断）`);
+
+      if (file === 'sidebar-view.ts') {
+        // 推送一份真实形态的状态，覆盖渲染分支
+        win.dispatchEvent(
+          new win.MessageEvent('message', {
+            data: {
+              type: 'state',
+              state: {
+                app: 'template',
+                apps: ['template', 'samples/chassis'],
+                board: 'robomaster_board_c',
+                runner: 'stlink',
+                swdSpeedKhz: 0,
+                optLevel: 'default',
+                authMode: 'prompt',
+                workspaceMode: 'indexeddb',
+                dirtyCount: 2,
+                offlineReady: false,
+                pwaCachedEntries: 10,
+                pwaExpectedEntries: 100,
+                pwaIncludeFullSdk: true,
+                pwaPrecacheProgress: { active: true, done: 5, total: 100, cached: 5, failed: 0, currentUrl: 'https://x.test/a.js' },
+                sdkOverrideCount: 1,
+                appVersion: '9.9.9',
+                buildCommit: '0123456789abcdef',
+                githubLogin: 'octocat',
+                githubAuthSource: 'pat',
+              },
+            },
+          })
+        );
+        await win.happyDOM.waitUntilComplete();
+        assert.deepEqual(errors, [], 'Control Panel 处理 state 消息时抛出运行时异常');
+        assert.match(
+          String(win.document.getElementById('versionBadge')?.textContent),
+          /v9\.9\.9 · 0123456/,
+          'Control Panel 应渲染版本徽章'
+        );
+      }
+
+      const buttons = [...win.document.querySelectorAll('button')];
+      const silentActions: string[] = [];
+      for (const btn of buttons) {
+        const before = posted.length;
+        (btn as unknown as { disabled: boolean }).disabled = false;
+        btn.click();
+        await win.happyDOM.waitUntilComplete();
+        const action = btn.getAttribute('data-action');
+        if (action && file === 'sidebar-view.ts') {
+          const sent = posted.slice(before).some((m) => m.type === 'action' && m.action === action);
+          if (!sent) silentActions.push(action);
+        }
+      }
+      assert.deepEqual(errors, [], `${file} 点击按钮时抛出运行时异常`);
+      assert.deepEqual(silentActions, [], `${file} 以下按钮点击后未通知扩展`);
+      if (file === 'sidebar-view.ts') {
+        assert.ok(buttons.length >= 20, 'Control Panel 按钮数量异常');
+      }
+    } finally {
+      await win.happyDOM.close();
     }
   }
 });
