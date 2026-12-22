@@ -3596,7 +3596,95 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     void applyDeepLinkIfNeeded(deepLink);
   }
 
-  // PR #7：启动异步拉取顶层宿主 URL 查询串与 PWA 离线就绪状态
+  const queryHostPwaStatus = async (): Promise<{
+    offlineReady: boolean;
+    cachedEntries: number;
+    expectedEntries: number;
+    persisted: boolean;
+    updateAvailable: boolean;
+  } | null> => {
+    if (typeof BroadcastChannel !== 'function') return null;
+    const id = `pwa-status-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      let ch: BroadcastChannel | null = null;
+      let settled = false;
+      const done = (val: {
+        offlineReady: boolean;
+        cachedEntries: number;
+        expectedEntries: number;
+        persisted: boolean;
+        updateAvailable: boolean;
+      } | null) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ch?.close(); } catch { /* ignore */ }
+        resolve(val);
+      };
+      const timer = setTimeout(() => done(null), 2500);
+      try {
+        ch = new BroadcastChannel('hajimi-hw-bridge');
+        ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
+          const msg = ev.data;
+          if (!msg || msg.id !== id || msg.type !== 'host.pwaStatusResult') return;
+          done({
+            offlineReady: Boolean(msg.offlineReady),
+            cachedEntries: typeof msg.cachedEntries === 'number' ? msg.cachedEntries : 0,
+            expectedEntries: typeof msg.expectedEntries === 'number' ? msg.expectedEntries : 0,
+            persisted: Boolean(msg.persisted),
+            updateAvailable: Boolean(msg.updateAvailable),
+          });
+        };
+        ch.postMessage({ type: 'host.pwaStatus', id });
+      } catch {
+        done(null);
+      }
+    });
+  };
+
+  const clearHostPwaCache = async (): Promise<{ ok: boolean; deletedCaches: number }> => {
+    if (typeof BroadcastChannel !== 'function') return { ok: false, deletedCaches: 0 };
+    const id = `pwa-clear-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    return new Promise((resolve) => {
+      let ch: BroadcastChannel | null = null;
+      let settled = false;
+      const done = (val: { ok: boolean; deletedCaches: number }) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        try { ch?.close(); } catch { /* ignore */ }
+        resolve(val);
+      };
+      const timer = setTimeout(() => done({ ok: false, deletedCaches: 0 }), 5000);
+      try {
+        ch = new BroadcastChannel('hajimi-hw-bridge');
+        ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
+          const msg = ev.data;
+          if (!msg || msg.id !== id || msg.type !== 'host.pwaClearCacheResult') return;
+          done({
+            ok: Boolean(msg.ok),
+            deletedCaches: typeof msg.deletedCaches === 'number' ? msg.deletedCaches : 0,
+          });
+        };
+        ch.postMessage({ type: 'host.pwaClearCache', id });
+      } catch {
+        done({ ok: false, deletedCaches: 0 });
+      }
+    });
+  };
+
+  const refreshPwaStatus = async (): Promise<void> => {
+    const st = await queryHostPwaStatus();
+    if (!st) return;
+    state.offlineReady = st.offlineReady;
+    state.pwaCachedEntries = st.cachedEntries;
+    state.pwaExpectedEntries = st.expectedEntries;
+    state.pwaPersisted = st.persisted;
+    state.pwaUpdateAvailable = st.updateAvailable;
+    sidebarRef?.pushState();
+  };
+
+  // PR #7：启动异步拉取顶层宿主 URL 查询串与精确的 PWA 离线就绪状态
   void requestHostBridgeState()
     .then((hostState) => {
       if (!hostState) return;
@@ -3607,33 +3695,46 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         const topDeepLink = parseDeepLinkParams(hostState.search);
         void applyDeepLinkIfNeeded(topDeepLink);
       }
+      void refreshPwaStatus();
     })
     .catch(() => undefined);
 
-  const triggerPwaPrecache = async (): Promise<void> => {
+  const triggerPwaPrecache = async (force = false): Promise<void> => {
     if (typeof BroadcastChannel !== 'function') {
       void vscode.window.showWarningMessage(
         '当前宿主环境不支持 BroadcastChannel / PWA Service Worker 离线预缓存。'
       );
       return;
     }
+    if (state.pwaPrecacheProgress?.active) {
+      void vscode.window.showInformationMessage('离线 PWA 预缓存正在进行中，请稍候...');
+      return;
+    }
     const id = `pwa-precache-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    state.pwaPrecacheProgress = { active: true, done: 0, total: 0, cached: 0, failed: 0 };
+    sidebarRef?.pushState();
+
     const result = await new Promise<{
       ok: boolean;
+      partial?: boolean;
       done?: number;
       total?: number;
       cached?: number;
       failed?: number;
+      persisted?: boolean;
       error?: string;
     }>((resolve) => {
       let ch: BroadcastChannel | null = null;
       let settled = false;
+      let lastPushAt = 0;
       const finish = (payload: {
         ok: boolean;
+        partial?: boolean;
         done?: number;
         total?: number;
         cached?: number;
         failed?: number;
+        persisted?: boolean;
         error?: string;
       }) => {
         if (settled) return;
@@ -3648,35 +3749,81 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       };
       const timer = setTimeout(
         () => finish({ ok: false, error: '等待宿主 PWA Service Worker 响应超时（请确认已在 HTTPS/localhost 页面中打开）。' }),
-        180_000
+        240_000
       );
       try {
         ch = new BroadcastChannel('hajimi-hw-bridge');
         ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
           const msg = ev.data;
-          if (!msg || msg.id !== id || msg.type !== 'host.pwaPrecacheResult') return;
+          if (!msg || msg.id !== id) return;
+          if (msg.type === 'host.pwaPrecacheProgress') {
+            const now = Date.now();
+            const isFinal = Boolean(msg.finished);
+            state.pwaPrecacheProgress = {
+              active: !isFinal,
+              done: typeof msg.done === 'number' ? msg.done : 0,
+              total: typeof msg.total === 'number' ? msg.total : 0,
+              cached: typeof msg.cached === 'number' ? msg.cached : 0,
+              failed: typeof msg.failed === 'number' ? msg.failed : 0,
+              currentUrl: typeof msg.currentUrl === 'string' ? msg.currentUrl : undefined,
+            };
+            if (isFinal || now - lastPushAt >= 100) {
+              lastPushAt = now;
+              sidebarRef?.pushState();
+            }
+            return;
+          }
+          if (msg.type !== 'host.pwaPrecacheResult') return;
           finish({
             ok: Boolean(msg.ok),
+            partial: Boolean(msg.partial),
             done: typeof msg.done === 'number' ? msg.done : undefined,
             total: typeof msg.total === 'number' ? msg.total : undefined,
             cached: typeof msg.cached === 'number' ? msg.cached : undefined,
             failed: typeof msg.failed === 'number' ? msg.failed : undefined,
+            persisted: Boolean(msg.persisted),
             error: typeof msg.error === 'string' ? msg.error : undefined,
           });
         };
-        ch.postMessage({ type: 'host.pwaPrecache', id });
+        ch.postMessage({ type: 'host.pwaPrecache', id, force });
       } catch (err) {
         finish({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     });
 
-    if (result.ok) {
+    state.pwaPrecacheProgress = undefined;
+    await refreshPwaStatus();
+
+    const cachedNum = result.cached ?? result.done ?? 0;
+    const totalNum = result.total ?? 0;
+    const failedNum = result.failed ?? 0;
+    if (result.ok && failedNum === 0) {
       state.offlineReady = true;
+      state.pwaCachedEntries = cachedNum;
+      state.pwaExpectedEntries = totalNum;
+      state.pwaPersisted = Boolean(result.persisted ?? state.pwaPersisted);
       sidebarRef?.pushState();
+      const persistNote = result.persisted ? '，已申请持久化存储防回收' : '';
       void vscode.window.showInformationMessage(
-        `赛场纯离线 PWA 预缓存已完成（已缓存 ${result.cached ?? result.done ?? 0}/${result.total ?? 0} 项核心资产），断网后可直接编译与烧录。`
+        `赛场纯离线 PWA 预缓存已全部完成（${cachedNum}/${totalNum} 项全量资产${persistNote}），断网后可直接打开工作台、编译、烧录与 Perfetto 追踪。`
       );
+    } else if (result.partial || failedNum > 0) {
+      state.offlineReady = false;
+      sidebarRef?.pushState();
+      const retryBtn = '强制重试';
+      void vscode.window
+        .showWarningMessage(
+          `离线 PWA 预缓存部分完成：成功 ${cachedNum}/${totalNum} 项，失败 ${failedNum} 项（${result.error ?? '网络波动'}）。`,
+          retryBtn
+        )
+        .then((picked) => {
+          if (picked === retryBtn) {
+            void triggerPwaPrecache(true);
+          }
+        });
     } else {
+      state.offlineReady = false;
+      sidebarRef?.pushState();
       void vscode.window.showWarningMessage(
         `离线 PWA 预缓存未完成：${result.error ?? '未知错误'}`
       );
@@ -3855,22 +4002,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     ['hajimi.clearAssetCache', async () => {
       const confirmBtn = '确认清理缓存';
       const choice = await vscode.window.showWarningMessage(
-        '将清理浏览器本地持久化的 Wasm 编译器、Board SDK 与 GDB 资产缓存（不会删除工作区代码修改），下次编译或调试时将重新拉取。是否继续？',
+        '将清理浏览器本地持久化的 Wasm 编译器、Board SDK、GDB 资产缓存与 PWA 离线壳缓存（不会删除工作区代码修改），下次使用将重新拉取。是否继续？',
         { modal: true },
         confirmBtn
       );
       if (choice !== confirmBtn) return;
       const core = getCoreAdapter();
-      if (!core?.clearAssetCache) {
-        void vscode.window.showWarningMessage('当前运行时未提供本地工具链缓存清理能力。');
-        return;
-      }
-      const res = await core.clearAssetCache();
+      const res = core?.clearAssetCache
+        ? await core.clearAssetCache()
+        : { cacheDeleted: false, idbDeleted: false };
+      const swClear = await clearHostPwaCache();
+      state.offlineReady = false;
+      state.pwaCachedEntries = 0;
+      sidebarRef?.pushState();
       const details = [
         `Cache API: ${res.cacheDeleted ? '已删除' : '无缓存或已空'}`,
         `IndexedDB: ${res.idbDeleted ? '已删除' : '无缓存或已空'}`,
+        `PWA 离线缓存: ${swClear.deletedCaches > 0 ? `已删除 ${swClear.deletedCaches} 组` : '无缓存或已空'}`,
       ].join('，');
-      void vscode.window.showInformationMessage(`Mambo 本地工具链缓存已清理（${details}）。`);
+      void vscode.window.showInformationMessage(`HAJIMI 本地工具链与离线 PWA 缓存已清理（${details}）。`);
     }],
     ['hajimi.newTerminal', async () => { openNewWestTerminal(); }],
     // PR #5: SDK Override 与 .clang-format 命令

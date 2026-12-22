@@ -226,43 +226,106 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
   async function collectPwaStatus() {
     const supported = "serviceWorker" in navigator;
     let registered = false;
-    let offlineReady = false;
+    let controllerActive = false;
     const cacheNames = [];
     let cachedEntries = 0;
+    let expectedEntries = 0;
+    let persisted = false;
+    let storageUsage = 0;
+    let storageQuota = 0;
+    let updateAvailable = false;
 
     if (supported) {
-      offlineReady = Boolean(navigator.serviceWorker.controller);
+      controllerActive = Boolean(navigator.serviceWorker.controller);
       try {
         const reg =
           typeof navigator.serviceWorker.getRegistration === "function"
             ? await navigator.serviceWorker.getRegistration("./")
             : null;
         registered = Boolean(reg);
+        if (reg && reg.waiting) {
+          updateAvailable = true;
+        }
       } catch (_) {
         registered = false;
+      }
+    }
+
+    if (navigator.storage) {
+      try {
+        if (typeof navigator.storage.persisted === "function") {
+          persisted = Boolean(await navigator.storage.persisted());
+        }
+        if (typeof navigator.storage.estimate === "function") {
+          const est = await navigator.storage.estimate();
+          storageUsage = Number((est && est.usage) || 0);
+          storageQuota = Number((est && est.quota) || 0);
+        }
+      } catch (_) {
+        // ignore storage API restrictions
       }
     }
 
     if (typeof caches !== "undefined" && typeof caches.keys === "function") {
       try {
         const keys = await caches.keys();
+        const uniqueUrls = new Set();
         for (const key of keys) {
           if (!String(key).startsWith("hajimi-ide-offline-")) continue;
           cacheNames.push(key);
           try {
             const cache = await caches.open(key);
             const entries = await cache.keys();
-            cachedEntries += entries.length;
+            for (const req of entries) {
+              uniqueUrls.add(req.url);
+            }
           } catch (_) {
             // ignore cache read error
           }
         }
+        cachedEntries = uniqueUrls.size;
       } catch (_) {
         // ignore cache storage restrictions
       }
     }
 
-    return { supported, registered, offlineReady, cacheNames, cachedEntries };
+    try {
+      const mResp = await fetch("./assets/assets-manifest.json", { cache: "force-cache" }).catch(() =>
+        fetch("./assets/assets-manifest.json")
+      );
+      if (mResp && mResp.ok) {
+        const m = await mResp.json();
+        if (m && typeof m.precacheTargetCount === "number" && m.precacheTargetCount > 0) {
+          expectedEntries = m.precacheTargetCount;
+        } else if (m && m.fileHashes && typeof m.fileHashes === "object") {
+          expectedEntries =
+            Object.keys(m.fileHashes).length +
+            (Array.isArray(m.precacheShellFiles) ? m.precacheShellFiles.length : 0) +
+            11;
+        }
+      }
+    } catch (_) {
+      // ignore offline manifest lookup error
+    }
+
+    const offlineReady =
+      controllerActive &&
+      (expectedEntries > 0 ? cachedEntries >= expectedEntries : cachedEntries >= 10);
+
+    return {
+      supported,
+      registered,
+      controllerActive,
+      offlineReady,
+      cacheNames,
+      cachedEntries,
+      expectedEntries,
+      persisted,
+      storageUsage,
+      storageQuota,
+      updateAvailable: updateAvailable || Boolean(window.__HAJIMI_UPDATE_AVAILABLE__),
+      buildCommit: typeof window.__HAJIMI_BUILD_COMMIT__ === "string" ? window.__HAJIMI_BUILD_COMMIT__ : "",
+    };
   }
 
   ch.addEventListener("message", async (ev) => {
@@ -539,13 +602,24 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
     }
 
     if (msg.type === "host.getUrlSearch") {
+      const pwa = await collectPwaStatus().catch(() => ({
+        offlineReady: false,
+        cachedEntries: 0,
+        expectedEntries: 0,
+        persisted: false,
+        updateAvailable: false,
+      }));
       ch.postMessage({
         type: "host.urlSearch",
         id: msg.id,
         ok: true,
         search: window.location.search || "",
         href: window.location.href || "",
-        offlineReady: Boolean("serviceWorker" in navigator && navigator.serviceWorker.controller),
+        offlineReady: Boolean(pwa.offlineReady),
+        cachedEntries: Number(pwa.cachedEntries || 0),
+        expectedEntries: Number(pwa.expectedEntries || 0),
+        persisted: Boolean(pwa.persisted),
+        updateAvailable: Boolean(pwa.updateAvailable),
       });
       return;
     }
@@ -575,10 +649,77 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       return;
     }
 
+    if (msg.type === "host.pwaClearCache") {
+      try {
+        let deletedCaches = 0;
+        if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+          const keys = await caches.keys();
+          for (const key of keys) {
+            if (!String(key).startsWith("hajimi-ide-offline-")) continue;
+            if (await caches.delete(key)) deletedCaches++;
+          }
+        }
+        let unregistered = false;
+        if (msg.unregister && "serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistration === "function") {
+          const reg = await navigator.serviceWorker.getRegistration("./");
+          if (reg) {
+            unregistered = Boolean(await reg.unregister().catch(() => false));
+          }
+        }
+        ch.postMessage({
+          type: "host.pwaClearCacheResult",
+          id: msg.id,
+          ok: true,
+          deletedCaches,
+          unregistered,
+        });
+      } catch (err) {
+        ch.postMessage({
+          type: "host.pwaClearCacheResult",
+          id: msg.id,
+          ok: false,
+          deletedCaches: 0,
+          error: err && err.message ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
+    if (msg.type === "host.pwaApplyUpdate") {
+      try {
+        if ("serviceWorker" in navigator && typeof navigator.serviceWorker.getRegistration === "function") {
+          const reg = await navigator.serviceWorker.getRegistration("./");
+          if (reg && reg.waiting) {
+            reg.waiting.postMessage({ type: "hajimi.pwa.skipWaiting" });
+            ch.postMessage({ type: "host.pwaApplyUpdateResult", id: msg.id, ok: true, reloading: true });
+            return;
+          }
+        }
+        window.location.reload();
+        ch.postMessage({ type: "host.pwaApplyUpdateResult", id: msg.id, ok: true, reloading: true });
+      } catch (err) {
+        ch.postMessage({
+          type: "host.pwaApplyUpdateResult",
+          id: msg.id,
+          ok: false,
+          error: err && err.message ? err.message : String(err),
+        });
+      }
+      return;
+    }
+
     if (msg.type === "host.pwaPrecache") {
       try {
         if (!("serviceWorker" in navigator) || typeof navigator.serviceWorker.register !== "function") {
           throw new Error("当前浏览器不支持 Service Worker 离线缓存。");
+        }
+        let persisted = false;
+        if (navigator.storage && typeof navigator.storage.persist === "function") {
+          try {
+            persisted = Boolean(await navigator.storage.persist());
+          } catch (_) {
+            persisted = false;
+          }
         }
         let reg = await navigator.serviceWorker.getRegistration("./");
         if (!reg) {
@@ -594,7 +735,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           throw new Error("离线 Service Worker 尚未就绪，请稍后重试。");
         }
         const reqId = msg.id || ("pwa-" + Date.now());
-        const timeoutMs = typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : 180000;
+        const timeoutMs = typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : 240000;
         const finalProgress = await new Promise((resolve, reject) => {
           const timer = setTimeout(() => {
             pendingPrecache.delete(reqId);
@@ -604,17 +745,26 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           worker.postMessage({
             type: "hajimi.pwa.precacheAll",
             requestId: reqId,
+            force: Boolean(msg.force),
             urls: Array.isArray(msg.urls) ? msg.urls : undefined,
           });
         });
+        const doneCount = Number(finalProgress.done || 0);
+        const totalCount = Number(finalProgress.total || 0);
+        const cachedCount = Number(finalProgress.cached || 0);
+        const failedCount = Number(finalProgress.failed || 0);
+        const allOk = failedCount === 0 && totalCount > 0 && cachedCount >= totalCount;
         ch.postMessage({
           type: "host.pwaPrecacheResult",
           id: msg.id,
-          ok: true,
-          done: Number(finalProgress.done || 0),
-          total: Number(finalProgress.total || 0),
-          cached: Number(finalProgress.cached || 0),
-          failed: Number(finalProgress.failed || 0),
+          ok: allOk,
+          partial: failedCount > 0 && cachedCount > 0,
+          done: doneCount,
+          total: totalCount,
+          cached: cachedCount,
+          failed: failedCount,
+          persisted,
+          ...(failedCount > 0 ? { error: failedCount + " 项离线资源下载失败" } : {}),
         });
       } catch (err) {
         ch.postMessage({
@@ -768,7 +918,10 @@ function renderOfflineServiceWorkerJs(buildVersion) {
             return url ? cacheBestEffort(cache, url) : Promise.resolve(false);
           })
         );
-        await self.skipWaiting();
+        // 仅在全新首次安装（尚无已激活旧版本）时立刻接管；升级时保持 waiting 等待页面显式发送 SKIP_WAITING，避免运行中旧页面 chunk 混版本 404
+        if (!self.registration.active) {
+          await self.skipWaiting();
+        }
       })()
     );
   });
@@ -776,12 +929,13 @@ function renderOfflineServiceWorkerJs(buildVersion) {
   self.addEventListener("activate", (event) => {
     event.waitUntil(
       (async () => {
-        const keys = await caches.keys();
-        await Promise.all(
-          keys
-            .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
-            .map((k) => caches.delete(k))
-        );
+        // 仅清理较早的历史缓存，最多保留 1 代上一版本缓存供切换过渡期间复用；
+        // 新版本完整预缓存完成后再由 precacheAll 清理旧代缓存
+        const keys = (await caches.keys()).filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME);
+        if (keys.length > 1) {
+          const stale = keys.slice(0, keys.length - 1);
+          await Promise.all(stale.map((k) => caches.delete(k)));
+        }
         await self.clients.claim();
       })()
     );
@@ -827,11 +981,11 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     }
 
     if (isCacheFirstPath(url.pathname)) {
-      // Cache-First for immutable/versioned static assets
+      // Cache-First for immutable/versioned static assets (falls back across retained previous cache generation)
       event.respondWith(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
-          const cached = await cache.match(req);
+          const cached = (await cache.match(req)) || (await caches.match(req));
           if (cached) return cached;
           const resp = await fetch(req);
           if (resp && resp.ok && resp.type === "basic") {
@@ -878,19 +1032,36 @@ function renderOfflineServiceWorkerJs(buildVersion) {
         if (resp && resp.ok) {
           const manifest = await resp.json();
           if (manifest && typeof manifest === "object") {
+            // 1. 全量收录静态壳与运行时包（/out/**, /extensions/**, /perfetto/**）
+            if (Array.isArray(manifest.precacheShellFiles)) {
+              for (const rel of manifest.precacheShellFiles) {
+                if (typeof rel === "string") add("./" + rel.replace(/^\\.\\//, "").replace(/^\\/+/, ""));
+              }
+            }
+            // 2. 仅收录 canonical ./assets/** 路径，避免与根镜像 ./toolchain/ 或 ./svd/ 双份重复下载
+            const hashedRels = new Set();
             if (manifest.fileHashes && typeof manifest.fileHashes === "object") {
               for (const rel of Object.keys(manifest.fileHashes)) {
-                add("./assets/" + rel.replace(/^\\/+/, ""));
+                const clean = rel.replace(/^\\/+/, "");
+                hashedRels.add(clean);
+                add("./assets/" + clean);
               }
             }
             if (manifest.workspaceSeed) add("./assets/" + String(manifest.workspaceSeed).replace(/^\\/+/, ""));
             if (manifest.sdkIndex) add("./assets/" + String(manifest.sdkIndex).replace(/^\\/+/, ""));
-            if (manifest.gdbWasm) add("./" + String(manifest.gdbWasm).replace(/^\\/+/, ""));
-            if (manifest.gdbJs) add("./" + String(manifest.gdbJs).replace(/^\\/+/, ""));
-            if (manifest.gdbManifest) add("./" + String(manifest.gdbManifest).replace(/^\\/+/, ""));
+            // 若 fileHashes 中尚未涵盖 GDB/SVD（如自定义裁剪构建），按 canonical assets/ 路径补齐
+            for (const gdbRel of [manifest.gdbWasm, manifest.gdbJs, manifest.gdbManifest]) {
+              if (typeof gdbRel === "string" && gdbRel) {
+                const norm = gdbRel.replace(/^\\/+/, "").replace(/^assets\\//, "");
+                if (!hashedRels.has(norm)) add("./assets/" + norm);
+              }
+            }
             if (manifest.svd && typeof manifest.svd === "object") {
               for (const svdRel of Object.values(manifest.svd)) {
-                if (typeof svdRel === "string") add("./" + svdRel.replace(/^\\/+/, ""));
+                if (typeof svdRel === "string" && svdRel) {
+                  const norm = svdRel.replace(/^\\/+/, "").replace(/^assets\\//, "");
+                  if (!hashedRels.has(norm)) add("./assets/" + norm);
+                }
               }
             }
           }
@@ -907,8 +1078,32 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     const msg = event && event.data;
     if (!msg || typeof msg !== "object") return;
 
+    if (msg.type === "hajimi.pwa.skipWaiting" || msg.type === "SKIP_WAITING") {
+      event.waitUntil(self.skipWaiting());
+      return;
+    }
+
+    if (msg.type === "hajimi.pwa.warmup") {
+      event.waitUntil(
+        (async () => {
+          const cache = await caches.open(CACHE_NAME);
+          const list = Array.isArray(msg.urls) ? msg.urls : [];
+          for (const raw of list) {
+            const url = toSameOriginUrl(raw);
+            if (!url) continue;
+            const hit = await cache.match(url);
+            if (!hit) {
+              await cacheBestEffort(cache, url);
+            }
+          }
+        })()
+      );
+      return;
+    }
+
     if (msg.type === "hajimi.pwa.precacheAll") {
       const requestId = msg.requestId || "";
+      const force = Boolean(msg.force);
       event.waitUntil(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
@@ -917,6 +1112,18 @@ function renderOfflineServiceWorkerJs(buildVersion) {
           let done = 0;
           let cached = 0;
           let failed = 0;
+          let lastEmitAt = 0;
+
+          await broadcastProgress(event.source, {
+            type: "hajimi.pwa.precacheProgress",
+            requestId,
+            done: 0,
+            total,
+            cached: 0,
+            failed: 0,
+            currentUrl: "",
+            finished: false,
+          });
 
           const BATCH_SIZE = 4;
           for (let i = 0; i < targets.length; i += BATCH_SIZE) {
@@ -925,7 +1132,7 @@ function renderOfflineServiceWorkerJs(buildVersion) {
               batch.map(async (url) => {
                 let ok = false;
                 try {
-                  const hit = await cache.match(url);
+                  const hit = force ? null : await cache.match(url);
                   if (hit) {
                     ok = true;
                   } else {
@@ -937,17 +1144,31 @@ function renderOfflineServiceWorkerJs(buildVersion) {
                 done++;
                 if (ok) cached++;
                 else failed++;
-                await broadcastProgress(event.source, {
-                  type: "hajimi.pwa.precacheProgress",
-                  requestId,
-                  done,
-                  total,
-                  cached,
-                  failed,
-                  currentUrl: url,
-                  finished: false,
-                });
+                const now = Date.now();
+                if (done === total || now - lastEmitAt >= 100) {
+                  lastEmitAt = now;
+                  await broadcastProgress(event.source, {
+                    type: "hajimi.pwa.precacheProgress",
+                    requestId,
+                    done,
+                    total,
+                    cached,
+                    failed,
+                    currentUrl: url,
+                    finished: false,
+                  });
+                }
               })
+            );
+          }
+
+          // 全量预缓存成功后，安全清理其它旧代 hajimi-ide-offline-* 缓存回收磁盘空间
+          if (failed === 0 && total > 0) {
+            const allKeys = await caches.keys();
+            await Promise.all(
+              allKeys
+                .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
+                .map((k) => caches.delete(k))
             );
           }
 
@@ -989,8 +1210,70 @@ function renderOfflineServiceWorkerJs(buildVersion) {
 
 function buildServiceWorkerRegistrationCode() {
   return `    // Clean up any legacy root COI service worker registered by older sessions,
-    // then register the offline-only PWA service worker without forcing any reload.
+    // then register the offline-only PWA service worker with controlled upgrade prompts & first-visit warmup.
     if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistrations === 'function') {
+      let updateBannerShown = false;
+      let reloadScheduled = false;
+      const showUpdateBanner = (reg, remoteCommit) => {
+        window.__HAJIMI_UPDATE_AVAILABLE__ = true;
+        try {
+          if (typeof BroadcastChannel === 'function') {
+            const bc = new BroadcastChannel('hajimi-hw-bridge');
+            bc.postMessage({ type: 'host.pwaUpdateAvailable', commit: remoteCommit || '' });
+            bc.close();
+          }
+        } catch (_) {}
+        if (updateBannerShown || !document.body) return;
+        updateBannerShown = true;
+        const bar = document.createElement('div');
+        bar.id = 'hajimi-update-banner';
+        bar.style.cssText = 'position:fixed;bottom:14px;right:14px;z-index:2147483647;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:6px;background:#1f2937;border:1px solid #38bdf8;box-shadow:0 8px 24px rgba(0,0,0,0.45);color:#f8fafc;font:13px/1.4 system-ui,-apple-system,Segoe UI,sans-serif;';
+        const text = document.createElement('span');
+        text.textContent = remoteCommit ? ('发现 HAJIMI Web IDE 新版本 (' + String(remoteCommit).slice(0, 7) + ')') : '发现 HAJIMI Web IDE 新版本已就绪';
+        const btn = document.createElement('button');
+        btn.textContent = '立即更新';
+        btn.style.cssText = 'padding:4px 10px;border:0;border-radius:4px;background:#0284c7;color:#fff;cursor:pointer;font-weight:600;';
+        btn.addEventListener('click', () => {
+          btn.disabled = true;
+          btn.textContent = '切换中...';
+          if (reg && reg.waiting) {
+            reg.waiting.postMessage({ type: 'hajimi.pwa.skipWaiting' });
+          } else {
+            window.location.reload();
+          }
+        });
+        const closeBtn = document.createElement('button');
+        closeBtn.textContent = '稍后';
+        closeBtn.style.cssText = 'padding:4px 8px;border:1px solid #475569;border-radius:4px;background:transparent;color:#cbd5e1;cursor:pointer;';
+        closeBtn.addEventListener('click', () => bar.remove());
+        bar.appendChild(text);
+        bar.appendChild(btn);
+        bar.appendChild(closeBtn);
+        document.body.appendChild(bar);
+      };
+
+      const checkRemoteChannelUpdate = async (reg) => {
+        try {
+          if (reg && typeof reg.update === 'function') {
+            await reg.update().catch(() => {});
+          }
+          if (reg && reg.waiting) {
+            showUpdateBanner(reg, '');
+            return;
+          }
+          const buildCommit = typeof window.__HAJIMI_BUILD_COMMIT__ === 'string' ? window.__HAJIMI_BUILD_COMMIT__ : '';
+          if (!buildCommit) return;
+          const resp = await fetch('./channel.json', { cache: 'no-cache' });
+          if (!resp || !resp.ok) return;
+          const info = await resp.json();
+          if (info && typeof info.commit === 'string' && info.commit && !buildCommit.startsWith(info.commit) && !info.commit.startsWith(buildCommit)) {
+            showUpdateBanner(reg, info.commit);
+          }
+        } catch (_) {
+          // Offline or channel.json absent in local preview
+        }
+      };
+
       navigator.serviceWorker.getRegistrations().then(async (regs) => {
         const legacy = regs.filter((reg) => {
           const url = (reg.active && reg.active.scriptURL) || (reg.waiting && reg.waiting.scriptURL) || (reg.installing && reg.installing.scriptURL) || '';
@@ -1004,7 +1287,49 @@ function buildServiceWorkerRegistrationCode() {
           }
         }
         if (typeof navigator.serviceWorker.register === 'function') {
-          navigator.serviceWorker.register('./sw-offline.js', { scope: './' }).catch(() => {});
+          const hadController = Boolean(navigator.serviceWorker.controller);
+          navigator.serviceWorker.addEventListener('controllerchange', () => {
+            if (hadController && !reloadScheduled) {
+              reloadScheduled = true;
+              window.location.reload();
+            }
+          });
+          const reg = await navigator.serviceWorker.register('./sw-offline.js', { scope: './' }).catch(() => null);
+          if (!reg) return;
+          if (reg.waiting) {
+            showUpdateBanner(reg, '');
+          }
+          reg.addEventListener('updatefound', () => {
+            const worker = reg.installing;
+            if (!worker) return;
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                showUpdateBanner(reg, '');
+              }
+            });
+          });
+          // 首次访问竞态补抓：SW 激活后将首屏在 SW 接管前已加载的同源 /out/ 与 /extensions/ 资源补写入缓存
+          navigator.serviceWorker.ready.then((readyReg) => {
+            const target = navigator.serviceWorker.controller || readyReg.active;
+            if (!target || typeof performance === 'undefined' || typeof performance.getEntriesByType !== 'function') return;
+            const loaded = performance
+              .getEntriesByType('resource')
+              .map((e) => (e && typeof e.name === 'string' ? e.name : ''))
+              .filter((u) => u.startsWith(window.location.origin) && (u.includes('/out/') || u.includes('/extensions/')));
+            if (loaded.length > 0) {
+              target.postMessage({ type: 'hajimi.pwa.warmup', urls: loaded.slice(0, 120) });
+            }
+          }).catch(() => {});
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              void checkRemoteChannelUpdate(reg);
+            }
+          });
+          setInterval(() => {
+            if (document.visibilityState === 'visible') {
+              void checkRemoteChannelUpdate(reg);
+            }
+          }, 10 * 60 * 1000);
         }
       }).catch(() => {});
     }`;
@@ -1232,6 +1557,7 @@ function buildRuntimeBootstrapScript(extMeta) {
     { path: basePath + "/extensions/serial-plotter-vscode", id: ${JSON.stringify(extMeta.plotterId)} },
     { path: basePath + "/extensions/hajimi-vscode", id: ${JSON.stringify(extMeta.mamboId)} }
   ];
+  window.__HAJIMI_BUILD_COMMIT__ = ${JSON.stringify(extMeta.buildCommit || '')};
   window.__HAJIMI_IDE_CONFIG__ = {
     baseUrl: baseUrl.href,
     additionalBuiltinExtensions: extPaths.map(function (e) {
@@ -1904,6 +2230,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
   };
 
   const fileHashes = {};
+  const assetHashEntries = [];
   (function walkAssetHashes(dir) {
     if (!fs.existsSync(dir)) return;
     for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -1920,14 +2247,63 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
         ) {
           const rel = path.relative(outAssetsDir, full).split(path.sep).join('/');
           const buf = fs.readFileSync(full);
-          fileHashes[rel] = {
-            size: buf.length,
-            sha256: crypto.createHash('sha256').update(buf).digest('hex'),
-          };
+          assetHashEntries.push([
+            rel,
+            {
+              size: buf.length,
+              sha256: crypto.createHash('sha256').update(buf).digest('hex'),
+            },
+          ]);
         }
       }
     }
   })(outAssetsDir);
+  assetHashEntries.sort((a, b) => a[0].localeCompare(b[0]));
+  for (const [rel, metaObj] of assetHashEntries) {
+    fileHashes[rel] = metaObj;
+  }
+
+  // 收集同源静态工作台、扩展与 Perfetto UI 文件清单供离线 PWA 预缓存使用（不遗漏 /out、/extensions、/perfetto）
+  const precacheShellFiles = [];
+  for (const shellDir of ['out', 'extensions', 'perfetto']) {
+    const absDir = path.join(outDir, shellDir);
+    if (!fs.existsSync(absDir)) continue;
+    (function walkShell(dir) {
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, ent.name);
+        if (ent.isDirectory()) {
+          walkShell(full);
+        } else if (ent.isFile()) {
+          if (ent.name.endsWith('.map')) continue;
+          const rel = path.relative(outDir, full).split(path.sep).join('/');
+          precacheShellFiles.push(rel);
+        }
+      }
+    })(absDir);
+  }
+  precacheShellFiles.sort();
+
+  // 精确计算离线预缓存期望条目数（与 sw-offline.js 的 collectPrecacheUrls 去重集合一致）
+  const expectedPrecacheSet = new Set([
+    './',
+    './index.html',
+    './manifest.webmanifest',
+    './assets/icon.svg',
+    './assets/icon-192.png',
+    './assets/icon-512.png',
+    './hajimi-hw-bridge.js',
+    './webmcp-host-shim.js',
+    './assets-manifest.json',
+    './assets/assets-manifest.json',
+    './assets/sdk/index.json',
+    './assets/workspace-seed.json.gz',
+  ]);
+  for (const rel of precacheShellFiles) expectedPrecacheSet.add(`./${rel}`);
+  for (const rel of Object.keys(fileHashes)) expectedPrecacheSet.add(`./assets/${rel}`);
+  const precacheTargetCount = expectedPrecacheSet.size;
+
+  rootManifest.precacheShellFiles = precacheShellFiles;
+  rootManifest.precacheTargetCount = precacheTargetCount;
 
   const assetsManifest = {
     schemaVersion: 1,
@@ -1952,15 +2328,17 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
     svdMeta: meta.svdResult.svdMeta,
     sdkIndex: 'sdk/index.json',
     perfettoUi: meta.perfettoMeta?.available ? `../${meta.perfettoMeta.path}` : null,
+    precacheShellFiles,
+    precacheTargetCount,
     fileHashes,
   };
 
+  const assetsManifestText = JSON.stringify(assetsManifest, null, 2) + '\n';
+  const manifestHash = crypto.createHash('sha256').update(assetsManifestText, 'utf8').digest('hex').slice(0, 12);
+
   fs.writeFileSync(path.join(outDir, 'assets-manifest.json'), JSON.stringify(rootManifest, null, 2) + '\n', 'utf8');
-  fs.writeFileSync(
-    path.join(outAssetsDir, 'assets-manifest.json'),
-    JSON.stringify(assetsManifest, null, 2) + '\n',
-    'utf8',
-  );
+  fs.writeFileSync(path.join(outAssetsDir, 'assets-manifest.json'), assetsManifestText, 'utf8');
+  return { rootManifest, assetsManifest, manifestHash, precacheTargetCount };
 }
 
 function verifyStaticLimits(outDir) {
@@ -2060,12 +2438,14 @@ function main() {
   } catch {
     // Keep fallback version
   }
+  const buildCommit = siteCommit || detectRepoCommit(repoRoot);
   const internalMain = path.join(outDir, 'out', 'vs', 'workbench', 'workbench.web.main.internal.js');
   const indexHtml = fs.existsSync(internalMain)
-    ? renderStandaloneIndexHtml({ mamboId, plotterId, vscodeVersion })
+    ? renderStandaloneIndexHtml({ mamboId, plotterId, vscodeVersion, buildCommit })
     : renderIndexHtml(fs.readFileSync(findWorkbenchHtml(vscodeWebDir), 'utf8'), {
         mamboId,
         plotterId,
+        buildCommit,
       });
   fs.writeFileSync(path.join(outDir, 'index.html'), indexHtml, 'utf8');
 
@@ -2152,7 +2532,7 @@ function main() {
   const gdbMeta = copyGdbToolchainAssets(toolchainDir, outDir, outAssetsDir);
   const perfettoMeta = copyPerfettoUiBundle(perfettoDir, outDir);
   const svdResult = packageCompressedSvds(repoRoot, outDir, outAssetsDir);
-  writeAssetsManifest(outDir, outAssetsDir, { seedMeta, gdbMeta, svdResult, perfettoMeta });
+  const manifestResult = writeAssetsManifest(outDir, outAssetsDir, { seedMeta, gdbMeta, svdResult, perfettoMeta });
 
   // 6b. Emit offline-capable PWA shell (manifest.webmanifest + HAJIMI SVG/PNG icons + sw-offline.js)
   //     and publish plain-text AI Agent direct connection guide at same-origin /ai-connect.txt & /llms.txt
@@ -2189,7 +2569,8 @@ function main() {
   }
   const pwaManifest = buildPwaManifest(outDir);
   fs.writeFileSync(path.join(outDir, 'manifest.webmanifest'), JSON.stringify(pwaManifest, null, 2) + '\n', 'utf8');
-  const pwaBuildVersion = `${seedMeta.commit.slice(0, 12)}-${Date.now().toString(36)}`;
+  // 确定性版本号：仅依赖构建 commit 与 assets-manifest 内容哈希（去除时间戳，同 commit 重建不清空离线缓存）
+  const pwaBuildVersion = `${seedMeta.commit.slice(0, 12)}-${manifestResult.manifestHash}`;
   fs.writeFileSync(path.join(outDir, 'sw-offline.js'), renderOfflineServiceWorkerJs(pwaBuildVersion), 'utf8');
 
   // 7. Enforce <25 MB single-file limit across static assets and <100 MB across entire bundle
