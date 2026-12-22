@@ -3742,6 +3742,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     }>((resolve) => {
       let ch: BroadcastChannel | null = null;
       let settled = false;
+      let sawHostReply = false;
       let lastPushAt = 0;
       const finish = (payload: {
         ok: boolean;
@@ -3756,6 +3757,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(ackTimer);
         try {
           ch?.close();
         } catch {
@@ -3763,6 +3765,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         }
         resolve(payload);
       };
+      const ackTimer = setTimeout(() => {
+        if (!sawHostReply) {
+          finish({
+            ok: false,
+            error: '宿主 PWA 桥接未在 12 秒内响应（可能是旧版离线缓存未刷新），请按 Ctrl+Shift+R 硬刷新页面后重试。',
+          });
+        }
+      }, 12_000);
       const timer = setTimeout(
         () => finish({ ok: false, error: '等待宿主 PWA Service Worker 响应超时（请确认已在 HTTPS/localhost 页面中打开）。' }),
         240_000
@@ -3772,6 +3782,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
           const msg = ev.data;
           if (!msg || msg.id !== id) return;
+          sawHostReply = true;
           if (msg.type === 'host.pwaPrecacheProgress') {
             const now = Date.now();
             const isFinal = Boolean(msg.finished);

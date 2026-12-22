@@ -326,10 +326,12 @@ test('PWA 升级与离线治理 (#1-#7): 受控 skipWaiting、持久化存储、
     buildCommit: '0123456789abcdef',
   });
 
-  // #7: SW install 仅在首次安装（!self.registration.active）时 skipWaiting，升级等待显式消息
-  assert.match(swCode, /if\s*\(!self\.registration\.active\)\s*\{\s*await self\.skipWaiting\(\);/);
+  // #7: SW install 立刻 skipWaiting 打破旧页面死锁，activate 保留 1 代旧缓存，Cache-First 严禁在线命中旧代桶
+  assert.match(swCode, /await self\.skipWaiting\(\);/);
   assert.match(swCode, /hajimi\.pwa\.skipWaiting/);
   assert.match(swCode, /hajimi\.pwa\.warmup/);
+  assert.match(swCode, /const currentHit =\s*\(await cache\.match\(req\)\)/);
+  assert.match(swCode, /const staleFallback =\s*\(await caches\.match\(req\)\)/);
   // #4 & #5: 预缓存收录 precacheShellFiles，不重复拉取根镜像 ./toolchain/gdb.* 与 ./svd/
   assert.match(swCode, /manifest\.precacheShellFiles/);
   assert.doesNotMatch(swCode, /add\("\.\/"\s*\+\s*String\(manifest\.gdbWasm\)/);

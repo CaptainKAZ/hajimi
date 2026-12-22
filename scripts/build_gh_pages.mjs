@@ -266,35 +266,16 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       }
     }
 
-    if (typeof caches !== "undefined" && typeof caches.keys === "function") {
-      try {
-        const keys = await caches.keys();
-        const uniqueUrls = new Set();
-        for (const key of keys) {
-          if (!String(key).startsWith("hajimi-ide-offline-")) continue;
-          cacheNames.push(key);
-          try {
-            const cache = await caches.open(key);
-            const entries = await cache.keys();
-            for (const req of entries) {
-              uniqueUrls.add(req.url);
-            }
-          } catch (_) {
-            // ignore cache read error
-          }
-        }
-        cachedEntries = uniqueUrls.size;
-      } catch (_) {
-        // ignore cache storage restrictions
-      }
-    }
-
+    let expectedCacheName = "";
     try {
-      const mResp = await fetch("./assets/assets-manifest.json", { cache: "force-cache" }).catch(() =>
+      const mResp = await fetch("./assets/assets-manifest.json", { cache: "no-cache" }).catch(() =>
         fetch("./assets/assets-manifest.json")
       );
       if (mResp && mResp.ok) {
         const m = await mResp.json();
+        if (m && typeof m.pwaCacheName === "string" && m.pwaCacheName) {
+          expectedCacheName = m.pwaCacheName;
+        }
         if (
           includeFullSdk === false &&
           m &&
@@ -313,6 +294,32 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       }
     } catch (_) {
       // ignore offline manifest lookup error
+    }
+
+    if (typeof caches !== "undefined" && typeof caches.keys === "function") {
+      try {
+        const keys = await caches.keys();
+        const uniqueUrls = new Set();
+        const targetKeys =
+          expectedCacheName && keys.includes(expectedCacheName)
+            ? [expectedCacheName]
+            : keys.filter((k) => String(k).startsWith("hajimi-ide-offline-"));
+        for (const key of targetKeys) {
+          cacheNames.push(key);
+          try {
+            const cache = await caches.open(key);
+            const entries = await cache.keys();
+            for (const req of entries) {
+              uniqueUrls.add(req.url);
+            }
+          } catch (_) {
+            // ignore cache read error
+          }
+        }
+        cachedEntries = uniqueUrls.size;
+      } catch (_) {
+        // ignore cache storage restrictions
+      }
     }
 
     const offlineReady =
@@ -926,10 +933,8 @@ function renderOfflineServiceWorkerJs(buildVersion) {
             return url ? cacheBestEffort(cache, url) : Promise.resolve(false);
           })
         );
-        // 仅在全新首次安装（尚无已激活旧版本）时立刻接管；升级时保持 waiting 等待页面显式发送 SKIP_WAITING，避免运行中旧页面 chunk 混版本 404
-        if (!self.registration.active) {
-          await self.skipWaiting();
-        }
+        // 立即激活新版 SW 打破旧缓存页面死锁；同时 activate 保留 1 代旧缓存，避免已打开旧标签页懒加载 chunk 404
+        await self.skipWaiting();
       })()
     );
   });
@@ -991,23 +996,31 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     }
 
     if (isCacheFirstPath(url.pathname)) {
-      // Cache-First for immutable/versioned static assets (falls back across retained previous cache generation)
+      // Cache-First 严格限定在当前代 CACHE_NAME；未命中先拉取网络最新版写入当前代，
+      // 仅在离线或网络失败时才兜底回退旧代缓存，彻底杜绝新版本升级后继续吐出旧版 extension.js / 桥接脚本
       event.respondWith(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
-          const cached =
+          const currentHit =
             (await cache.match(req)) ||
-            (await caches.match(req)) ||
-            (await cache.match(req, { ignoreSearch: true })) ||
-            (await caches.match(req, { ignoreSearch: true }));
-          if (cached) return cached;
+            (await cache.match(req, { ignoreSearch: true }));
+          if (currentHit) return currentHit;
           try {
             const resp = await fetch(req);
             if (resp && resp.ok && resp.type === "basic") {
               cache.put(req, resp.clone()).catch(() => {});
+              return resp;
             }
+            const staleFallback =
+              (await caches.match(req)) ||
+              (await caches.match(req, { ignoreSearch: true }));
+            if (staleFallback) return staleFallback;
             return resp;
           } catch (_) {
+            const staleFallback =
+              (await caches.match(req)) ||
+              (await caches.match(req, { ignoreSearch: true }));
+            if (staleFallback) return staleFallback;
             return new Response("Offline", { status: 503, statusText: "Service Unavailable" });
           }
         })()
@@ -1314,8 +1327,8 @@ function buildServiceWorkerRegistrationCode() {
           const hadController = Boolean(navigator.serviceWorker.controller);
           navigator.serviceWorker.addEventListener('controllerchange', () => {
             if (hadController && !reloadScheduled) {
-              reloadScheduled = true;
-              window.location.reload();
+              // 新版 SW 接管后不强行打断正在编辑的页面，而是展示更新横幅引导用户刷新切换至新版工作台
+              showUpdateBanner(null, '');
             }
           });
           const reg = await navigator.serviceWorker.register('./sw-offline.js', { scope: './' }).catch(() => null);
@@ -2630,6 +2643,11 @@ function main() {
   fs.writeFileSync(path.join(outDir, 'manifest.webmanifest'), JSON.stringify(pwaManifest, null, 2) + '\n', 'utf8');
   // 确定性版本号：仅依赖构建 commit 与 assets-manifest 内容哈希（去除时间戳，同 commit 重建不清空离线缓存）
   const pwaBuildVersion = `${seedMeta.commit.slice(0, 12)}-${manifestResult.manifestHash}`;
+  const pwaCacheName = `hajimi-ide-offline-${pwaBuildVersion}`;
+  manifestResult.rootManifest.pwaCacheName = pwaCacheName;
+  manifestResult.assetsManifest.pwaCacheName = pwaCacheName;
+  fs.writeFileSync(path.join(outDir, 'assets-manifest.json'), JSON.stringify(manifestResult.rootManifest, null, 2) + '\n', 'utf8');
+  fs.writeFileSync(path.join(outAssetsDir, 'assets-manifest.json'), JSON.stringify(manifestResult.assetsManifest, null, 2) + '\n', 'utf8');
   fs.writeFileSync(path.join(outDir, 'sw-offline.js'), renderOfflineServiceWorkerJs(pwaBuildVersion), 'utf8');
 
   // 7. Enforce <25 MB single-file limit across static assets and <100 MB across entire bundle
