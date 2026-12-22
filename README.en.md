@@ -63,6 +63,7 @@ npm ci
 npm run build
 node --test packages/vscode-ext/tests/*.test.ts
 npm test
+npm run test:e2e   # install Playwright Chromium once first
 node scripts/verify_clean_provenance.mjs
 ```
 

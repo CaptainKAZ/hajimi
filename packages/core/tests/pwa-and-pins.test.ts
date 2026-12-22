@@ -411,6 +411,29 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   // #1: build_gh_pages.mjs 不再用 Date.now() 构造 pwaBuildVersion
   const scriptSrc = fs.readFileSync(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs'), 'utf8');
   assert.doesNotMatch(scriptSrc, /pwaBuildVersion\s*=\s*`[^`]*Date\.now\(\)/);
+
+  // 文档防漂移：PWA 行为已改为导航 network-first、失败后只补缺失项、按预期目标覆盖率显示状态。
+  const webIdeDoc = fs.readFileSync(path.join(IDE_ROOT, 'docs', 'web-ide.md'), 'utf8');
+  const tutorialDoc = fs.readFileSync(path.join(IDE_ROOT, 'docs', 'web-ide-tutorial.md'), 'utf8');
+  const mcpDoc = fs.readFileSync(path.join(IDE_ROOT, 'docs', 'web-ide-mcp.md'), 'utf8');
+  for (const [name, doc] of [
+    ['web-ide.md', webIdeDoc],
+    ['web-ide-tutorial.md', tutorialDoc],
+    ['web-ide-mcp.md', mcpDoc],
+  ] as const) {
+    assert.doesNotMatch(doc, /强制重试/, `${name} 不应再描述已移除的强制全量重试`);
+  }
+  assert.match(webIdeDoc, /network-first/);
+  assert.match(webIdeDoc, /precacheTargets/);
+  assert.match(webIdeDoc, /extraCachedEntries/);
+  assert.match(webIdeDoc, /继续补齐/);
+  assert.doesNotMatch(webIdeDoc, /对 HTML 与 Manifest 采用 Stale-While-Revalidate/);
+  assert.match(tutorialDoc, /预期预缓存目标的命中覆盖率/);
+  assert.match(tutorialDoc, /继续补齐/);
+  assert.match(mcpDoc, /precacheTargets/);
+  const contributingDoc = fs.readFileSync(path.join(IDE_ROOT, 'CONTRIBUTING.md'), 'utf8');
+  assert.match(contributingDoc, /PWA Browser End-to-End Tests/);
+  assert.match(contributingDoc, /npm run test:e2e/);
 });
 
 test('PWA 离线 query 回退 (Plotter ?v=...)、完整 SDK 可选预缓存与 Zephyr 离线分片端到端', async () => {

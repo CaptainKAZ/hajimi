@@ -134,6 +134,7 @@ npm ci
 npm run build
 node --test packages/vscode-ext/tests/*.test.ts
 npm test
+npm run test:e2e   # 首次需在项目内安装 Playwright Chromium
 node scripts/verify_clean_provenance.mjs
 ```
 
