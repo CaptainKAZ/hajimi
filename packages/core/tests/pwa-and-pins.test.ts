@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import zlib from 'node:zlib';
+import { ZephyrTreeOverlay } from '../src/zephyr-tree-overlay.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -110,6 +111,12 @@ test('upstream-pins.json: 完整 schema、64 位 SHA-256 与 40 位 commit 校�
   assert.equal(pins.stm32OpenPinData.repo, 'STMicroelectronics/STM32_open_pin_data');
   assert.equal(pins.stm32OpenPinData.license, 'BSD-3-Clause');
   assert.match(pins.stm32OpenPinData.commit, /^[0-9a-f]{40}$/i);
+  assert.equal(pins.pyodideCore.repo, 'pyodide/pyodide');
+  assert.equal(pins.pyodideCore.version, '0.26.4');
+  assert.equal(
+    pins.pyodideCore.sha256,
+    '70dba93432f3653155998cc9001f9c200182343c2f95165a2f9e9e4673fa35e8',
+  );
 });
 
 test('verify_clean_provenance.mjs: 当前仓库供应链干净且 0 违规', () => {
@@ -346,6 +353,109 @@ test('PWA 升级与离线治理 (#1-#7): 受控 skipWaiting、持久化存储、
   assert.doesNotMatch(scriptSrc, /pwaBuildVersion\s*=\s*`[^`]*Date\.now\(\)/);
 });
 
+test('PWA 离线 query 回退 (Plotter ?v=...)、完整 SDK 可选预缓存与 Zephyr 离线分片端到端', async () => {
+  const pagesMod = await import(pathToFileURL(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs')).href);
+  const zephyrPackMod = await import(pathToFileURL(path.join(SCRIPTS_DIR, 'build_zephyr_offline_pack.mjs')).href);
+
+  // 1. SW Cache-First 与 SWR 必须具备 ignoreSearch: true 回退（解决 Plotter webview.js?v=... 首次离线 Cache Miss）
+  const swCode: string = pagesMod.renderOfflineServiceWorkerJs('abc123456789-querytest');
+  assert.match(swCode, /cache\.match\(req,\s*\{\s*ignoreSearch:\s*true\s*\}\)/);
+  assert.match(swCode, /caches\.match\(req,\s*\{\s*ignoreSearch:\s*true\s*\}\)/);
+  assert.match(swCode, /isFullSdkOptionalRel/);
+  assert.match(swCode, /includeFullSdk/);
+
+  // 2. writeAssetsManifest 正确统计基础预缓存数与完整 SDK 源码/Pyodide 清单
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hajimi-full-sdk-pwa-'));
+  try {
+    const outDir = path.join(tmpDir, 'dist');
+    const outAssetsDir = path.join(outDir, 'assets');
+    fs.mkdirSync(path.join(outAssetsDir, 'pyodide'), { recursive: true });
+    fs.mkdirSync(path.join(outAssetsDir, 'zephyr-offline'), { recursive: true });
+    fs.mkdirSync(path.join(outDir, 'extensions', 'serial-plotter-vscode', 'media', 'plotter', 'assets'), {
+      recursive: true,
+    });
+    fs.writeFileSync(path.join(outAssetsDir, 'workspace-seed.json.gz'), Buffer.from([0x1f, 0x8b, 0x08]), 'binary');
+    fs.writeFileSync(path.join(outAssetsDir, 'pyodide', 'pyodide.js'), '/* pyodide */', 'utf8');
+    fs.writeFileSync(path.join(outAssetsDir, 'pyodide', 'pyodide.asm.wasm'), Buffer.from([0x00, 0x61, 0x73, 0x6d, 1, 0, 0, 0]));
+    fs.writeFileSync(
+      path.join(outDir, 'extensions', 'serial-plotter-vscode', 'media', 'plotter', 'assets', 'webview.js'),
+      '/* plotter */',
+      'utf8',
+    );
+
+    // 3. build_zephyr_offline_pack.mjs 打包测试树并交由 ZephyrTreeOverlay 100% 离线读取
+    const fakeZephyrDir = path.join(tmpDir, 'fake-zephyr');
+    fs.mkdirSync(path.join(fakeZephyrDir, 'drivers', 'can'), { recursive: true });
+    fs.mkdirSync(path.join(fakeZephyrDir, 'include', 'zephyr'), { recursive: true });
+    fs.mkdirSync(path.join(fakeZephyrDir, 'arch', 'x86'), { recursive: true });
+    fs.writeFileSync(path.join(fakeZephyrDir, 'drivers', 'can', 'can_stm32.c'), 'int can_stm32_init(void) { return 0; }\n', 'utf8');
+    fs.writeFileSync(path.join(fakeZephyrDir, 'include', 'zephyr', 'kernel.h'), '#pragma once\nvoid k_msleep(int ms);\n', 'utf8');
+    fs.writeFileSync(path.join(fakeZephyrDir, 'arch', 'x86', 'ignored.c'), '// x86 should be excluded\n', 'utf8');
+
+    const commit = '4e66dbffab0d56bca34990519c5d1cdcc98dcf36';
+    assert.equal(
+      zephyrPackMod.parseZephyrCommitFromWestYml(`manifest:\n  projects:\n    - name: zephyr\n      revision: ${commit}\n`),
+      commit,
+    );
+
+    const packedIndex = zephyrPackMod.packZephyrDirectoryToChunks({
+      zephyrDir: fakeZephyrDir,
+      outDir: path.join(outAssetsDir, 'zephyr-offline'),
+      commit,
+    });
+    assert.equal(packedIndex.totalFiles, 2);
+    assert.equal(packedIndex.parts.length, 1);
+
+    const manifestRes = pagesMod.writeAssetsManifest(outDir, outAssetsDir, {
+      seedMeta: { commit: 'deadbeef' },
+      gdbMeta: { gdbWasm: null, gdbJs: null, gdbLicenses: null, gdbManifest: null },
+      svdResult: { svdPaths: {}, svdMeta: {} },
+      perfettoMeta: { available: false, path: null },
+    });
+    assert.equal(manifestRes.assetsManifest.pyodideBase, 'pyodide/');
+    assert.equal(manifestRes.assetsManifest.zephyrOfflineIndex, 'zephyr-offline/index.json');
+    assert.ok(manifestRes.assetsManifest.fullSdkAssetFiles.includes('pyodide/pyodide.js'));
+    assert.ok(manifestRes.assetsManifest.fullSdkAssetFiles.includes('zephyr-offline/index.json'));
+    assert.ok(manifestRes.assetsManifest.fullSdkAssetFiles.includes('zephyr-offline/part-01.json.gz'));
+    assert.equal(
+      manifestRes.assetsManifest.precacheTargetCount - manifestRes.assetsManifest.basePrecacheTargetCount,
+      manifestRes.assetsManifest.fullSdkAssetFiles.length,
+    );
+
+    // 4. 彻底断网（任何外部 github URL 直接抛错），验证 ZephyrTreeOverlay 从同源分片完整加载目录与文件
+    const offlineBase = 'https://captainkaz.github.io/hajimi/assets/zephyr-offline/';
+    const mockFetch: typeof fetch = (async (input: string | URL | Request) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (!url.startsWith(offlineBase)) {
+        throw new Error(`Offline mode must not call external network: ${url}`);
+      }
+      const rel = url.slice(offlineBase.length);
+      const abs = path.join(outAssetsDir, 'zephyr-offline', rel);
+      const buf = fs.readFileSync(abs);
+      return {
+        ok: true,
+        status: 200,
+        json: async () => JSON.parse(buf.toString('utf8')),
+        arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength),
+      } as unknown as Response;
+    }) as typeof fetch;
+
+    const overlay = new ZephyrTreeOverlay(undefined, offlineBase);
+    overlay.mountSdkSources('robomaster_board_c', {}, commit);
+    const loadRes = await overlay.ensureUpstreamTreeLoaded({ fetchImpl: mockFetch });
+    assert.equal(loadRes.loaded, true);
+    assert.equal(loadRes.source, 'offline-pack');
+    assert.equal(loadRes.addedCount, 2);
+
+    const canSrc = await overlay.readText('zephyr/drivers/can/can_stm32.c', { fetchImpl: mockFetch });
+    assert.ok(canSrc?.includes('can_stm32_init'), '应从同源离线分片完整读出未参编 STM32 驱动源码');
+    const excluded = await overlay.readText('zephyr/arch/x86/ignored.c', { fetchImpl: mockFetch });
+    assert.equal(excluded, null, '非 STM32/ARM 架构文件不应打入离线包');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('所有供应链与导出脚本通过 node --check 语法检查且包含关键扩展点', () => {
   for (const scriptName of [
     'fetch_upstream_toolchains.mjs',
@@ -353,6 +463,7 @@ test('所有供应链与导出脚本通过 node --check 语法检查且包含关
     'verify_clean_provenance.mjs',
     'export_board_sdk.mjs',
     'build_gh_pages.mjs',
+    'build_zephyr_offline_pack.mjs',
   ]) {
     const scriptPath = path.join(SCRIPTS_DIR, scriptName);
     assert.doesNotThrow(

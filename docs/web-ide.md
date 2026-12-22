@@ -529,11 +529,10 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 
 - **标准 PWA 安装与同源离线壳**：`build_gh_pages.mjs` 生成标准 `manifest.webmanifest`（`display: "standalone"`，可在 Chrome/Edge 地址栏一键安装为桌面独立窗口）与极简同源 Service Worker **`sw-offline.js`**；缓存版本号由构建 commit 与 `assets-manifest.json` 内容哈希确定性派生（同 commit 重建不清空离线缓存），升级期间保留上一代缓存并经右下角版本更新提示由用户确认后再安全切换，避免运行中旧页面 chunk 404。
 - **绝不篡改 COOP/COEP**：`sw-offline.js` 严格原样透传静态 HTTP 响应，不注入任何跨域隔离响应头（旧会话残留的 `coi-serviceworker.js` 在首屏自动注销），保证无首屏二次 reload、Webview 零阻断；对不可变静态资产（`/assets/`、`/toolchain/`、`/svd/`、`/perfetto/`、`/extensions/`、`/out/`）采用 Cache-First，对 HTML 与 Manifest 采用 Stale-While-Revalidate。
-- **赛前一键预缓存与真实就绪校验**：有网时点击侧边栏 **「规范检查与赛场工具」** → **「离线 PWA 预缓存」**（或执行命令 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`），预缓存前自动申请 `navigator.storage.persist()` 持久化存储，通过侧边栏实时进度条把 `assets-manifest.json` 收录的同源工作台（`/out/**`）、双扩展（`/extensions/**`）、Perfetto UI（`/perfetto/**`）与 canonical 路径下的 Wasm 工具链、Board SDK、GDB/SVD、Tree-sitter/clang-format 及工作区种子全量写入 `hajimi-ide-offline-*` 缓存；仅当缓存条目完整命中期望清单且失败数为 0 时，底部状态徽章才切换为 **`离线 PWA: 已就绪 (X/Y)`**（部分失败会提示并提供强制重试；执行「清理本地工具链缓存」会一并清理运行时与 SW 离线缓存）。
-- **离线边界说明（实事求是）**：完成一键预缓存后，工作区编辑、C/DTS LSP、`.clang-format`、增量编译、WebUSB/WebHID 烧录、Web GDB 17.2 + SVD、Live Watch、Hex Memory、RTOS Threads、同源 Perfetto 追踪、ARES Plotter、Build Analyzer、Pinout & DTS、Menuconfig（确定性合并引擎）、Crash Inspector、Target Console 以及一级 Zephyr/HAL 参编源码树均**100% 离线可用**；仅以下三类强外部联网能力在断网时自动优雅降级：
-  1. 未参编且之前未点开过的二级上游 Zephyr 源码文件（依赖 GitHub API 懒拉取，断网时保留一级参编树 + 已打开缓存）；
-  2. 依赖外网 CDN 的 Pyodide `python3`（断网时 Menuconfig 仍自动降级到内置零依赖 TS 引擎）；
-  3. GitHub 远端操作（`导入 GitHub`、`Commit & PR`、登录鉴权）。
+- **赛前一键预缓存与真实就绪校验**：有网时点击侧边栏 **「规范检查与赛场工具」** → **「离线 PWA 预缓存」**（或执行命令 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`），预缓存前自动申请 `navigator.storage.persist()` 持久化存储，通过侧边栏实时进度条把 `assets-manifest.json` 收录的同源工作台（`/out/**`）、双扩展（`/extensions/**`，含 ARES Plotter 及全部打包依赖）、Perfetto UI（`/perfetto/**`）与 canonical 路径下的 Wasm 工具链、Board SDK、GDB/SVD、Tree-sitter/clang-format 及工作区种子全量写入 `hajimi-ide-offline-*` 缓存；下方默认勾选 **「含完整 SDK 源码与 Pyodide」**（约 30–40 MB），会一并把同源 STM32/ARM 完整 Zephyr 源码分片（`assets/zephyr-offline/`）与同源 Pyodide CPython 核心（`assets/pyodide/`）写入 Cache Storage（取消勾选则仅预缓存基础赛场包）。同时 `sw-offline.js` 在 Cache-First / SWR 未精确命中时自动回退 `{ ignoreSearch: true }`，保证 Plotter `webview.js?v=...`、Perfetto `?hajimiTheme=...` 等带查询串的同源资源在断网首次打开时同样 100% 命中缓存。仅当缓存条目完整命中期望清单且失败数为 0 时，底部状态徽章才切换为 **`离线 PWA: 已就绪 (X/Y)`**（部分失败会提示并提供强制重试；执行「清理本地工具链缓存」会一并清理运行时与 SW 离线缓存）。
+- **离线边界说明（实事求是）**：勾选默认的 **「含完整 SDK 源码与 Pyodide」** 并完成预缓存后，工作区编辑、C/DTS LSP、`.clang-format`、增量编译、WebUSB/WebHID 烧录、Web GDB 17.2 + SVD、Live Watch、Hex Memory、RTOS Threads、同源 Perfetto 追踪、ARES Plotter、Build Analyzer、Pinout & DTS、Menuconfig（同源 Pyodide + 确定性引擎兜底）、Crash Inspector、Target Console、`python3` 终端、以及全部 STM32/ARM Zephyr 源码浏览/跳转/SDK Override 均 **100% 离线可用**；断网时仅以下极少数依赖外部互联网的操作不可用：
+  1. GitHub 远端操作（`导入 GitHub`、`Commit & PR`、登录鉴权）；
+  2. STM32/ARM 白名单之外的非 STM32 架构上游源码（如 x86/RISC-V 板卡源码）。
 
 #### 多探针序列号记忆与防误刷保护
 
@@ -727,7 +726,7 @@ flowchart LR
   PAGES --> VER["verify_clean_provenance 硬门禁 + build_gh_pages.mjs"]
 ```
 
-仓库源码绝不提交任何预编译二进制（`.wasm`、`.a`、`.o`、`.elf`、`.bin`、`.flm`、`.gz`、`.vsix`）或本机路径，全部 **9 项**上游预编译工具链、前端静态依赖与官方引脚数据源（以及 `mambo` 上游固件 ref）统一锁定在 **[`upstream-pins.json`](../upstream-pins.json)**（含逐文件 SHA-256 摘要或完整 40 位 commit）：
+仓库源码绝不提交任何预编译二进制（`.wasm`、`.a`、`.o`、`.elf`、`.bin`、`.flm`、`.gz`、`.vsix`）或本机路径，全部 **10 项**上游预编译工具链、前端静态依赖与官方引脚数据源（以及 `mambo` 上游固件 ref）统一锁定在 **[`upstream-pins.json`](../upstream-pins.json)**（含逐文件 SHA-256 摘要或完整 40 位 commit）：
 
 | 锁清单条目 | 上游包 / 仓库 | 锁定版本 / Commit | 校验方式 |
 | :--- | :--- | :--- | :--- |
@@ -740,6 +739,7 @@ flowchart LR
 | `vscodeWeb` | 微软官方 `web-standalone/stable` | `1.151.1` (`5333c1dd67`) | 校验发布包 SHA-256 |
 | `plotter` | GitHub `CaptainKAZ/web-serial-plotter` | `refactor/v3` (`9514892a90`) | 锁定完整 Commit 现场源码构建 |
 | `stm32OpenPinData` | GitHub `STMicroelectronics/STM32_open_pin_data` | `master` (`45c04599e2`) | 锁定完整 Commit（BSD-3-Clause 官方芯片封装引脚 XML） |
+| `pyodideCore` | GitHub `pyodide/pyodide` | `0.26.4` (`pyodide-core-0.26.4.tar.bz2`) | 校验压缩包 SHA-256、`pyodide.asm.wasm` 与 `< 25 MB` 限制 |
 
 协同工作流保障零断源与高安全可重现构建：
 
@@ -749,7 +749,7 @@ flowchart LR
 - **[`.github/workflows/deploy-web-ide.yml`](../.github/workflows/deploy-web-ide.yml)**
   - **Release 镜像优先防断源**：部署前优先消费 `ttwards/mambo` 的 `web-sdk-latest`（缺失时回退本仓或冷启动 `release-wasm-sdk.yml`），并复用本仓 `wasm-toolchain-v1` Release 缓存传给 `fetch_upstream_toolchains.mjs --release-cache-dir --smoke-test` 校验 SHA-256；随后执行 `verify_clean_provenance.mjs` 硬门禁，现场源码构建双扩展与 `@hajimi/cli`、打包 `hajimi-vscode.vsix` / `serial-plotter-vscode.vsix` / `hajimi-cli.tgz` 发布到 `vscode-ext-latest` Release，并调用 `build_gh_pages.mjs` 组装同源 `pages-dist/`（含 `/perfetto/`、`toolchain/`、`svd/`、`ai-connect.txt`、`llms.txt` 与 `assets-manifest.json`）部署 GitHub Pages。
 - **[`.github/workflows/roll-upstream-deps.yml`](../.github/workflows/roll-upstream-deps.yml)（上游滚动巡检与第三方 Wasm 双防线）**
-  - 每周一 02:00 UTC 在 Node 24 下执行 `check_upstream_updates.mjs` 探测 **9 个**上游新版本并重算 SHA-256。
+  - 每周一 02:00 UTC 在 Node 24 下执行 `check_upstream_updates.mjs` 探测 **10 个**上游新版本并重算 SHA-256。
   - **第一道防线（2 关自动验证）**：依次通过 **Gate 1**（`verify_clean_provenance.mjs` 洁净度门禁 + `npm ci` + `npm run build` + `vscode-ext` 与 Node 24 JSPI `core` 全量单测）与 **Gate 2**（`fetch_upstream_toolchains.mjs --smoke-test` 上游 SHA-256 校验与 Cortex-M4F/M7DP + Perfetto 冒烟）。
   - **第二道防线（第三方 Wasm / 外部数据源禁止自动合并）**：一旦检测到 `llvmArm`、`gdbWasm`、`webTreeSitter`、`treeSitterC`、`clangFormatWasm` 或 `stm32OpenPinData` 变更，`check_upstream_updates.mjs` 即输出 `has_third_party_wasm_updates=true`，工作流仅创建带警示横幅的 PR 并**跳过自动合并**（需维护者人工复核）；仅官方/自研项（`vscodeWeb` / `plotter` / `perfettoUi`）变更且 Gate 1 + Gate 2 全绿、未关闭 `auto_merge` 时才自动 squash 合并并触发 Pages 重部署。
 - **供应链洁净度硬门禁（`verify_clean_provenance.mjs`）**：强制检查单文件 `<= 1024 KB`（白名单仅保留历史 SVD/手册 PDF）、禁止二进制扩展名、扫描禁止本机路径与私有镜像 URL，并校验 `upstream-pins.json` 与工作流锁定完整性。

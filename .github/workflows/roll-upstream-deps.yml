@@ -64,6 +64,7 @@ jobs:
             --pins "${{ github.workspace }}/hajimi/upstream-pins.json" \
             --out-dir "${{ runner.temp }}/assets/toolchain" \
             --perfetto-out-dir "${{ runner.temp }}/perfetto-ui" \
+            --pyodide-out-dir "${{ runner.temp }}/assets/pyodide" \
             --smoke-test
 
       - name: Create or update PR for verified upstream roll

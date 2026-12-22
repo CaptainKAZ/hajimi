@@ -13,6 +13,7 @@
  *    `exportOverridesPatch()` 生成标准 unified diff `.patch`，与 Mambo 主仓 PR 严格隔离。
  */
 
+import { gunzipBytes } from './gzip-loader.ts';
 import { normalizePosixPath, toBytes, toText } from './types.ts';
 
 export type OverlayTier = 'sdk' | 'upstream';
@@ -61,21 +62,42 @@ export interface UpstreamTreeLoadOptions {
   idbCache?: ZephyrTreeIdbCacheLike;
   /** 默认 `zephyrproject-rtos/zephyr` */
   repo?: string;
+  /** 同源完整 Zephyr STM32/ARM 离线源码分片目录（如 `assets/zephyr-offline/`） */
+  offlinePackBaseUrl?: string;
   forceReload?: boolean;
 }
 
 export interface UpstreamTreeLoadResult {
   loaded: boolean;
-  source: 'memory' | 'idb' | 'network' | 'offline-degraded';
+  source: 'memory' | 'idb' | 'offline-pack' | 'network' | 'offline-degraded';
   addedCount: number;
   totalUpstreamEntries: number;
   error?: string;
+}
+
+export interface OfflineZephyrPackPartMeta {
+  file: string;
+  fileCount: number;
+  rawBytes?: number;
+  bytes: number;
+  sha256?: string;
+}
+
+export interface OfflineZephyrPackIndex {
+  schemaVersion: number;
+  repo?: string;
+  commit: string;
+  totalFiles: number;
+  parts: OfflineZephyrPackPartMeta[];
+  /** 紧凑三元组：[subPath, partIndex, byteSize] */
+  entries: Array<[string, number, number?]>;
 }
 
 export interface ReadOverlayFileOptions {
   fetchImpl?: typeof fetch;
   idbCache?: ZephyrTreeIdbCacheLike;
   repo?: string;
+  offlinePackBaseUrl?: string;
   /** 允许在未先拉取 GitHub Trees 目录索引时，直接按 zephyrCommit 拉取 `zephyr/...` 上游单文件并缓存到 IndexedDB */
   allowDirectUpstreamFetch?: boolean;
 }
@@ -510,9 +532,25 @@ export class ZephyrTreeOverlay {
   private readonly dirChildren = new Map<string, Map<string, 'file' | 'directory'>>();
 
   private readonly defaultIdbCache: ZephyrTreeIdbCacheLike;
+  private offlinePackBaseUrl: string | undefined;
+  /** 同源离线分片索引缓存：subPath -> partFileName */
+  private readonly offlinePackPartBySubPath = new Map<string, string>();
+  private readonly offlinePackLoadedParts = new Set<string>();
+  private offlinePackLoadedCommit: string | undefined;
+  private readonly offlinePackInFlightParts = new Map<string, Promise<boolean>>();
 
-  constructor(idbCache?: ZephyrTreeIdbCacheLike) {
+  constructor(idbCache?: ZephyrTreeIdbCacheLike, offlinePackBaseUrl?: string) {
     this.defaultIdbCache = idbCache ?? new BrowserZephyrTreeIdbCache();
+    this.setOfflinePackBaseUrl(offlinePackBaseUrl);
+  }
+
+  public setOfflinePackBaseUrl(baseUrl?: string): void {
+    const trimmed = baseUrl?.trim();
+    this.offlinePackBaseUrl = trimmed ? (trimmed.endsWith('/') ? trimmed : `${trimmed}/`) : undefined;
+  }
+
+  public getOfflinePackBaseUrl(): string | undefined {
+    return this.offlinePackBaseUrl;
   }
 
   public getBoard(): string {
@@ -597,6 +635,8 @@ export class ZephyrTreeOverlay {
     }
 
     const cache = opts?.idbCache ?? this.defaultIdbCache;
+    const fetchFn = opts?.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
+    const offlineBase = this.resolveOfflinePackBaseUrl(opts?.offlinePackBaseUrl);
 
     // 1. 优先命中内存缓存
     if (!opts?.forceReload) {
@@ -611,8 +651,26 @@ export class ZephyrTreeOverlay {
           totalUpstreamEntries: this.upstreamNodes.size,
         };
       }
+    }
 
-      // 2. 查询 IndexedDB `hajimi-zephyr-tree-v1`
+    // 2. 优先加载同源完整 SDK 离线源码包索引（纯离线秒开，且建立 subPath -> 分片映射）
+    if (offlineBase && fetchFn) {
+      const offlineResult = await this.tryLoadOfflinePackIndex(offlineBase, commit, fetchFn);
+      if (offlineResult) {
+        this.upstreamTreeMemCache.set(commit, offlineResult.blobs);
+        const addedCount = this.applyUpstreamTreeEntries(offlineResult.blobs);
+        this.upstreamLoadedCommit = commit;
+        return {
+          loaded: true,
+          source: 'offline-pack',
+          addedCount,
+          totalUpstreamEntries: this.upstreamNodes.size,
+        };
+      }
+    }
+
+    // 3. 查询 IndexedDB `hajimi-zephyr-tree-v1`
+    if (!opts?.forceReload) {
       try {
         const idbTree = await cache.getTree(commit);
         if (idbTree && idbTree.length > 0) {
@@ -631,8 +689,7 @@ export class ZephyrTreeOverlay {
       }
     }
 
-    // 3. 拉取 GitHub Git Trees API
-    const fetchFn = opts?.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
+    // 4. 回退拉取 GitHub Git Trees API
     if (!fetchFn) {
       return {
         loaded: false,
@@ -751,6 +808,16 @@ export class ZephyrTreeOverlay {
       return null;
     }
 
+    // 4. 优先尝试同源离线完整源码分片（命中后整个分片解压入内存，断网下零 GitHub 请求）
+    const fetchFn = opts?.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
+    const offlineBase = this.resolveOfflinePackBaseUrl(opts?.offlinePackBaseUrl);
+    if (offlineBase && fetchFn && commit) {
+      const offlineHit = await this.tryReadFromOfflinePack(offlineBase, commit, subPath, canon, fetchFn);
+      if (offlineHit) {
+        return offlineHit;
+      }
+    }
+
     const cache = opts?.idbCache ?? this.defaultIdbCache;
     try {
       const idbBytes = await cache.getFile(commit, subPath);
@@ -762,7 +829,6 @@ export class ZephyrTreeOverlay {
       // 忽略 IDB 故障，继续尝试网络拉取
     }
 
-    const fetchFn = opts?.fetchImpl ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch : undefined);
     if (!fetchFn) {
       return null;
     }
@@ -794,6 +860,98 @@ export class ZephyrTreeOverlay {
   public async readText(rawPath: string, opts?: ReadOverlayFileOptions): Promise<string | null> {
     const bytes = await this.readFile(rawPath, opts);
     return bytes ? toText(bytes) : null;
+  }
+
+  private resolveOfflinePackBaseUrl(overrideUrl?: string): string | undefined {
+    const trimmed = overrideUrl?.trim();
+    if (trimmed) return trimmed.endsWith('/') ? trimmed : `${trimmed}/`;
+    return this.offlinePackBaseUrl;
+  }
+
+  private async tryLoadOfflinePackIndex(
+    offlineBase: string,
+    commit: string,
+    fetchFn: typeof fetch
+  ): Promise<{ blobs: UpstreamTreeBlobEntry[] } | null> {
+    try {
+      const resp = await fetchFn(`${offlineBase}index.json`);
+      if (!resp.ok) return null;
+      const idx = (await resp.json()) as OfflineZephyrPackIndex;
+      if (!idx || !Array.isArray(idx.parts) || !Array.isArray(idx.entries) || idx.entries.length === 0) {
+        return null;
+      }
+      if (idx.commit && idx.commit !== commit) {
+        return null;
+      }
+      this.offlinePackPartBySubPath.clear();
+      this.offlinePackLoadedParts.clear();
+      this.offlinePackLoadedCommit = commit;
+
+      const blobs: UpstreamTreeBlobEntry[] = [];
+      for (const entry of idx.entries) {
+        if (!Array.isArray(entry) || typeof entry[0] !== 'string') continue;
+        const subPath = normalizePosixPath(entry[0]);
+        const partIdx = Number(entry[1]);
+        const size = typeof entry[2] === 'number' ? entry[2] : 0;
+        const partMeta = idx.parts[partIdx];
+        if (!subPath || !partMeta?.file) continue;
+        this.offlinePackPartBySubPath.set(subPath, partMeta.file);
+        blobs.push({ path: subPath, size });
+      }
+      return blobs.length > 0 ? { blobs } : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private async tryReadFromOfflinePack(
+    offlineBase: string,
+    commit: string,
+    subPath: string,
+    canon: string,
+    fetchFn: typeof fetch
+  ): Promise<Uint8Array | null> {
+    if (this.offlinePackLoadedCommit !== commit || this.offlinePackPartBySubPath.size === 0) {
+      await this.tryLoadOfflinePackIndex(offlineBase, commit, fetchFn);
+    }
+    const partFile = this.offlinePackPartBySubPath.get(subPath);
+    if (!partFile) return null;
+
+    if (!this.offlinePackLoadedParts.has(partFile)) {
+      const partKey = `${commit}:${partFile}`;
+      let inflight = this.offlinePackInFlightParts.get(partKey);
+      if (!inflight) {
+        inflight = (async () => {
+          try {
+            const resp = await fetchFn(`${offlineBase}${partFile}`);
+            if (!resp.ok) return false;
+            const rawBuf = new Uint8Array(await resp.arrayBuffer());
+            const plain = await gunzipBytes(rawBuf, `${offlineBase}${partFile}`);
+            const parsed = JSON.parse(toText(plain)) as { files?: Record<string, string> };
+            if (!parsed || !parsed.files || typeof parsed.files !== 'object') return false;
+            for (const [relSubPath, text] of Object.entries(parsed.files)) {
+              const normSub = normalizePosixPath(relSubPath);
+              if (!normSub || typeof text !== 'string') continue;
+              const entryCanon = `zephyr/${normSub}`;
+              if (!this.upstreamFileCache.has(entryCanon)) {
+                this.upstreamFileCache.set(entryCanon, toBytes(text));
+              }
+            }
+            this.offlinePackLoadedParts.add(partFile);
+            return true;
+          } catch {
+            return false;
+          } finally {
+            this.offlinePackInFlightParts.delete(partKey);
+          }
+        })();
+        this.offlinePackInFlightParts.set(partKey, inflight);
+      }
+      await inflight;
+    }
+
+    const hit = this.upstreamFileCache.get(canon);
+    return hit ? cloneBytes(hit) : null;
   }
 
   /** 判断路径是否属于 Zephyr / Modules / SDK Generated 覆盖层命名空间 */

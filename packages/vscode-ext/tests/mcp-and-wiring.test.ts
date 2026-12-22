@@ -1350,3 +1350,22 @@ test('9. 文档一致性与防漂移 (#11/#14/#16/#18/#19/#23): 相对链接、�
     assert.equal(pkgJson.engines?.node, '>=22.6.0', `${pkgRel} engines.node 应统一为 >=22.6.0`);
   }
 });
+
+test('10. 完整 SDK 离线体验: 侧边栏默认勾选完整 SDK 源码与 Pyodide，且浏览器环境优先走同源 Pyodide', () => {
+  const sidebarSrc = fs.readFileSync(path.join(extRoot, 'src', 'sidebar-view.ts'), 'utf8');
+  assert.ok(sidebarSrc.includes('id="pwaIncludeFullSdk" checked'), '侧边栏应默认勾选完整 SDK 离线复选框');
+  assert.ok(sidebarSrc.includes('含完整 SDK 源码与 Pyodide'), '侧边栏文案应明确为「含完整 SDK 源码与 Pyodide」');
+
+  const extSrc = fs.readFileSync(extensionSourcePath, 'utf8');
+  assert.ok(
+    extSrc.includes('new ZephyrTreeOverlay(undefined, `${assetsBaseUrl}zephyr-offline/`)'),
+    'extension.ts 应向 ZephyrTreeOverlay 注入同源 zephyr-offline 目录',
+  );
+  assert.ok(extSrc.includes('pwaIncludeFullSdk: true'), 'extension.ts 默认状态应开启 pwaIncludeFullSdk');
+
+  const termSrc = fs.readFileSync(path.join(extRoot, 'src', 'west-terminal.ts'), 'utf8');
+  assert.ok(
+    termSrc.includes("vscode.Uri.joinPath(extUri, '..', '..', 'assets', 'pyodide')"),
+    'west-terminal.ts 浏览器环境应默认优先解析同源 assets/pyodide/',
+  );
+});

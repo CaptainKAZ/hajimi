@@ -223,7 +223,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
     }
   }
 
-  async function collectPwaStatus() {
+  async function collectPwaStatus(includeFullSdk = true) {
     const supported = "serviceWorker" in navigator;
     let registered = false;
     let controllerActive = false;
@@ -295,7 +295,14 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       );
       if (mResp && mResp.ok) {
         const m = await mResp.json();
-        if (m && typeof m.precacheTargetCount === "number" && m.precacheTargetCount > 0) {
+        if (
+          includeFullSdk === false &&
+          m &&
+          typeof m.basePrecacheTargetCount === "number" &&
+          m.basePrecacheTargetCount > 0
+        ) {
+          expectedEntries = m.basePrecacheTargetCount;
+        } else if (m && typeof m.precacheTargetCount === "number" && m.precacheTargetCount > 0) {
           expectedEntries = m.precacheTargetCount;
         } else if (m && m.fileHashes && typeof m.fileHashes === "object") {
           expectedEntries =
@@ -626,7 +633,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
 
     if (msg.type === "host.pwaStatus") {
       try {
-        const status = await collectPwaStatus();
+        const status = await collectPwaStatus(msg.includeFullSdk !== false);
         ch.postMessage({
           type: "host.pwaStatusResult",
           id: msg.id,
@@ -746,6 +753,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
             type: "hajimi.pwa.precacheAll",
             requestId: reqId,
             force: Boolean(msg.force),
+            includeFullSdk: msg.includeFullSdk !== false,
             urls: Array.isArray(msg.urls) ? msg.urls : undefined,
           });
         });
@@ -954,7 +962,9 @@ function renderOfflineServiceWorkerJs(buildVersion) {
       event.respondWith(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
-          const cached = await cache.match(req, { ignoreSearch: req.mode === "navigate" });
+          const cached =
+            (await cache.match(req, { ignoreSearch: req.mode === "navigate" })) ||
+            (await cache.match(req, { ignoreSearch: true }));
           const networkPromise = fetch(req)
             .then((resp) => {
               if (resp && resp.ok && resp.type === "basic") {
@@ -985,13 +995,21 @@ function renderOfflineServiceWorkerJs(buildVersion) {
       event.respondWith(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
-          const cached = (await cache.match(req)) || (await caches.match(req));
+          const cached =
+            (await cache.match(req)) ||
+            (await caches.match(req)) ||
+            (await cache.match(req, { ignoreSearch: true })) ||
+            (await caches.match(req, { ignoreSearch: true }));
           if (cached) return cached;
-          const resp = await fetch(req);
-          if (resp && resp.ok && resp.type === "basic") {
-            cache.put(req, resp.clone()).catch(() => {});
+          try {
+            const resp = await fetch(req);
+            if (resp && resp.ok && resp.type === "basic") {
+              cache.put(req, resp.clone()).catch(() => {});
+            }
+            return resp;
+          } catch (_) {
+            return new Response("Offline", { status: 503, statusText: "Service Unavailable" });
           }
-          return resp;
         })()
       );
     }
@@ -1012,7 +1030,11 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     }
   }
 
-  async function collectPrecacheUrls(extraUrls) {
+  function isFullSdkOptionalRel(rel) {
+    return rel.startsWith("pyodide/") || rel.startsWith("zephyr-offline/");
+  }
+
+  async function collectPrecacheUrls(extraUrls, includeFullSdk = true) {
     const urls = new Set();
     const add = (rel) => {
       if (!rel || typeof rel !== "string") return;
@@ -1043,6 +1065,7 @@ function renderOfflineServiceWorkerJs(buildVersion) {
             if (manifest.fileHashes && typeof manifest.fileHashes === "object") {
               for (const rel of Object.keys(manifest.fileHashes)) {
                 const clean = rel.replace(/^\\/+/, "");
+                if (!includeFullSdk && isFullSdkOptionalRel(clean)) continue;
                 hashedRels.add(clean);
                 add("./assets/" + clean);
               }
@@ -1104,10 +1127,11 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     if (msg.type === "hajimi.pwa.precacheAll") {
       const requestId = msg.requestId || "";
       const force = Boolean(msg.force);
+      const includeFullSdk = msg.includeFullSdk !== false;
       event.waitUntil(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
-          const targets = await collectPrecacheUrls(msg.urls);
+          const targets = await collectPrecacheUrls(msg.urls, includeFullSdk);
           const total = targets.length;
           let done = 0;
           let cached = 0;
@@ -1882,7 +1906,7 @@ function findWorkbenchHtml(vscodeWebDir) {
 
 function copyAssetsTree(assetsDir, outAssetsDir) {
   if (!assetsDir || !fs.existsSync(assetsDir)) return;
-  const subdirs = ['toolchain', 'sdk', 'pyodide'];
+  const subdirs = ['toolchain', 'sdk', 'pyodide', 'zephyr-offline'];
   for (const sub of subdirs) {
     const src = path.join(assetsDir, sub);
     if (fs.existsSync(src)) {
@@ -2238,14 +2262,16 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
       if (ent.isDirectory()) {
         walkAssetHashes(full);
       } else if (ent.isFile() && ent.name !== 'assets-manifest.json') {
+        const rel = path.relative(outAssetsDir, full).split(path.sep).join('/');
         if (
           ent.name.endsWith('.gz') ||
           ent.name === 'gdb.js' ||
           ent.name === 'web-tree-sitter.js' ||
           ent.name.endsWith('.svd') ||
-          ent.name === 'manifest.json'
+          ent.name === 'manifest.json' ||
+          rel.startsWith('pyodide/') ||
+          rel.startsWith('zephyr-offline/')
         ) {
-          const rel = path.relative(outAssetsDir, full).split(path.sep).join('/');
           const buf = fs.readFileSync(full);
           assetHashEntries.push([
             rel,
@@ -2299,11 +2325,28 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
     './assets/workspace-seed.json.gz',
   ]);
   for (const rel of precacheShellFiles) expectedPrecacheSet.add(`./${rel}`);
-  for (const rel of Object.keys(fileHashes)) expectedPrecacheSet.add(`./assets/${rel}`);
+  const fullSdkAssetFiles = [];
+  const basePrecacheSet = new Set(expectedPrecacheSet);
+  for (const rel of Object.keys(fileHashes)) {
+    expectedPrecacheSet.add(`./assets/${rel}`);
+    if (rel.startsWith('pyodide/') || rel.startsWith('zephyr-offline/')) {
+      fullSdkAssetFiles.push(rel);
+    } else {
+      basePrecacheSet.add(`./assets/${rel}`);
+    }
+  }
+  fullSdkAssetFiles.sort();
+  const basePrecacheTargetCount = basePrecacheSet.size;
   const precacheTargetCount = expectedPrecacheSet.size;
+  const hasPyodide = fs.existsSync(path.join(outAssetsDir, 'pyodide', 'pyodide.js'));
+  const hasZephyrOffline = fs.existsSync(path.join(outAssetsDir, 'zephyr-offline', 'index.json'));
 
   rootManifest.precacheShellFiles = precacheShellFiles;
+  rootManifest.fullSdkAssetFiles = fullSdkAssetFiles;
+  rootManifest.basePrecacheTargetCount = basePrecacheTargetCount;
   rootManifest.precacheTargetCount = precacheTargetCount;
+  rootManifest.pyodideBase = hasPyodide ? 'assets/pyodide/' : null;
+  rootManifest.zephyrOfflineIndex = hasZephyrOffline ? 'assets/zephyr-offline/index.json' : null;
 
   const assetsManifest = {
     schemaVersion: 1,
@@ -2324,11 +2367,15 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
     ...(assetsLsp ? { lsp: assetsLsp } : {}),
     ...(assetsFormatter ? { formatter: assetsFormatter } : {}),
     ...(assetsPinout ? { pinout: assetsPinout } : {}),
+    ...(hasPyodide ? { pyodideBase: 'pyodide/' } : {}),
+    ...(hasZephyrOffline ? { zephyrOfflineIndex: 'zephyr-offline/index.json' } : {}),
     svd: meta.svdResult.svdPaths,
     svdMeta: meta.svdResult.svdMeta,
     sdkIndex: 'sdk/index.json',
     perfettoUi: meta.perfettoMeta?.available ? `../${meta.perfettoMeta.path}` : null,
     precacheShellFiles,
+    fullSdkAssetFiles,
+    basePrecacheTargetCount,
     precacheTargetCount,
     fileHashes,
   };

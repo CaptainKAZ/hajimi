@@ -241,7 +241,7 @@ function main() {
       if (!COMMIT40_RE.test(String(pins.plotter?.commit || ''))) {
         violations.push('[PINS] upstream-pins.json.plotter.commit must be a 40-char commit SHA');
       }
-      const releasePinKeys = ['perfettoUi', 'webTreeSitter', 'treeSitterC', 'clangFormatWasm'];
+      const releasePinKeys = ['perfettoUi', 'webTreeSitter', 'treeSitterC', 'clangFormatWasm', 'pyodideCore'];
       for (const key of releasePinKeys) {
         const entry = pins[key];
         if (!entry?.repo || !entry?.version || !entry?.asset || !entry?.url) {
