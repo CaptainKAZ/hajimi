@@ -522,9 +522,9 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 
 #### 纯离线赛场模式（零 COOP/COEP 篡改的 PWA 壳）
 
-- **标准 PWA 安装与同源离线壳**：`build_gh_pages.mjs` 生成标准 `manifest.webmanifest`（`display: "standalone"`，可在 Chrome/Edge 地址栏一键安装为桌面独立窗口）与极简同源 Service Worker **`sw-offline.js`**。
+- **标准 PWA 安装与同源离线壳**：`build_gh_pages.mjs` 生成标准 `manifest.webmanifest`（`display: "standalone"`，可在 Chrome/Edge 地址栏一键安装为桌面独立窗口）与极简同源 Service Worker **`sw-offline.js`**；缓存版本号由构建 commit 与 `assets-manifest.json` 内容哈希确定性派生（同 commit 重建不清空离线缓存），升级期间保留上一代缓存并经右下角版本更新提示由用户确认后再安全切换，避免运行中旧页面 chunk 404。
 - **绝不篡改 COOP/COEP**：`sw-offline.js` 严格原样透传静态 HTTP 响应，不注入任何跨域隔离响应头（旧会话残留的 `coi-serviceworker.js` 在首屏自动注销），保证无首屏二次 reload、Webview 零阻断；对不可变静态资产（`/assets/`、`/toolchain/`、`/svd/`、`/perfetto/`、`/extensions/`、`/out/`）采用 Cache-First，对 HTML 与 Manifest 采用 Stale-While-Revalidate。
-- **赛前一键预缓存**：有网时点击侧边栏折叠区 **「离线 PWA 预缓存」**（或执行命令 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`），进度条实时反馈并把 `assets-manifest.json` 覆盖的 Wasm 工具链、6 套 Board SDK、GDB/SVD、Tree-sitter/clang-format、Perfetto UI 与工作区种子全量写入 `hajimi-ide-offline-*` 缓存；完成后底部状态徽章切换为 **`离线 PWA: 已就绪`**，断网赛场仍可全功能完成编译、烧录、Web GDB 调试、Perfetto 追踪与 ARES Plotter 调参。
+- **赛前一键预缓存与真实就绪校验**：有网时点击侧边栏 **「规范检查与赛场工具」** → **「离线 PWA 预缓存」**（或执行命令 `HAJIMI: 预缓存纯离线赛场模式 (PWA)`），预缓存前自动申请 `navigator.storage.persist()` 持久化存储，通过侧边栏实时进度条把 `assets-manifest.json` 收录的同源工作台（`/out/**`）、双扩展（`/extensions/**`）、Perfetto UI（`/perfetto/**`）与 canonical 路径下的 Wasm 工具链、Board SDK、GDB/SVD、Tree-sitter/clang-format 及工作区种子全量写入 `hajimi-ide-offline-*` 缓存；仅当缓存条目完整命中期望清单且失败数为 0 时，底部状态徽章才切换为 **`离线 PWA: 已就绪 (X/Y)`**（部分失败会提示并提供强制重试；执行「清理本地工具链缓存」会一并清理运行时与 SW 离线缓存）。
 
 #### 多探针序列号记忆与防误刷保护
 

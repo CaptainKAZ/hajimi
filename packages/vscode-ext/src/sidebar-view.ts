@@ -371,6 +371,45 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
     button.full-span {
       grid-column: span 2;
     }
+    .pwa-progress-box {
+      grid-column: span 2;
+      margin-top: 2px;
+      padding: 6px 7px;
+      border-radius: 4px;
+      border: 1px solid var(--vscode-panel-border);
+      background: var(--vscode-editor-background);
+      font-size: 11px;
+    }
+    .pwa-progress-box[hidden] { display: none; }
+    .pwa-progress-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .pwa-progress-track {
+      width: 100%;
+      height: 5px;
+      border-radius: 3px;
+      overflow: hidden;
+      background: var(--vscode-progressBar-background, rgba(128,128,128,0.22));
+      background-color: rgba(128, 128, 128, 0.25);
+    }
+    .pwa-progress-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--vscode-progressBar-background, #0e70c0);
+      transition: width 100ms ease;
+    }
+    .pwa-progress-url {
+      margin-top: 4px;
+      font-size: 10px;
+      opacity: 0.72;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
     .agent-copy-popover {
       margin-top: 6px;
       padding: 8px;
@@ -573,7 +612,15 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       <button class="mini-btn" data-action="openTargetConsole" title="独立无波形 RTT 彩色日志控制台（已连 Plotter 时请优先使用 Plotter 内置终端）">Target Console</button>
       <button class="mini-btn" data-action="exportReproBundle" title="将当前代码修改、配置与诊断上下文打包为可分享的现场复现包">分享现场包</button>
       <button class="mini-btn" data-action="importReproBundle" title="从分享链接或现场包恢复代码、板卡与构建配置">导入现场包</button>
-      <button class="mini-btn full-span" data-action="precacheOfflinePwa" title="预下载工具链、Board SDK 与封装索引以支持赛场断网离线编译烧录">离线 PWA 预缓存</button>
+      <button class="mini-btn full-span" id="precacheOfflinePwaBtn" data-action="precacheOfflinePwa" title="预下载同源工作台、扩展、Perfetto UI、工具链与 Board SDK 以支持赛场断网离线运行">离线 PWA 预缓存</button>
+      <div class="pwa-progress-box" id="pwaPrecacheBox" hidden role="status" aria-live="polite">
+        <div class="pwa-progress-head">
+          <span id="pwaPrecacheStats">预缓存中 0/0</span>
+          <span id="pwaPrecachePct">0%</span>
+        </div>
+        <div class="pwa-progress-track"><div class="pwa-progress-fill" id="pwaPrecacheFill"></div></div>
+        <div class="pwa-progress-url" id="pwaPrecacheUrl"></div>
+      </div>
     </div>
   </details>
 
@@ -649,6 +696,12 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       probeBar: document.getElementById('probeBar'),
       probeHolderText: document.getElementById('probeHolderText'),
       probePwaText: document.getElementById('probePwaText'),
+      precacheOfflinePwaBtn: document.getElementById('precacheOfflinePwaBtn'),
+      pwaPrecacheBox: document.getElementById('pwaPrecacheBox'),
+      pwaPrecacheStats: document.getElementById('pwaPrecacheStats'),
+      pwaPrecachePct: document.getElementById('pwaPrecachePct'),
+      pwaPrecacheFill: document.getElementById('pwaPrecacheFill'),
+      pwaPrecacheUrl: document.getElementById('pwaPrecacheUrl'),
       sdkOverrideBadge: document.getElementById('sdkOverrideBadge'),
       githubBar: document.getElementById('githubBar'),
       githubStatusText: document.getElementById('githubStatusText'),
@@ -800,8 +853,45 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       if (els.probeBar) {
         els.probeBar.classList.toggle('busy', isBusy);
       }
-      const pwaStatus = st.offlineReady ? '已就绪' : '在线';
+      const cachedCnt = typeof st.pwaCachedEntries === 'number' && st.pwaCachedEntries > 0 ? Math.floor(st.pwaCachedEntries) : 0;
+      const expectedCnt = typeof st.pwaExpectedEntries === 'number' && st.pwaExpectedEntries > 0 ? Math.floor(st.pwaExpectedEntries) : 0;
+      let pwaStatus = '在线未预缓存';
+      if (st.offlineReady) {
+        pwaStatus = expectedCnt > 0 ? ('已就绪 (' + cachedCnt + '/' + expectedCnt + ')') : '已就绪';
+      } else if (cachedCnt > 0 && expectedCnt > 0) {
+        pwaStatus = '部分缓存 (' + cachedCnt + '/' + expectedCnt + ')';
+      }
       els.probePwaText.textContent = '离线 PWA: ' + pwaStatus;
+      els.probePwaText.title =
+        '离线 PWA 状态：' + pwaStatus + (st.pwaPersisted ? ' · 已获持久化存储授权' : '') + (st.pwaUpdateAvailable ? ' · 发现新版本' : '');
+      const prog = st.pwaPrecacheProgress;
+      if (els.pwaPrecacheBox && els.pwaPrecacheStats && els.pwaPrecachePct && els.pwaPrecacheFill && els.pwaPrecacheUrl) {
+        if (prog && prog.active) {
+          const total = Math.max(0, Number(prog.total || 0));
+          const done = Math.max(0, Number(prog.done || 0));
+          const failed = Math.max(0, Number(prog.failed || 0));
+          const pct = total > 0 ? Math.min(100, Math.round((done * 100) / total)) : 0;
+          els.pwaPrecacheBox.hidden = false;
+          els.pwaPrecacheStats.textContent =
+            '预缓存 ' + done + '/' + total + (failed > 0 ? ' (失败 ' + failed + ')' : '');
+          els.pwaPrecachePct.textContent = pct + '%';
+          els.pwaPrecacheFill.style.width = pct + '%';
+          const shortUrl = typeof prog.currentUrl === 'string' && prog.currentUrl
+            ? prog.currentUrl.replace(/^https?:\/\/[^/]+/, '')
+            : '正在准备资源清单...';
+          els.pwaPrecacheUrl.textContent = shortUrl;
+          if (els.precacheOfflinePwaBtn) {
+            els.precacheOfflinePwaBtn.disabled = true;
+            els.precacheOfflinePwaBtn.textContent = '正在预缓存 (' + pct + '%)...';
+          }
+        } else {
+          els.pwaPrecacheBox.hidden = true;
+          if (els.precacheOfflinePwaBtn) {
+            els.precacheOfflinePwaBtn.disabled = false;
+            els.precacheOfflinePwaBtn.textContent = '离线 PWA 预缓存';
+          }
+        }
+      }
       const overrideCount =
         typeof st.sdkOverrideCount === 'number' && Number.isFinite(st.sdkOverrideCount) && st.sdkOverrideCount > 0
           ? Math.floor(st.sdkOverrideCount)

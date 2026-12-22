@@ -354,6 +354,18 @@ export interface SidebarBuildState {
   probeHolder?: string;
   probeBusy?: boolean;
   offlineReady?: boolean;
+  pwaCachedEntries?: number;
+  pwaExpectedEntries?: number;
+  pwaPersisted?: boolean;
+  pwaUpdateAvailable?: boolean;
+  pwaPrecacheProgress?: {
+    active: boolean;
+    done: number;
+    total: number;
+    cached: number;
+    failed: number;
+    currentUrl?: string;
+  };
   sdkOverrideCount?: number;
   githubLogin?: string;
   githubAuthSource?: 'pat' | 'vscode-oauth';

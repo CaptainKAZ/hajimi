@@ -285,9 +285,65 @@ test('writeAssetsManifest: 按存在性收录 web-tree-sitter.js 与 LSP/formatt
     ]) {
       assert.match(assetsFull.fileHashes[rel]?.sha256 || '', SHA256_RE, `fileHashes 缺少 ${rel}`);
     }
+
+    // 3. #1/#4/#5: 放入 /out、/extensions、/perfetto 后，应被收录进 precacheShellFiles 且 manifestHash 两次生成完全确定
+    fs.mkdirSync(path.join(outDir, 'out', 'vs'), { recursive: true });
+    fs.mkdirSync(path.join(outDir, 'extensions', 'hajimi-vscode'), { recursive: true });
+    fs.mkdirSync(path.join(outDir, 'perfetto'), { recursive: true });
+    fs.writeFileSync(path.join(outDir, 'out', 'vs', 'workbench.js'), '// wb\n', 'utf8');
+    fs.writeFileSync(path.join(outDir, 'out', 'vs', 'workbench.js.map'), '{}', 'utf8');
+    fs.writeFileSync(path.join(outDir, 'extensions', 'hajimi-vscode', 'package.json'), '{}', 'utf8');
+    fs.writeFileSync(path.join(outDir, 'perfetto', 'index.html'), '<html></html>', 'utf8');
+
+    const r1 = pagesMod.writeAssetsManifest(outDir, outAssetsDir, baseMeta);
+    const r2 = pagesMod.writeAssetsManifest(outDir, outAssetsDir, baseMeta);
+    assert.equal(r1.manifestHash, r2.manifestHash, '相同资产重生成 manifestHash 必须 100% 确定（不含时间戳）');
+    assert.ok(r1.assetsManifest.precacheShellFiles.includes('out/vs/workbench.js'));
+    assert.ok(!r1.assetsManifest.precacheShellFiles.includes('out/vs/workbench.js.map'), '不应预缓存 sourcemap');
+    assert.ok(r1.assetsManifest.precacheShellFiles.includes('extensions/hajimi-vscode/package.json'));
+    assert.ok(r1.assetsManifest.precacheShellFiles.includes('perfetto/index.html'));
+    assert.ok(r1.precacheTargetCount >= r1.assetsManifest.precacheShellFiles.length + 4);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test('PWA 升级与离线治理 (#1-#7): 受控 skipWaiting、持久化存储、清理入口、去重与客户端更新提示', async () => {
+  const pagesMod = await import(pathToFileURL(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs')).href);
+  const swCode: string = pagesMod.renderOfflineServiceWorkerJs('abc123456789-deadbeef1234');
+  const bridgeJs: string = pagesMod.HAJIMI_HW_BRIDGE_JS;
+  const html: string = pagesMod.renderStandaloneIndexHtml({
+    mamboId: 'captainkaz.hajimi-vscode',
+    plotterId: 'captainkaz.serial-plotter-vscode',
+    vscodeVersion: '1.151.1',
+    buildCommit: '0123456789abcdef',
+  });
+
+  // #7: SW install 仅在首次安装（!self.registration.active）时 skipWaiting，升级等待显式消息
+  assert.match(swCode, /if\s*\(!self\.registration\.active\)\s*\{\s*await self\.skipWaiting\(\);/);
+  assert.match(swCode, /hajimi\.pwa\.skipWaiting/);
+  assert.match(swCode, /hajimi\.pwa\.warmup/);
+  // #4 & #5: 预缓存收录 precacheShellFiles，不重复拉取根镜像 ./toolchain/gdb.* 与 ./svd/
+  assert.match(swCode, /manifest\.precacheShellFiles/);
+  assert.doesNotMatch(swCode, /add\("\.\/"\s*\+\s*String\(manifest\.gdbWasm\)/);
+  assert.doesNotMatch(swCode, /add\("\.\/"\s*\+\s*String\(svdRel\)/);
+  // #6: 支持 force 重抓、持久化存储申请、SW 缓存清理通道
+  assert.match(swCode, /const force = Boolean\(msg\.force\)/);
+  assert.match(bridgeJs, /navigator\.storage\.persist/);
+  assert.match(bridgeJs, /host\.pwaClearCache/);
+  assert.match(bridgeJs, /host\.pwaClearCacheResult/);
+  assert.match(bridgeJs, /host\.pwaApplyUpdate/);
+  // #2: failed > 0 时 ok 不得为 true
+  assert.match(bridgeJs, /const allOk = failedCount === 0 && totalCount > 0 && cachedCount >= totalCount/);
+  // #7: 宿主页注入构建 commit，监听 updatefound/controllerchange/visibilitychange 与 channel.json
+  assert.match(html, /window\.__HAJIMI_BUILD_COMMIT__\s*=\s*"0123456789abcdef"/);
+  assert.match(html, /updatefound/);
+  assert.match(html, /controllerchange/);
+  assert.match(html, /visibilitychange/);
+  assert.match(html, /channel\.json/);
+  // #1: build_gh_pages.mjs 不再用 Date.now() 构造 pwaBuildVersion
+  const scriptSrc = fs.readFileSync(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs'), 'utf8');
+  assert.doesNotMatch(scriptSrc, /pwaBuildVersion\s*=\s*`[^`]*Date\.now\(\)/);
 });
 
 test('所有供应链与导出脚本通过 node --check 语法检查且包含关键扩展点', () => {
