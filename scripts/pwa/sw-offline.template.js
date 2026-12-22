@@ -334,47 +334,66 @@
               manifest.precacheFileMeta && typeof manifest.precacheFileMeta === "object"
                 ? manifest.precacheFileMeta
                 : {};
-            if (Array.isArray(manifest.precacheShellFiles)) {
-              for (const rel of manifest.precacheShellFiles) {
-                if (typeof rel === "string") {
-                  const clean = rel.replace(/^\.\//, "").replace(/^\/+/, "");
-                  add("./" + clean, precacheFileMeta[clean]);
-                }
-              }
-            }
-            const hashedRels = new Set();
             const optionalFullSdk = new Set(
               Array.isArray(manifest.fullSdkAssetFiles)
                 ? manifest.fullSdkAssetFiles.map((r) => String(r).replace(/^\/+/, ""))
                 : []
             );
-            if (manifest.fileHashes && typeof manifest.fileHashes === "object") {
-              for (const rel of Object.keys(manifest.fileHashes)) {
-                const clean = rel.replace(/^\/+/, "");
-                if (!includeFullSdk && optionalFullSdk.has(clean)) continue;
-                hashedRels.add(clean);
-                add("./assets/" + clean, manifest.fileHashes[rel]);
+            if (Array.isArray(manifest.precacheTargets)) {
+              // The build emits this explicit target list so the SW and the
+              // status coverage check cannot drift on derived fields such as
+              // gdbManifest or future SDKS.
+              for (const raw of manifest.precacheTargets) {
+                if (typeof raw !== "string" || !raw) continue;
+                const clean = raw.replace(/^\.\//, "").replace(/^\/+/, "");
+                if (!includeFullSdk && clean.startsWith("assets/") && optionalFullSdk.has(clean.slice("assets/".length))) {
+                  continue;
+                }
+                const meta = clean.startsWith("assets/")
+                  ? manifest.fileHashes && manifest.fileHashes[clean.slice("assets/".length)]
+                  : precacheFileMeta[clean];
+                add(raw, meta);
               }
-            }
-            if (manifest.workspaceSeed) {
-              const clean = String(manifest.workspaceSeed).replace(/^\/+/, "");
-              add("./assets/" + clean, manifest.fileHashes && manifest.fileHashes[clean]);
-            }
-            if (manifest.sdkIndex) add("./assets/" + String(manifest.sdkIndex).replace(/^\/+/, ""));
-            for (const gdbRel of [manifest.gdbWasm, manifest.gdbJs, manifest.gdbManifest]) {
-              if (typeof gdbRel === "string" && gdbRel) {
-                const norm = gdbRel.replace(/^\/+/, "").replace(/^assets\//, "");
-                if (!hashedRels.has(norm)) {
-                  add("./assets/" + norm, manifest.fileHashes && manifest.fileHashes[norm]);
+            } else {
+              // Backward compatibility for already-published manifests that
+              // predate precacheTargets.
+              if (Array.isArray(manifest.precacheShellFiles)) {
+                for (const rel of manifest.precacheShellFiles) {
+                  if (typeof rel === "string") {
+                    const clean = rel.replace(/^\.\//, "").replace(/^\/+/, "");
+                    add("./" + clean, precacheFileMeta[clean]);
+                  }
                 }
               }
-            }
-            if (manifest.svd && typeof manifest.svd === "object") {
-              for (const svdRel of Object.values(manifest.svd)) {
-                if (typeof svdRel === "string" && svdRel) {
-                  const norm = svdRel.replace(/^\/+/, "").replace(/^assets\//, "");
+              const hashedRels = new Set();
+              if (manifest.fileHashes && typeof manifest.fileHashes === "object") {
+                for (const rel of Object.keys(manifest.fileHashes)) {
+                  const clean = rel.replace(/^\/+/, "");
+                  if (!includeFullSdk && optionalFullSdk.has(clean)) continue;
+                  hashedRels.add(clean);
+                  add("./assets/" + clean, manifest.fileHashes[rel]);
+                }
+              }
+              if (manifest.workspaceSeed) {
+                const clean = String(manifest.workspaceSeed).replace(/^\/+/, "");
+                add("./assets/" + clean, manifest.fileHashes && manifest.fileHashes[clean]);
+              }
+              if (manifest.sdkIndex) add("./assets/" + String(manifest.sdkIndex).replace(/^\/+/, ""));
+              for (const gdbRel of [manifest.gdbWasm, manifest.gdbJs, manifest.gdbManifest]) {
+                if (typeof gdbRel === "string" && gdbRel) {
+                  const norm = gdbRel.replace(/^\/+/, "").replace(/^assets\//, "");
                   if (!hashedRels.has(norm)) {
                     add("./assets/" + norm, manifest.fileHashes && manifest.fileHashes[norm]);
+                  }
+                }
+              }
+              if (manifest.svd && typeof manifest.svd === "object") {
+                for (const svdRel of Object.values(manifest.svd)) {
+                  if (typeof svdRel === "string" && svdRel) {
+                    const norm = svdRel.replace(/^\/+/, "").replace(/^assets\//, "");
+                    if (!hashedRels.has(norm)) {
+                      add("./assets/" + norm, manifest.fileHashes && manifest.fileHashes[norm]);
+                    }
                   }
                 }
               }
