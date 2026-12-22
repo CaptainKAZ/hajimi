@@ -309,13 +309,16 @@ test('writeAssetsManifest: 按存在性收录 web-tree-sitter.js 与 LSP/formatt
     assert.ok(!r1.assetsManifest.precacheShellFiles.includes('out/vs/workbench.js.map'), '不应预缓存 sourcemap');
     assert.ok(r1.assetsManifest.precacheShellFiles.includes('extensions/hajimi-vscode/package.json'));
     assert.ok(r1.assetsManifest.precacheShellFiles.includes('perfetto/index.html'));
+    assert.match(r1.assetsManifest.precacheFileMeta['out/vs/workbench.js']?.sha256 || '', SHA256_RE);
+    assert.equal(r1.assetsManifest.precacheFileMeta['out/vs/workbench.js']?.size, 6);
+    assert.equal(r1.assetsManifest.precacheFileMeta['out/vs/workbench.js.map'], undefined);
     assert.ok(r1.precacheTargetCount >= r1.assetsManifest.precacheShellFiles.length + 4);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test('PWA 升级与离线治理 (#1-#7): 受控 skipWaiting、持久化存储、清理入口、去重与客户端更新提示', async () => {
+test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、持久化状态与客户端更新提示', async () => {
   const pagesMod = await import(pathToFileURL(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs')).href);
   const swCode: string = pagesMod.renderOfflineServiceWorkerJs('abc123456789-deadbeef1234');
   const bridgeJs: string = pagesMod.HAJIMI_HW_BRIDGE_JS;
@@ -336,12 +339,24 @@ test('PWA 升级与离线治理 (#1-#7): 受控 skipWaiting、持久化存储、
   assert.match(swCode, /manifest\.precacheShellFiles/);
   assert.doesNotMatch(swCode, /add\("\.\/"\s*\+\s*String\(manifest\.gdbWasm\)/);
   assert.doesNotMatch(swCode, /add\("\.\/"\s*\+\s*String\(svdRel\)/);
-  // #6: 支持 force 重抓、持久化存储申请、SW 缓存清理通道
-  assert.match(swCode, /const force = Boolean\(msg\.force\)/);
+  // 重试只补缺失项：不再接受 force 绕过缓存；任务按缓存代去重且可附加到同一 owner。
+  assert.doesNotMatch(swCode, /msg\.force/);
+  assert.match(swCode, /const activePrecacheJobs = new Map\(\)/);
+  assert.match(swCode, /PRECACHE_OPTIONS_BUSY/);
+  assert.match(swCode, /CACHE_GENERATION_MISMATCH/);
+  assert.match(swCode, /precacheFileMeta/);
+  assert.match(swCode, /sha256Hex\(/);
+  assert.match(swCode, /cachedEntryIsValid\(/);
+  assert.match(swCode, /hajimi-pwa-cache-jobs/);
+  assert.match(swCode, /itemTimeoutMs/);
+  assert.match(swCode, /maxAttempts/);
+  // 持久化存储申请、逐文件故障详情与 SW 缓存清理通道
   assert.match(bridgeJs, /navigator\.storage\.persist/);
   assert.match(bridgeJs, /host\.pwaClearCache/);
   assert.match(bridgeJs, /host\.pwaClearCacheResult/);
   assert.match(bridgeJs, /host\.pwaApplyUpdate/);
+  assert.match(bridgeJs, /failedItems/);
+  assert.match(bridgeJs, /resetPrecacheWatchdog/);
   // #2: failed > 0 时 ok 不得为 true
   assert.match(bridgeJs, /const allOk = failedCount === 0 && totalCount > 0 && cachedCount >= totalCount/);
   // #7: 宿主页注入构建 commit，监听 updatefound/controllerchange/visibilitychange 与 channel.json

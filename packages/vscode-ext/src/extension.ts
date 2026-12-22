@@ -3726,7 +3726,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       return;
     }
     const id = `pwa-precache-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    state.pwaPrecacheProgress = { active: true, done: 0, total: 0, cached: 0, failed: 0 };
+    state.pwaPrecacheProgress = {
+      active: true,
+      done: 0,
+      total: 0,
+      cached: 0,
+      failed: 0,
+      reused: 0,
+      downloaded: 0,
+      retrying: 0,
+    };
     sidebarRef?.pushState();
 
     const result = await new Promise<{
@@ -3736,6 +3745,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       total?: number;
       cached?: number;
       failed?: number;
+      reused?: number;
+      downloaded?: number;
+      retrying?: number;
+      jobId?: string;
+      cacheName?: string;
+      errorCode?: string;
+      failedItems?: Array<{ url: string; reason: string; status?: number; attempts?: number }>;
       persisted?: boolean;
       error?: string;
     }>((resolve) => {
@@ -3743,6 +3759,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       let settled = false;
       let sawHostReply = false;
       let lastPushAt = 0;
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
+      const armIdleWatchdog = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(
+          () =>
+            finish({
+              ok: false,
+              error:
+                '等待宿主 PWA Service Worker 响应超时（已成功项会保留，可稍后继续；请确认页面保持打开且网络可用）。',
+            }),
+          240_000
+        );
+      };
       const finish = (payload: {
         ok: boolean;
         partial?: boolean;
@@ -3750,12 +3779,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         total?: number;
         cached?: number;
         failed?: number;
+        reused?: number;
+        downloaded?: number;
+        retrying?: number;
+        jobId?: string;
+        cacheName?: string;
+        errorCode?: string;
+        failedItems?: Array<{ url: string; reason: string; status?: number; attempts?: number }>;
         persisted?: boolean;
         error?: string;
       }) => {
         if (settled) return;
         settled = true;
-        clearTimeout(timer);
+        clearTimeout(idleTimer);
         clearTimeout(ackTimer);
         try {
           ch?.close();
@@ -3772,10 +3808,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
           });
         }
       }, 12_000);
-      const timer = setTimeout(
-        () => finish({ ok: false, error: '等待宿主 PWA Service Worker 响应超时（请确认已在 HTTPS/localhost 页面中打开）。' }),
-        240_000
-      );
+      armIdleWatchdog();
       try {
         ch = new BroadcastChannel('hajimi-hw-bridge');
         ch.onmessage = (ev: MessageEvent<Record<string, unknown>>) => {
@@ -3783,6 +3816,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
           if (!msg || msg.id !== id) return;
           sawHostReply = true;
           if (msg.type === 'host.pwaPrecacheProgress') {
+            armIdleWatchdog();
             const now = Date.now();
             const isFinal = Boolean(msg.finished);
             state.pwaPrecacheProgress = {
@@ -3791,6 +3825,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
               total: typeof msg.total === 'number' ? msg.total : 0,
               cached: typeof msg.cached === 'number' ? msg.cached : 0,
               failed: typeof msg.failed === 'number' ? msg.failed : 0,
+              reused: typeof msg.reused === 'number' ? msg.reused : 0,
+              downloaded: typeof msg.downloaded === 'number' ? msg.downloaded : 0,
+              retrying: typeof msg.retrying === 'number' ? msg.retrying : 0,
               currentUrl: typeof msg.currentUrl === 'string' ? msg.currentUrl : undefined,
             };
             if (isFinal || now - lastPushAt >= 100) {
@@ -3807,6 +3844,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             total: typeof msg.total === 'number' ? msg.total : undefined,
             cached: typeof msg.cached === 'number' ? msg.cached : undefined,
             failed: typeof msg.failed === 'number' ? msg.failed : undefined,
+            reused: typeof msg.reused === 'number' ? msg.reused : undefined,
+            downloaded: typeof msg.downloaded === 'number' ? msg.downloaded : undefined,
+            retrying: typeof msg.retrying === 'number' ? msg.retrying : undefined,
+            jobId: typeof msg.jobId === 'string' ? msg.jobId : undefined,
+            cacheName: typeof msg.cacheName === 'string' ? msg.cacheName : undefined,
+            errorCode: typeof msg.errorCode === 'string' ? msg.errorCode : undefined,
+            failedItems: Array.isArray(msg.failedItems)
+              ? (msg.failedItems as Array<{ url: string; reason: string; status?: number; attempts?: number }>)
+              : undefined,
             persisted: Boolean(msg.persisted),
             error: typeof msg.error === 'string' ? msg.error : undefined,
           });
@@ -3841,15 +3887,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     } else if (result.partial || failedNum > 0) {
       state.offlineReady = false;
       sidebarRef?.pushState();
-      const retryBtn = '强制重试';
+      const retryBtn = '继续补齐';
+      const firstFailure = result.failedItems?.[0];
+      const failureDetail = firstFailure
+        ? `；首个失败：${firstFailure.url}（${firstFailure.reason}）`
+        : '';
       void vscode.window
         .showWarningMessage(
-          `离线 PWA 预缓存部分完成：成功 ${cachedNum}/${totalNum} 项，失败 ${failedNum} 项（${result.error ?? '网络波动'}）。`,
+          `离线 PWA 预缓存部分完成：已有 ${cachedNum}/${totalNum} 项，失败 ${failedNum} 项（${result.error ?? '网络波动'}）。继续补齐只重试缺失项。${failureDetail}`,
           retryBtn
         )
         .then((picked) => {
           if (picked === retryBtn) {
-            void triggerPwaPrecache(true);
+            void triggerPwaPrecache(false);
           }
         });
     } else {

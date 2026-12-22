@@ -120,6 +120,7 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
 (function () {
   "use strict";
   const CHANNEL_NAME = "hajimi-hw-bridge";
+  const BRIDGE_ID = "bridge-" + Date.now() + "-" + Math.random().toString(36).slice(2, 8);
   if (typeof BroadcastChannel !== "function") return;
   const ch = new BroadcastChannel(CHANNEL_NAME);
   const hidSessions = new Map();
@@ -131,18 +132,26 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       if (!data || typeof data !== "object") return;
       if (data.type === "hajimi.pwa.precacheProgress") {
         const reqId = data.requestId || "";
+        const pending = pendingPrecache.get(reqId);
+        if (pending) resetPrecacheWatchdog(reqId);
         ch.postMessage({
           type: "host.pwaPrecacheProgress",
           id: reqId,
+          jobId: data.jobId || "",
           done: Number(data.done || 0),
           total: Number(data.total || 0),
           cached: Number(data.cached || 0),
           failed: Number(data.failed || 0),
+          reused: Number(data.reused || 0),
+          downloaded: Number(data.downloaded || 0),
+          retrying: Number(data.retrying || 0),
           currentUrl: data.currentUrl ? String(data.currentUrl) : "",
           finished: Boolean(data.finished),
+          errorCode: data.errorCode ? String(data.errorCode) : "",
+          error: data.error ? String(data.error) : "",
         });
-        if (data.finished && reqId && pendingPrecache.has(reqId)) {
-          const entry = pendingPrecache.get(reqId);
+        if (data.finished && reqId && pending) {
+          const entry = pending;
           clearTimeout(entry.timer);
           pendingPrecache.delete(reqId);
           entry.resolve(data);
@@ -157,6 +166,17 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       activeBanner.remove();
       activeBanner = null;
     }
+  }
+
+  function resetPrecacheWatchdog(reqId) {
+    const entry = pendingPrecache.get(reqId);
+    if (!entry) return;
+    clearTimeout(entry.timer);
+    entry.timer = setTimeout(() => {
+      if (pendingPrecache.get(reqId) !== entry) return;
+      pendingPrecache.delete(reqId);
+      entry.reject(new Error("PWA 离线预缓存长时间无进度，已停止等待；已成功项会保留，可稍后继续。"));
+    }, entry.timeoutMs);
   }
 
   function showGesturePrompt(title, desc, actionLabel) {
@@ -757,14 +777,13 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
         const reqId = msg.id || ("pwa-" + Date.now());
         const timeoutMs = typeof msg.timeoutMs === "number" && msg.timeoutMs > 0 ? msg.timeoutMs : 240000;
         const finalProgress = await new Promise((resolve, reject) => {
-          const timer = setTimeout(() => {
-            pendingPrecache.delete(reqId);
-            reject(new Error("PWA 离线预缓存超时"));
-          }, timeoutMs);
-          pendingPrecache.set(reqId, { resolve, reject, timer });
+          const entry = { resolve, reject, timer: undefined, timeoutMs };
+          pendingPrecache.set(reqId, entry);
+          resetPrecacheWatchdog(reqId);
           worker.postMessage({
             type: "hajimi.pwa.precacheAll",
             requestId: reqId,
+            bridgeId: BRIDGE_ID,
             force: Boolean(msg.force),
             includeFullSdk: msg.includeFullSdk !== false,
             urls: Array.isArray(msg.urls) ? msg.urls : undefined,
@@ -774,6 +793,9 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
         const totalCount = Number(finalProgress.total || 0);
         const cachedCount = Number(finalProgress.cached || 0);
         const failedCount = Number(finalProgress.failed || 0);
+        const reusedCount = Number(finalProgress.reused || 0);
+        const downloadedCount = Number(finalProgress.downloaded || 0);
+        const jobError = finalProgress.error ? String(finalProgress.error) : "";
         const allOk = failedCount === 0 && totalCount > 0 && cachedCount >= totalCount;
         ch.postMessage({
           type: "host.pwaPrecacheResult",
@@ -784,8 +806,16 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
           total: totalCount,
           cached: cachedCount,
           failed: failedCount,
+          reused: reusedCount,
+          downloaded: downloadedCount,
+          jobId: finalProgress.jobId ? String(finalProgress.jobId) : "",
+          cacheName: finalProgress.cacheName ? String(finalProgress.cacheName) : "",
+          errorCode: finalProgress.errorCode ? String(finalProgress.errorCode) : "",
+          failedItems: Array.isArray(finalProgress.failedItems) ? finalProgress.failedItems.slice(0, 20) : [],
           persisted,
-          ...(failedCount > 0 ? { error: failedCount + " 项离线资源下载失败" } : {}),
+          ...(failedCount > 0 || jobError
+            ? { error: jobError || failedCount + " 项离线资源下载失败" }
+            : {}),
         });
       } catch (err) {
         ch.postMessage({
@@ -861,17 +891,10 @@ function buildPwaManifest(outDir) {
   };
 }
 
-function renderOfflineServiceWorkerJs(buildVersion) {
+function renderOfflineServiceWorkerJs(buildVersion, options = {}) {
   const safeVersion = String(buildVersion || 'dev').replace(/[^a-zA-Z0-9._-]/g, '-');
-  return `// SPDX-License-Identifier: Apache-2.0
-// Minimal same-origin offline shell service worker for HAJIMI Web IDE.
-// Strictly preserves original HTTP responses without altering security headers.
-(function () {
-  "use strict";
-  const BUILD_VERSION = ${JSON.stringify(safeVersion)};
-  const CACHE_PREFIX = "hajimi-ide-offline-";
-  const CACHE_NAME = CACHE_PREFIX + BUILD_VERSION;
-  const CORE_SHELL_URLS = [
+  const templatePath = path.join(path.dirname(fileURLToPath(import.meta.url)), 'pwa', 'sw-offline.template.js');
+  const coreShellUrls = Array.isArray(options.coreShellUrls) ? options.coreShellUrls : [
     "./",
     "./index.html",
     "./manifest.webmanifest",
@@ -882,374 +905,20 @@ function renderOfflineServiceWorkerJs(buildVersion) {
     "./webmcp-host-shim.js",
     "./assets-manifest.json",
     "./assets/assets-manifest.json",
-    "./assets/sdk/index.json"
+    "./assets/sdk/index.json",
   ];
-
-  function toSameOriginUrl(rawPath) {
-    try {
-      const resolved = new URL(rawPath, self.registration.scope);
-      return resolved.origin === self.location.origin ? resolved.href : null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  function isCacheFirstPath(pathname) {
-    return (
-      pathname.includes("/assets/") ||
-      pathname.includes("/toolchain/") ||
-      pathname.includes("/svd/") ||
-      pathname.includes("/perfetto/") ||
-      pathname.includes("/extensions/") ||
-      pathname.includes("/out/") ||
-      /\\.(?:wasm|gz|js|css|svg|png|ico|woff2?)$/i.test(pathname)
-    );
-  }
-
-  function isManifestOrHtmlPath(pathname) {
-    return (
-      pathname.endsWith("/") ||
-      pathname.endsWith("/index.html") ||
-      pathname.endsWith("/manifest.webmanifest") ||
-      pathname.endsWith("/assets-manifest.json") ||
-      pathname.endsWith("/sdk/index.json")
-    );
-  }
-
-  async function cacheBestEffort(cache, url) {
-    try {
-      const resp = await fetch(url, { cache: "no-cache" });
-      if (resp && resp.ok && resp.type === "basic") {
-        await cache.put(url, resp.clone());
-        return true;
-      }
-    } catch (_) {
-      // Ignore individual misses during install/precache
-    }
-    return false;
-  }
-
-  self.addEventListener("install", (event) => {
-    event.waitUntil(
-      (async () => {
-        const cache = await caches.open(CACHE_NAME);
-        await Promise.all(
-          CORE_SHELL_URLS.map((rel) => {
-            const url = toSameOriginUrl(rel);
-            return url ? cacheBestEffort(cache, url) : Promise.resolve(false);
-          })
-        );
-        // 立即激活新版 SW 打破旧缓存页面死锁；同时 activate 保留 1 代旧缓存，避免已打开旧标签页懒加载 chunk 404
-        await self.skipWaiting();
-      })()
-    );
-  });
-
-  self.addEventListener("activate", (event) => {
-    event.waitUntil(
-      (async () => {
-        // 仅清理较早的历史缓存，最多保留 1 代上一版本缓存供切换过渡期间复用；
-        // 新版本完整预缓存完成后再由 precacheAll 清理旧代缓存
-        const keys = (await caches.keys()).filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME);
-        if (keys.length > 1) {
-          const stale = keys.slice(0, keys.length - 1);
-          await Promise.all(stale.map((k) => caches.delete(k)));
-        }
-        await self.clients.claim();
-      })()
-    );
-  });
-
-  self.addEventListener("fetch", (event) => {
-    const req = event.request;
-    if (!req || req.method !== "GET") return;
-    if (req.headers && req.headers.has("range")) return;
-    const url = new URL(req.url);
-    if (url.origin !== self.location.origin) return;
-    if (url.pathname.endsWith("/sw-offline.js")) return;
-
-    if (req.mode === "navigate" || isManifestOrHtmlPath(url.pathname)) {
-      // Stale-While-Revalidate for shell HTML and manifests
-      event.respondWith(
-        (async () => {
-          const cache = await caches.open(CACHE_NAME);
-          const cached =
-            (await cache.match(req, { ignoreSearch: req.mode === "navigate" })) ||
-            (await cache.match(req, { ignoreSearch: true }));
-          const networkPromise = fetch(req)
-            .then((resp) => {
-              if (resp && resp.ok && resp.type === "basic") {
-                cache.put(req, resp.clone()).catch(() => {});
-              }
-              return resp;
-            })
-            .catch(() => null);
-
-          if (cached) {
-            event.waitUntil(networkPromise);
-            return cached;
-          }
-          const live = await networkPromise;
-          if (live) return live;
-          if (req.mode === "navigate") {
-            const fallback = await cache.match(toSameOriginUrl("./index.html"));
-            if (fallback) return fallback;
-          }
-          return new Response("Offline", { status: 503, statusText: "Service Unavailable" });
-        })()
-      );
-      return;
-    }
-
-    if (isCacheFirstPath(url.pathname)) {
-      // Cache-First 严格限定在当前代 CACHE_NAME；未命中先拉取网络最新版写入当前代，
-      // 仅在离线或网络失败时才兜底回退旧代缓存，彻底杜绝新版本升级后继续吐出旧版 extension.js / 桥接脚本
-      event.respondWith(
-        (async () => {
-          const cache = await caches.open(CACHE_NAME);
-          const currentHit =
-            (await cache.match(req)) ||
-            (await cache.match(req, { ignoreSearch: true }));
-          if (currentHit) return currentHit;
-          try {
-            const resp = await fetch(req);
-            if (resp && resp.ok && resp.type === "basic") {
-              cache.put(req, resp.clone()).catch(() => {});
-              return resp;
-            }
-            const staleFallback =
-              (await caches.match(req)) ||
-              (await caches.match(req, { ignoreSearch: true }));
-            if (staleFallback) return staleFallback;
-            return resp;
-          } catch (_) {
-            const staleFallback =
-              (await caches.match(req)) ||
-              (await caches.match(req, { ignoreSearch: true }));
-            if (staleFallback) return staleFallback;
-            return new Response("Offline", { status: 503, statusText: "Service Unavailable" });
-          }
-        })()
-      );
-    }
-  });
-
-  async function broadcastProgress(source, payload) {
-    if (source && typeof source.postMessage === "function") {
-      try {
-        source.postMessage(payload);
-        return;
-      } catch (_) {
-        // fallback to all window clients
-      }
-    }
-    const clients = await self.clients.matchAll({ includeUncontrolled: true, type: "window" });
-    for (const client of clients) {
-      client.postMessage(payload);
-    }
-  }
-
-  async function collectPrecacheUrls(extraUrls, includeFullSdk = true) {
-    const urls = new Set();
-    const add = (rel) => {
-      if (!rel || typeof rel !== "string") return;
-      const full = toSameOriginUrl(rel);
-      if (full) urls.add(full);
-    };
-
-    for (const rel of CORE_SHELL_URLS) add(rel);
-    if (Array.isArray(extraUrls)) {
-      for (const rel of extraUrls) add(rel);
-    }
-
-    try {
-      const manifestUrl = toSameOriginUrl("./assets/assets-manifest.json");
-      if (manifestUrl) {
-        const resp = await fetch(manifestUrl, { cache: "no-cache" });
-        if (resp && resp.ok) {
-          const manifest = await resp.json();
-          if (manifest && typeof manifest === "object") {
-            // 1. 全量收录静态壳与运行时包（/out/**, /extensions/**, /perfetto/**）
-            if (Array.isArray(manifest.precacheShellFiles)) {
-              for (const rel of manifest.precacheShellFiles) {
-                if (typeof rel === "string") add("./" + rel.replace(/^\\.\\//, "").replace(/^\\/+/, ""));
-              }
-            }
-            // 2. 仅收录 canonical ./assets/** 路径，避免与根镜像 ./toolchain/ 或 ./svd/ 双份重复下载
-            const hashedRels = new Set();
-            const optionalFullSdk = new Set(
-              Array.isArray(manifest.fullSdkAssetFiles)
-                ? manifest.fullSdkAssetFiles.map((r) => String(r).replace(/^\\/+/, ""))
-                : []
-            );
-            if (manifest.fileHashes && typeof manifest.fileHashes === "object") {
-              for (const rel of Object.keys(manifest.fileHashes)) {
-                const clean = rel.replace(/^\\/+/, "");
-                if (!includeFullSdk && optionalFullSdk.has(clean)) continue;
-                hashedRels.add(clean);
-                add("./assets/" + clean);
-              }
-            }
-            if (manifest.workspaceSeed) add("./assets/" + String(manifest.workspaceSeed).replace(/^\\/+/, ""));
-            if (manifest.sdkIndex) add("./assets/" + String(manifest.sdkIndex).replace(/^\\/+/, ""));
-            // 若 fileHashes 中尚未涵盖 GDB/SVD（如自定义裁剪构建），按 canonical assets/ 路径补齐
-            for (const gdbRel of [manifest.gdbWasm, manifest.gdbJs, manifest.gdbManifest]) {
-              if (typeof gdbRel === "string" && gdbRel) {
-                const norm = gdbRel.replace(/^\\/+/, "").replace(/^assets\\//, "");
-                if (!hashedRels.has(norm)) add("./assets/" + norm);
-              }
-            }
-            if (manifest.svd && typeof manifest.svd === "object") {
-              for (const svdRel of Object.values(manifest.svd)) {
-                if (typeof svdRel === "string" && svdRel) {
-                  const norm = svdRel.replace(/^\\/+/, "").replace(/^assets\\//, "");
-                  if (!hashedRels.has(norm)) add("./assets/" + norm);
-                }
-              }
-            }
-          }
-        }
-      }
-    } catch (_) {
-      // Keep core shell URLs if manifest fetch fails offline
-    }
-
-    return Array.from(urls);
-  }
-
-  self.addEventListener("message", (event) => {
-    const msg = event && event.data;
-    if (!msg || typeof msg !== "object") return;
-
-    if (msg.type === "hajimi.pwa.skipWaiting" || msg.type === "SKIP_WAITING") {
-      event.waitUntil(self.skipWaiting());
-      return;
-    }
-
-    if (msg.type === "hajimi.pwa.warmup") {
-      event.waitUntil(
-        (async () => {
-          const cache = await caches.open(CACHE_NAME);
-          const list = Array.isArray(msg.urls) ? msg.urls : [];
-          for (const raw of list) {
-            const url = toSameOriginUrl(raw);
-            if (!url) continue;
-            const hit = await cache.match(url);
-            if (!hit) {
-              await cacheBestEffort(cache, url);
-            }
-          }
-        })()
-      );
-      return;
-    }
-
-    if (msg.type === "hajimi.pwa.precacheAll") {
-      const requestId = msg.requestId || "";
-      const force = Boolean(msg.force);
-      const includeFullSdk = msg.includeFullSdk !== false;
-      event.waitUntil(
-        (async () => {
-          const cache = await caches.open(CACHE_NAME);
-          const targets = await collectPrecacheUrls(msg.urls, includeFullSdk);
-          const total = targets.length;
-          let done = 0;
-          let cached = 0;
-          let failed = 0;
-          let lastEmitAt = 0;
-
-          await broadcastProgress(event.source, {
-            type: "hajimi.pwa.precacheProgress",
-            requestId,
-            done: 0,
-            total,
-            cached: 0,
-            failed: 0,
-            currentUrl: "",
-            finished: false,
-          });
-
-          const BATCH_SIZE = 4;
-          for (let i = 0; i < targets.length; i += BATCH_SIZE) {
-            const batch = targets.slice(i, i + BATCH_SIZE);
-            await Promise.all(
-              batch.map(async (url) => {
-                let ok = false;
-                try {
-                  const hit = force ? null : await cache.match(url);
-                  if (hit) {
-                    ok = true;
-                  } else {
-                    ok = await cacheBestEffort(cache, url);
-                  }
-                } catch (_) {
-                  ok = false;
-                }
-                done++;
-                if (ok) cached++;
-                else failed++;
-                const now = Date.now();
-                if (done === total || now - lastEmitAt >= 100) {
-                  lastEmitAt = now;
-                  await broadcastProgress(event.source, {
-                    type: "hajimi.pwa.precacheProgress",
-                    requestId,
-                    done,
-                    total,
-                    cached,
-                    failed,
-                    currentUrl: url,
-                    finished: false,
-                  });
-                }
-              })
-            );
-          }
-
-          // 全量预缓存成功后，安全清理其它旧代 hajimi-ide-offline-* 缓存回收磁盘空间
-          if (failed === 0 && total > 0) {
-            const allKeys = await caches.keys();
-            await Promise.all(
-              allKeys
-                .filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
-                .map((k) => caches.delete(k))
-            );
-          }
-
-          await broadcastProgress(event.source, {
-            type: "hajimi.pwa.precacheProgress",
-            requestId,
-            done,
-            total,
-            cached,
-            failed,
-            currentUrl: "",
-            finished: true,
-          });
-        })()
-      );
-      return;
-    }
-
-    if (msg.type === "hajimi.pwa.status") {
-      const requestId = msg.requestId || "";
-      event.waitUntil(
-        (async () => {
-          const cache = await caches.open(CACHE_NAME);
-          const entries = await cache.keys();
-          await broadcastProgress(event.source, {
-            type: "hajimi.pwa.statusResult",
-            requestId,
-            cacheVersion: BUILD_VERSION,
-            cacheName: CACHE_NAME,
-            cachedEntries: entries.length,
-          });
-        })()
-      );
-    }
-  });
-})();
-`;
+  const precacheConfig = {
+    concurrency: 4,
+    maxAttempts: 3,
+    itemTimeoutMs: 180000,
+    retryBaseDelayMs: 500,
+    ...(options.precacheConfig || {}),
+  };
+  return fs
+    .readFileSync(templatePath, 'utf8')
+    .replace('__HAJIMI_BUILD_VERSION__', JSON.stringify(safeVersion))
+    .replace('__HAJIMI_CORE_SHELL_URLS__', JSON.stringify(coreShellUrls))
+    .replace('__HAJIMI_PRECACHE_CONFIG__', JSON.stringify(precacheConfig));
 }
 
 function buildServiceWorkerRegistrationCode() {
@@ -2339,6 +2008,17 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
   }
   precacheShellFiles.sort();
 
+  // Integrity metadata for every shell target (workbench / extensions / Perfetto).
+  // SW precache uses this to reject a truncated or stale cached response on resume.
+  const precacheFileMeta = {};
+  for (const rel of precacheShellFiles) {
+    const bytes = fs.readFileSync(path.join(outDir, rel));
+    precacheFileMeta[rel] = {
+      size: bytes.length,
+      sha256: crypto.createHash('sha256').update(bytes).digest('hex'),
+    };
+  }
+
   // 精确计算离线预缓存期望条目数（与 sw-offline.js 的 collectPrecacheUrls 去重集合一致）
   const expectedPrecacheSet = new Set([
     './',
@@ -2372,6 +2052,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
   const hasZephyrOffline = fs.existsSync(path.join(outAssetsDir, 'zephyr-offline', 'index.json'));
 
   rootManifest.precacheShellFiles = precacheShellFiles;
+  rootManifest.precacheFileMeta = precacheFileMeta;
   rootManifest.fullSdkAssetFiles = fullSdkAssetFiles;
   rootManifest.basePrecacheTargetCount = basePrecacheTargetCount;
   rootManifest.precacheTargetCount = precacheTargetCount;
@@ -2405,6 +2086,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
     sdkIndex: 'sdk/index.json',
     perfettoUi: meta.perfettoMeta?.available ? `../${meta.perfettoMeta.path}` : null,
     precacheShellFiles,
+    precacheFileMeta,
     fullSdkAssetFiles,
     basePrecacheTargetCount,
     precacheTargetCount,

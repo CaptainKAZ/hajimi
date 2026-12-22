@@ -1581,7 +1581,17 @@ test('14. 全部 Webview 在模拟 DOM 中运行无运行时异常，点击每�
                 pwaCachedEntries: 10,
                 pwaExpectedEntries: 100,
                 pwaIncludeFullSdk: true,
-                pwaPrecacheProgress: { active: true, done: 5, total: 100, cached: 5, failed: 0, currentUrl: 'https://x.test/a.js' },
+                pwaPrecacheProgress: {
+                  active: true,
+                  done: 5,
+                  total: 100,
+                  cached: 5,
+                  failed: 0,
+                  reused: 3,
+                  downloaded: 2,
+                  retrying: 1,
+                  currentUrl: 'https://x.test/a.js',
+                },
                 sdkOverrideCount: 1,
                 appVersion: '9.9.9',
                 buildCommit: '0123456789abcdef',
@@ -1597,6 +1607,11 @@ test('14. 全部 Webview 在模拟 DOM 中运行无运行时异常，点击每�
           String(win.document.getElementById('versionBadge')?.textContent),
           /v9\.9\.9 · 0123456/,
           'Control Panel 应渲染版本徽章'
+        );
+        assert.match(
+          String(win.document.getElementById('pwaPrecacheStats')?.textContent),
+          /复用 3 \/ 下载 2.*重试中/,
+          'Control Panel 应区分缓存复用、实际下载和重试状态'
         );
       }
 

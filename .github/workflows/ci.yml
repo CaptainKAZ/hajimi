@@ -69,3 +69,32 @@ jobs:
         env:
           MAMBO_REPO_ROOT: ${{ github.workspace }}/mambo
         run: npm test
+
+  pwa-browser-e2e:
+    name: PWA Browser End-to-End Tests
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout HAJIMI
+        uses: actions/checkout@v4
+        with:
+          path: hajimi
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: hajimi/package-lock.json
+
+      - name: Install dependencies
+        working-directory: hajimi
+        run: npm ci
+
+      - name: Install Playwright Chromium
+        working-directory: hajimi
+        run: npx playwright install --with-deps chromium
+
+      - name: Run real-browser PWA tests
+        working-directory: hajimi
+        run: npm run test:e2e

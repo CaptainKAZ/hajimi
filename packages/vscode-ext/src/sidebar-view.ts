@@ -886,8 +886,14 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
           const failed = Math.max(0, Number(prog.failed || 0));
           const pct = total > 0 ? Math.min(100, Math.round((done * 100) / total)) : 0;
           els.pwaPrecacheBox.hidden = false;
+          const reused = Math.max(0, Number(prog.reused || 0));
+          const downloaded = Math.max(0, Number(prog.downloaded || 0));
+          const retrying = Math.max(0, Number(prog.retrying || 0));
           els.pwaPrecacheStats.textContent =
-            '预缓存 ' + done + '/' + total + (failed > 0 ? ' (失败 ' + failed + ')' : '');
+            '预缓存 ' + done + '/' + total +
+            (done > 0 ? ' · 复用 ' + reused + ' / 下载 ' + downloaded : '') +
+            (retrying > 0 ? ' · 重试中' : '') +
+            (failed > 0 ? ' · 失败 ' + failed : '');
           els.pwaPrecachePct.textContent = pct + '%';
           els.pwaPrecacheFill.style.width = pct + '%';
           const shortUrl = typeof prog.currentUrl === 'string' && prog.currentUrl
