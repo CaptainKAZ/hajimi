@@ -16,8 +16,11 @@ npm ci
 npm run build
 node --test packages/vscode-ext/tests/*.test.ts
 npm test
+npm run test:e2e
 node scripts/verify_clean_provenance.mjs
 ```
+
+`test:e2e` 使用真实 Chromium、Service Worker、Cache Storage 与 IndexedDB；首次运行前在项目内安装浏览器即可（CI 执行 `npx playwright install --with-deps chromium`）。
 
 如需运行带上游真实 SVD / `mambo_trace.h` 的完整回归：
 
@@ -50,7 +53,7 @@ MAMBO_REPO_ROOT=/path/to/mambo npm test
 
 ## CI / CD 流水线说明
 
-- **PR 门禁（`HAJIMI CI`，~40 秒）**：供应链洁净度校验 → 三包 `tsc --noEmit` + `esbuild` 构建 → `vscode-ext` 与 `core` 全量单元测试。
+- **PR 门禁（`HAJIMI CI`）**：`Build, Typecheck & Unit Tests` 执行供应链洁净度校验 → 三包 `tsc --noEmit` + `esbuild` 构建 → `vscode-ext` 与 `core` 全量单元测试；另一个独立的 `PWA Browser End-to-End Tests` job 用 Playwright Chromium 跑 `tests/pwa/*.e2e.mjs`。两个 job 都要通过。
 - **自动部署（`Deploy HAJIMI Web IDE`）**：合入 `main` 后自动组装静态站点发布至 `https://captainkaz.github.io/hajimi/` 并更新 `vscode-ext-latest` VSIX/CLI Release；支持手动 `workflow_dispatch` 发布 `alpha` / `beta` 预览至 `/preview/`。
 - **语义化版本发布（`Release Please`）**：基于 Conventional Commits（`feat:` 升次版本、`fix:` 升补丁、`feat!:` 升主版本），合入 `main` 后自动维护 Release PR 与 `CHANGELOG.md` 并同步更新根与三子包 `package.json` 版本号；合并 Release PR 后自动打 `vX.Y.Z` tag、创建正式 GitHub Release 并附带构建上传 `hajimi-vscode-vX.Y.Z.vsix`、`serial-plotter-vscode.vsix`、`hajimi-cli-vX.Y.Z.tgz` 与 `SHA256SUMS.txt`。
 - **预编译 Board SDK 分离机制**：
