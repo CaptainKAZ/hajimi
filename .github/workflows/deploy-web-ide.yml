@@ -153,7 +153,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
 
       - name: Verify clean supply-chain provenance
         run: node hajimi/scripts/verify_clean_provenance.mjs --repo hajimi
@@ -175,7 +175,7 @@ jobs:
           npm run build:vscode-ext
           echo "PLOTTER_EXT_DIR=$(pwd)/packages/vscode-ext" >> "${GITHUB_ENV}"
 
-      - name: Package hajimi-vscode and serial-plotter-vscode VSIX bundles
+      - name: Package hajimi-vscode, serial-plotter-vscode VSIX & hajimi-cli tarball
         run: |
           mkdir -p "${{ runner.temp }}/vsix-out"
           node hajimi/scripts/package_vsix.mjs \
@@ -186,7 +186,9 @@ jobs:
             --ext-dir "${PLOTTER_EXT_DIR}" \
             --license "${{ github.workspace }}/web-serial-plotter/LICENSE" \
             --out "${{ runner.temp }}/vsix-out/serial-plotter-vscode.vsix"
-          (cd "${{ runner.temp }}/vsix-out" && sha256sum *.vsix > SHA256SUMS.txt)
+          cli_tgz="$(cd "${{ github.workspace }}/hajimi" && npm pack -w packages/cli --silent --pack-destination "${{ runner.temp }}/vsix-out" | tail -n 1)"
+          mv "${{ runner.temp }}/vsix-out/${cli_tgz}" "${{ runner.temp }}/vsix-out/hajimi-cli.tgz"
+          (cd "${{ runner.temp }}/vsix-out" && sha256sum *.vsix hajimi-cli.tgz > SHA256SUMS.txt)
           ls -lh "${{ runner.temp }}/vsix-out"
 
       - name: Download & verify official vscode-web standalone (pinned commit)
@@ -345,26 +347,33 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
-      - name: Publish vscode-ext-latest VSIX release
+      - name: Publish vscode-ext-latest VSIX & CLI release
         if: env.CHANNEL == 'production'
         uses: softprops/action-gh-release@v2
         with:
           make_latest: false
           tag_name: ${{ env.VSIX_RELEASE_TAG }}
-          name: HAJIMI VS Code Extensions (Latest VSIX)
+          name: HAJIMI VS Code Extensions & CLI (Latest)
           body: |
-            Desktop & Web-compatible `.vsix` extension bundles built from source:
+            Desktop & Web-compatible `.vsix` extension bundles and `@hajimi/cli` npm tarball built from source:
             - `serial-plotter-vscode.vsix` (`captainkaz.serial-plotter-vscode`)
             - `hajimi-vscode.vsix` (`captainkaz.hajimi-vscode`, depends on `serial-plotter-vscode`)
+            - `hajimi-cli.tgz` (`@hajimi/cli` local stdio MCP bridge, zero-npm-account `npx` support)
 
-            Install locally (order matters):
+            Install VSIX locally (order matters):
             ```bash
             code --install-extension serial-plotter-vscode.vsix
             code --install-extension hajimi-vscode.vsix
             ```
+
+            Run local MCP bridge directly with `npx` (no npm account or git clone needed):
+            ```bash
+            npx -y https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz mcp --host 127.0.0.1 --port 17890
+            ```
           files: |
             ${{ runner.temp }}/production.tar.gz
             ${{ runner.temp }}/vsix-out/*.vsix
+            ${{ runner.temp }}/vsix-out/hajimi-cli.tgz
             ${{ runner.temp }}/vsix-out/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

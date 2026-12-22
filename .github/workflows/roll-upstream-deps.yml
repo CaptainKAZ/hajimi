@@ -66,11 +66,13 @@ jobs:
             --perfetto-out-dir "${{ runner.temp }}/perfetto-ui" \
             --smoke-test
 
-      - name: Create PR for verified upstream roll
+      - name: Create or update PR for verified upstream roll
+        id: pr
         if: steps.check.outputs.has_updates == 'true'
         working-directory: hajimi
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          THIRD_PARTY_WASM: ${{ steps.check.outputs.has_third_party_wasm_updates }}
         run: |
           roll_branch="chore/roll-upstream-pins"
           git config user.name "github-actions[bot]"
@@ -78,13 +80,53 @@ jobs:
           git checkout -B "${roll_branch}"
           git add upstream-pins.json
           if git diff --cached --quiet; then
+            echo "pr_url=" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           summary="$(cat "${{ runner.temp }}/roll-summary.md")"
+          if [ "${THIRD_PARTY_WASM}" = "true" ]; then
+            pr_body="$(printf '> [!WARNING]\n> 本次更新包含第三方 Wasm 工具链或外部数据源变更（`has_third_party_wasm_updates=true`），按供应链安全防线**禁止自动合并**，请人工复核后合并。\n\n%s\n' "${summary}")"
+          else
+            pr_body="$(printf 'Verified upstream pin updates (Gate 1 + Gate 2 passed):\n\n%s\n' "${summary}")"
+          fi
           git commit -m "chore(hajimi): roll verified upstream toolchains"
           git push --force-with-lease origin "${roll_branch}"
-          gh pr create \
-            --title "chore(hajimi): roll verified upstream toolchains" \
-            --body "${summary}" \
-            --base main \
-            --head "${roll_branch}" || true
+          existing_url="$(gh pr list --base main --head "${roll_branch}" --state open --json url --jq '.[0].url // empty')"
+          if [ -n "${existing_url}" ]; then
+            gh pr edit "${existing_url}" --body "${pr_body}"
+            pr_url="${existing_url}"
+          else
+            pr_url="$(gh pr create \
+              --title "chore(hajimi): roll verified upstream toolchains" \
+              --body "${pr_body}" \
+              --base main \
+              --head "${roll_branch}")"
+          fi
+          echo "pr_url=${pr_url}" >> "${GITHUB_OUTPUT}"
+
+      - name: Auto-merge verified official upstream updates
+        if: >-
+          steps.check.outputs.has_updates == 'true' &&
+          steps.pr.outputs.pr_url != '' &&
+          steps.check.outputs.has_third_party_wasm_updates != 'true' &&
+          (github.event_name != 'workflow_dispatch' || inputs.auto_merge != false)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_URL: ${{ steps.pr.outputs.pr_url }}
+        run: |
+          echo "Attempting squash auto-merge for ${PR_URL}..."
+          if gh pr merge "${PR_URL}" --auto --squash --delete-branch; then
+            echo "Enabled GitHub auto-merge (squash) for ${PR_URL}" >> "${GITHUB_STEP_SUMMARY}"
+          else
+            echo "Repo auto-merge not enabled; performing direct squash merge after Gate 1 & Gate 2 passed."
+            gh pr merge "${PR_URL}" --squash --delete-branch
+            echo "Squash-merged ${PR_URL} directly after all verification gates passed." >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Record manual review requirement when auto-merge is skipped
+        if: >-
+          steps.check.outputs.has_updates == 'true' &&
+          steps.pr.outputs.pr_url != '' &&
+          (steps.check.outputs.has_third_party_wasm_updates == 'true' || (github.event_name == 'workflow_dispatch' && inputs.auto_merge == false))
+        run: |
+          echo "Skipped auto-merge for ${{ steps.pr.outputs.pr_url }} (has_third_party_wasm_updates=${{ steps.check.outputs.has_third_party_wasm_updates }}, auto_merge=${{ inputs.auto_merge }})." >> "${GITHUB_STEP_SUMMARY}"
