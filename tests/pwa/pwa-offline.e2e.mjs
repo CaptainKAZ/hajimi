@@ -101,6 +101,27 @@ async function requestPrecache(page, options = {}) {
   }, options);
 }
 
+async function requestPwaStatus(page, includeFullSdk = true) {
+  return page.evaluate(async (fullSdk) => {
+    const id = 'status-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
+    return await new Promise((resolve) => {
+      const channel = new BroadcastChannel('hajimi-hw-bridge');
+      const timer = setTimeout(() => {
+        channel.close();
+        resolve({ timedOut: true });
+      }, 5000);
+      channel.onmessage = (event) => {
+        const msg = event.data;
+        if (!msg || msg.id !== id || msg.type !== 'host.pwaStatusResult') return;
+        clearTimeout(timer);
+        channel.close();
+        resolve(msg);
+      };
+      channel.postMessage({ type: 'host.pwaStatus', id, includeFullSdk: fullSdk });
+    });
+  }, includeFullSdk);
+}
+
 async function snapshotCache(page) {
   return page.evaluate(async () => {
     const keys = await caches.keys();
@@ -351,6 +372,67 @@ test('a fully cached site still opens offline with network-first navigation fall
     assert.deepEqual(pageErrors, []);
   } finally {
     await context.setOffline(false).catch(() => {});
+    await context.close();
+    await fixture.close();
+  }
+});
+
+test('PWA status counts expected-target coverage, ignoring runtime extras and refusing to mask a missing target', { timeout: 35_000 }, async () => {
+  const fixture = await startPwaFixture();
+  const { context, page, pageErrors } = await openFixture(fixture);
+  try {
+    const manifest = fixture.makeManifest(fixture.state.version);
+    let status = await requestPwaStatus(page);
+    assert.equal(status.timedOut, undefined);
+    assert.equal(status.expectedEntries, manifest.precacheTargetCount);
+    assert.equal(status.cachedEntries, 4, 'only install-cached core targets count as coverage');
+    assert.equal(status.coverageComplete, false);
+    assert.equal(status.offlineReady, false);
+
+    const run = await requestPrecache(page);
+    assert.equal(run.result.ok, true, JSON.stringify(run.result));
+    assert.equal(run.result.total, manifest.precacheTargetCount);
+    status = await requestPwaStatus(page);
+    assert.equal(status.cachedEntries, manifest.precacheTargetCount);
+    assert.equal(status.expectedEntries, manifest.precacheTargetCount);
+    assert.equal(status.extraCachedEntries, 0);
+    assert.equal(status.missingEntriesCount, 0);
+    assert.equal(status.coverageComplete, true);
+    assert.equal(status.offlineReady, true);
+
+    // Workbench runtime lazily writes unrelated terminal modules into the same
+    // bucket. They must not inflate the coverage numerator.
+    await page.evaluate(async (cacheName) => {
+      const cache = await caches.open(cacheName);
+      await cache.put('/node_modules/@xterm/xterm/lib/xterm.js', new Response('runtime-extra-one'));
+      await cache.put('/node_modules/@xterm/addon-webgl/lib/addon-webgl.js', new Response('runtime-extra-two'));
+    }, manifest.pwaCacheName);
+    status = await requestPwaStatus(page);
+    assert.equal(status.cachedEntries, manifest.precacheTargetCount);
+    assert.equal(status.expectedEntries, manifest.precacheTargetCount);
+    assert.equal(status.extraCachedEntries, 2);
+    assert.equal(status.offlineReady, true);
+
+    // Old code compared raw bucket size >= expected count. With two extras a
+    // missing target would still look ready; set coverage must catch it.
+    await page.evaluate(async (cacheName) => {
+      const cache = await caches.open(cacheName);
+      await cache.delete('/assets/payload/data-a.bin');
+    }, manifest.pwaCacheName);
+    status = await requestPwaStatus(page);
+    assert.equal(status.cachedEntries, manifest.precacheTargetCount - 1);
+    assert.equal(status.expectedEntries, manifest.precacheTargetCount);
+    assert.equal(status.extraCachedEntries, 2);
+    assert.equal(status.missingEntriesCount, 1);
+    assert.equal(status.offlineReady, false);
+    assert.match(status.missingEntries[0], /\/assets\/payload\/data-a\.bin$/);
+    assert.equal(status.coverageComplete, false);
+
+    const baseStatus = await requestPwaStatus(page, false);
+    assert.equal(baseStatus.expectedEntries, manifest.basePrecacheTargetCount);
+    assert.equal(baseStatus.expectedEntries, manifest.precacheTargetCount - manifest.fullSdkAssetFiles.length);
+    assert.deepEqual(pageErrors, []);
+  } finally {
     await context.close();
     await fixture.close();
   }

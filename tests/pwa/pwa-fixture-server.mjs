@@ -52,12 +52,10 @@ export async function startPwaFixture(options = {}) {
       precacheFileMeta[rel] = { size: bytes.length, sha256: sha256(bytes) };
     }
     const cacheName = `hajimi-ide-offline-${name}`;
-    const targetUrls = new Set(CORE_SHELL_URLS.map((rel) => new URL(rel, 'https://fixture.invalid/').pathname));
-    for (const rel of precacheShellFiles) targetUrls.add('/' + rel);
-    for (const rel of Object.keys(fileHashes)) {
-      if (fullSdkAssetFiles.includes(rel)) continue;
-      targetUrls.add('/assets/' + rel);
-    }
+    const targets = new Set(CORE_SHELL_URLS);
+    for (const rel of precacheShellFiles) targets.add('./' + rel);
+    for (const rel of Object.keys(fileHashes)) targets.add('./assets/' + rel);
+    const precacheTargets = [...targets].sort();
     return {
       schemaVersion: 1,
       version: '1.0.0',
@@ -73,8 +71,9 @@ export async function startPwaFixture(options = {}) {
       precacheFileMeta,
       fullSdkAssetFiles,
       fileHashes,
-      basePrecacheTargetCount: targetUrls.size,
-      precacheTargetCount: targetUrls.size + fullSdkAssetFiles.length,
+      precacheTargets,
+      basePrecacheTargetCount: precacheTargets.length - fullSdkAssetFiles.length,
+      precacheTargetCount: precacheTargets.length,
     };
   }
 

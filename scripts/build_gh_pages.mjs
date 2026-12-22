@@ -345,6 +345,10 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
     const cacheNames = [];
     let cachedEntries = 0;
     let expectedEntries = 0;
+    let expectedTargets = [];
+    let hasExplicitTargets = false;
+    let extraCachedEntries = 0;
+    let missingEntries = [];
     let persisted = false;
     let storageUsage = 0;
     let storageQuota = 0;
@@ -391,7 +395,23 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
         if (m && typeof m.pwaCacheName === "string" && m.pwaCacheName) {
           expectedCacheName = m.pwaCacheName;
         }
-        if (
+        if (m && Array.isArray(m.precacheTargets)) {
+          const fullSdk = new Set(
+            includeFullSdk === false && Array.isArray(m.fullSdkAssetFiles)
+              ? m.fullSdkAssetFiles.map((rel) => new URL("./assets/" + String(rel).replace(/^\\/+/, ""), document.baseURI).href)
+              : []
+          );
+          const unique = new Set();
+          for (const rel of m.precacheTargets) {
+            if (typeof rel !== "string" || !rel) continue;
+            const url = new URL(rel, document.baseURI).href;
+            if (fullSdk.has(url)) continue;
+            unique.add(url);
+          }
+          expectedTargets = Array.from(unique);
+          expectedEntries = expectedTargets.length;
+          hasExplicitTargets = expectedTargets.length > 0;
+        } else if (
           includeFullSdk === false &&
           m &&
           typeof m.basePrecacheTargetCount === "number" &&
@@ -416,8 +436,8 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
         const keys = await caches.keys();
         const uniqueUrls = new Set();
         const targetKeys =
-          expectedCacheName && keys.includes(expectedCacheName)
-            ? [expectedCacheName]
+          expectedCacheName
+            ? (keys.includes(expectedCacheName) ? [expectedCacheName] : [])
             : keys.filter((k) => String(k).startsWith("hajimi-ide-offline-"));
         for (const key of targetKeys) {
           cacheNames.push(key);
@@ -431,15 +451,27 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
             // ignore cache read error
           }
         }
-        cachedEntries = uniqueUrls.size;
+        if (hasExplicitTargets) {
+          const actual = uniqueUrls;
+          const expectedSet = new Set(expectedTargets);
+          const missing = expectedTargets.filter((url) => !actual.has(url));
+          cachedEntries = expectedTargets.length - missing.length;
+          extraCachedEntries = Array.from(actual).filter((url) => !expectedSet.has(url)).length;
+          missingEntries = missing.slice(0, 20);
+        } else {
+          cachedEntries = uniqueUrls.size;
+        }
       } catch (_) {
         // ignore cache storage restrictions
       }
     }
 
-    const offlineReady =
-      controllerActive &&
-      (expectedEntries > 0 ? cachedEntries >= expectedEntries : cachedEntries >= 10);
+    const coverageComplete = hasExplicitTargets
+      ? expectedEntries > 0 && cachedEntries === expectedEntries
+      : expectedEntries > 0
+        ? cachedEntries >= expectedEntries
+        : cachedEntries >= 10;
+    const offlineReady = controllerActive && coverageComplete;
 
     return {
       supported,
@@ -449,6 +481,10 @@ const HAJIMI_HW_BRIDGE_JS = `// SPDX-License-Identifier: Apache-2.0
       cacheNames,
       cachedEntries,
       expectedEntries,
+      extraCachedEntries,
+      missingEntries,
+      missingEntriesCount: hasExplicitTargets ? expectedEntries - cachedEntries : 0,
+      coverageComplete,
       persisted,
       storageUsage,
       storageQuota,
@@ -2084,7 +2120,23 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
       basePrecacheSet.add(`./assets/${rel}`);
     }
   }
+  // Keep the manifest's explicit target list authoritative for both the SW
+  // and the sidebar status. The GDB manifest is not part of fileHashes, so
+  // compute the same canonical fallback targets here instead of undercounting.
+  const addExpectedAsset = (raw, optional = false) => {
+    if (typeof raw !== 'string' || !raw) return;
+    const norm = raw.replace(/^\/+/, '').replace(/^assets\//, '');
+    if (!norm) return;
+    const target = `./assets/${norm}`;
+    expectedPrecacheSet.add(target);
+    if (!optional) basePrecacheSet.add(target);
+  };
+  for (const raw of [meta.gdbMeta?.gdbWasm, meta.gdbMeta?.gdbJs, meta.gdbMeta?.gdbManifest]) {
+    addExpectedAsset(raw);
+  }
+  for (const raw of Object.values(meta.svdResult?.svdPaths || {})) addExpectedAsset(raw);
   fullSdkAssetFiles.sort();
+  const precacheTargets = Array.from(expectedPrecacheSet).sort();
   const basePrecacheTargetCount = basePrecacheSet.size;
   const precacheTargetCount = expectedPrecacheSet.size;
   const hasPyodide = fs.existsSync(path.join(outAssetsDir, 'pyodide', 'pyodide.js'));
@@ -2095,6 +2147,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
   rootManifest.fullSdkAssetFiles = fullSdkAssetFiles;
   rootManifest.basePrecacheTargetCount = basePrecacheTargetCount;
   rootManifest.precacheTargetCount = precacheTargetCount;
+  rootManifest.precacheTargets = precacheTargets;
   rootManifest.pyodideBase = hasPyodide ? 'assets/pyodide/' : null;
   rootManifest.zephyrOfflineIndex = hasZephyrOffline ? 'assets/zephyr-offline/index.json' : null;
 
@@ -2129,6 +2182,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
     fullSdkAssetFiles,
     basePrecacheTargetCount,
     precacheTargetCount,
+    precacheTargets,
     fileHashes,
   };
 

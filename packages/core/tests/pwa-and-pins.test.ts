@@ -313,6 +313,28 @@ test('writeAssetsManifest: 按存在性收录 web-tree-sitter.js 与 LSP/formatt
     assert.equal(r1.assetsManifest.precacheFileMeta['out/vs/workbench.js']?.size, 6);
     assert.equal(r1.assetsManifest.precacheFileMeta['out/vs/workbench.js.map'], undefined);
     assert.ok(r1.precacheTargetCount >= r1.assetsManifest.precacheShellFiles.length + 4);
+    assert.ok(Array.isArray(r1.assetsManifest.precacheTargets));
+    assert.equal(r1.assetsManifest.precacheTargets.length, r1.assetsManifest.precacheTargetCount);
+    assert.equal(new Set(r1.assetsManifest.precacheTargets).size, r1.assetsManifest.precacheTargets.length);
+    assert.ok(r1.assetsManifest.precacheTargets.includes('./out/vs/workbench.js'));
+    assert.deepEqual(r1.rootManifest.precacheTargets, r1.assetsManifest.precacheTargets);
+
+    // Regression: gdb-manifest.json was fetched by the SW fallback but omitted
+    // from the old declared count, producing 1707/1706 in production.
+    fs.writeFileSync(path.join(outAssetsDir, 'toolchain', 'gdb-manifest.json'), '{}\n');
+    const withGdb = pagesMod.writeAssetsManifest(outDir, outAssetsDir, {
+      ...baseMeta,
+      gdbMeta: {
+        available: true,
+        gdbWasm: null,
+        gdbJs: null,
+        gdbLicenses: null,
+        gdbManifest: 'toolchain/gdb-manifest.json',
+      },
+    });
+    assert.ok(withGdb.assetsManifest.precacheTargets.includes('./assets/toolchain/gdb-manifest.json'));
+    assert.equal(withGdb.precacheTargetCount, withGdb.assetsManifest.precacheTargets.length);
+    assert.equal(withGdb.assetsManifest.basePrecacheTargetCount, withGdb.precacheTargetCount);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -348,6 +370,7 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   assert.match(swCode, /PRECACHE_OPTIONS_BUSY/);
   assert.match(swCode, /CACHE_GENERATION_MISMATCH/);
   assert.match(swCode, /precacheFileMeta/);
+  assert.match(swCode, /manifest\.precacheTargets/);
   assert.match(swCode, /sha256Hex\(/);
   assert.match(swCode, /cachedEntryIsValid\(/);
   assert.match(swCode, /hajimi-pwa-cache-jobs/);
@@ -370,6 +393,9 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   assert.match(bridgeJs, /hardware-owner/);
   assert.match(bridgeJs, /HARDWARE_BUSY/);
   assert.match(bridgeJs, /withExclusiveLockUnless/);
+  assert.match(bridgeJs, /m\.precacheTargets/);
+  assert.match(bridgeJs, /extraCachedEntries/);
+  assert.match(bridgeJs, /missingEntriesCount/);
   // #2: failed > 0 时 ok 不得为 true
   assert.match(bridgeJs, /const allOk = failedCount === 0 && totalCount > 0 && cachedCount >= totalCount/);
   // #7: 宿主页注入构建 commit，监听 updatefound/controllerchange/visibilitychange 与 channel.json
