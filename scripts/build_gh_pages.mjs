@@ -2228,8 +2228,19 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
   const assetsFormatter = buildFormatterSection('');
   const assetsPinout = buildPinoutSection('');
 
+  let hajimiVersion = '1.0.0';
+  try {
+    const rootPkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '..', 'package.json'), 'utf8'));
+    if (typeof rootPkg?.version === 'string' && rootPkg.version.trim()) {
+      hajimiVersion = rootPkg.version.trim();
+    }
+  } catch {
+    // ignore
+  }
+
   const rootManifest = {
     schemaVersion: 1,
+    version: hajimiVersion,
     commit: meta.seedMeta.commit,
     workspaceSeed: 'assets/workspace-seed.json.gz',
     gdbWasm: meta.gdbMeta.gdbWasm,
@@ -2350,6 +2361,7 @@ function writeAssetsManifest(outDir, outAssetsDir, meta) {
 
   const assetsManifest = {
     schemaVersion: 1,
+    version: hajimiVersion,
     commit: meta.seedMeta.commit,
     workspaceSeed: 'workspace-seed.json.gz',
     gdbWasm: meta.gdbMeta.gdbWasm,

@@ -1,0 +1,121 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Release Please
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: Maintain Release PR & Semantic Release
+    runs-on: ubuntu-22.04
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - name: Run release-please
+        id: release
+        uses: googleapis/release-please-action@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  publish-release-assets:
+    name: Build & Attach Versioned VSIX & CLI Assets
+    needs: [release-please]
+    if: needs.release-please.outputs.release_created == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout released HAJIMI tag
+        uses: actions/checkout@v4
+        with:
+          path: hajimi
+          ref: ${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+
+      - name: Read pinned plotter reference
+        id: pins
+        run: |
+          python3 - <<'PY'
+          import json, os, pathlib
+          pins = json.loads(pathlib.Path("hajimi/upstream-pins.json").read_text(encoding="utf-8"))
+          with pathlib.Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+              fh.write(f"plotter_repo={pins['plotter']['repo']}\n")
+              fh.write(f"plotter_ref={pins['plotter']['commit']}\n")
+          PY
+
+      - name: Checkout web-serial-plotter at pinned ref
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ steps.pins.outputs.plotter_repo }}
+          ref: ${{ steps.pins.outputs.plotter_ref }}
+          path: web-serial-plotter
+          persist-credentials: false
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Verify provenance & build HAJIMI workspace
+        working-directory: hajimi
+        run: |
+          node scripts/verify_clean_provenance.mjs --repo .
+          npm ci
+          npm run build
+
+      - name: Build serial-plotter-vscode extension from source
+        working-directory: web-serial-plotter
+        run: |
+          npm ci --no-audit --no-fund
+          npm --prefix packages/vscode-ext run build
+
+      - name: Package versioned VSIX, CLI tarball & SHA256SUMS
+        env:
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          out="${{ runner.temp }}/release-assets"
+          mkdir -p "${out}"
+
+          node hajimi/scripts/package_vsix.mjs \
+            --ext-dir "${{ github.workspace }}/hajimi/packages/vscode-ext" \
+            --license "${{ github.workspace }}/hajimi/LICENSE" \
+            --out "${out}/hajimi-vscode-${TAG_NAME}.vsix"
+
+          node hajimi/scripts/package_vsix.mjs \
+            --ext-dir "${{ github.workspace }}/web-serial-plotter/packages/vscode-ext" \
+            --license "${{ github.workspace }}/web-serial-plotter/LICENSE" \
+            --out "${out}/serial-plotter-vscode.vsix"
+
+          cli_tgz="$(cd "${{ github.workspace }}/hajimi" && npm pack -w packages/cli --silent --pack-destination "${out}" | tail -n 1)"
+          mv "${out}/${cli_tgz}" "${out}/hajimi-cli-${TAG_NAME}.tgz"
+
+          (cd "${out}" && sha256sum *.vsix *.tgz > SHA256SUMS.txt)
+          ls -lh "${out}"
+
+      - name: Upload versioned assets to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+        run: |
+          out="${{ runner.temp }}/release-assets"
+          gh release upload "${TAG_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --clobber \
+            "${out}/hajimi-vscode-${TAG_NAME}.vsix" \
+            "${out}/serial-plotter-vscode.vsix" \
+            "${out}/hajimi-cli-${TAG_NAME}.tgz" \
+            "${out}/SHA256SUMS.txt"

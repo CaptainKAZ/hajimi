@@ -1369,3 +1369,33 @@ test('10. 完整 SDK 离线体验: 侧边栏默认勾选完整 SDK 源码与 Pyo
     'west-terminal.ts 浏览器环境应默认优先解析同源 assets/pyodide/',
   );
 });
+
+test('11. 语义化版本系统 (release-please): 四包版本号、manifest 与 extra-files 100% 对齐且侧边栏渲染版本徽章', () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(ideRoot, '.release-please-manifest.json'), 'utf8')
+  ) as Record<string, string>;
+  const rpConfig = JSON.parse(
+    fs.readFileSync(path.join(ideRoot, 'release-please-config.json'), 'utf8')
+  ) as {
+    packages: { '.': { 'extra-files': Array<{ path: string; jsonpath: string }> } };
+  };
+  const expectedVer = manifest['.'];
+  assert.match(expectedVer, /^\d+\.\d+\.\d+$/);
+
+  const subPkgs = [
+    'packages/core/package.json',
+    'packages/vscode-ext/package.json',
+    'packages/cli/package.json',
+  ];
+  for (const rel of ['package.json', ...subPkgs]) {
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(ideRoot, rel), 'utf8')) as { version?: string };
+    assert.equal(pkgJson.version, expectedVer, `${rel} version 必须与 .release-please-manifest.json 一致`);
+  }
+  const extraPaths = new Set(rpConfig.packages['.']['extra-files'].map((f) => f.path));
+  for (const sub of subPkgs) {
+    assert.ok(extraPaths.has(sub), `release-please-config.json 必须通过 extra-files 同步 ${sub}`);
+  }
+
+  const sidebarSrc = fs.readFileSync(path.join(extRoot, 'src', 'sidebar-view.ts'), 'utf8');
+  assert.ok(sidebarSrc.includes('id="versionBadge"'), '侧边栏应渲染版本徽章 versionBadge');
+});
