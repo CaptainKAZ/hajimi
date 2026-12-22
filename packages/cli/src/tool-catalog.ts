@@ -12,7 +12,7 @@ export interface CliMcpToolDefinition {
 }
 
 /**
- * 与 hajimi-vscode MamboMcpRouter 严格一致的 6 大域 35 个 MCP 工具清单
+ * 与 hajimi-vscode MamboMcpRouter 严格一致的 6 大域 37 个 MCP 工具清单
  */
 export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
   // 域 1: 文件系统 (8)
@@ -337,7 +337,8 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
   },
   {
     name: 'hajimi_git_create_pr',
-    description: '基于 SecretStorage Fine-grained PAT 直调 GitHub API Fork -> Tree -> PR。',
+    description:
+      '基于 SecretStorage PAT（跨仓 Fork 推荐 Classic PAT，本人仓库可用 Fine-grained PAT）或桌面端 GitHub OAuth 直调 GitHub API Fork -> Tree -> PR。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',
@@ -355,7 +356,8 @@ export const MAMBO_CLI_TOOLS: readonly CliMcpToolDefinition[] = [
   // 扩展能力: LSP / 构建与引脚分析 / Kconfig / Live Watch / 探针与复现包 (7)
   {
     name: 'hajimi_lsp_query',
-    description: '通过内置 Clangd/Wasm LSP 与符号引擎查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。',
+    description:
+      '基于内置 web-tree-sitter + tree-sitter-c C/Zephyr AST LSP 与符号引擎（离线不可用时降级为确定性词法/语法引擎，感知 compile_commands.json 的 -I/-isystem/-D）查询定义、声明、实现、悬停文档、补全、签名提示、文档/工作区符号与引用（Level 0 只读）。',
     safetyLevel: 0,
     inputSchema: {
       type: 'object',

@@ -64,7 +64,7 @@ flowchart TB
   subgraph Agents["三端 AI Agent"]
     WEBMCP["浏览器 WebMCP (BroadcastChannel hajimi-mcp)"]
     VSCLM["VS Code vscode.lm.registerTool"]
-    CLI["npx @hajimi/cli mcp (ws://127.0.0.1:17890)"]
+    CLI["@hajimi/cli stdio MCP (ws://127.0.0.1:17890)"]
   end
 
   subgraph Hardware["目标板硬件"]
@@ -566,31 +566,22 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 #### 接入方式 2：VS Code `vscode.lm`
 扩展启动时自动遍历 `contributes.languageModelTools`，调用 `vscode.lm.registerTool()` 注册同名工具，供内置聊天 Agent / Copilot 直接调用。
 
-#### 接入方式 3：外部 CLI Agent（`npx @hajimi/cli mcp`）
+#### 接入方式 3：外部 CLI Agent（源码直跑 `packages/cli/dist/cli.js mcp`）
 
-```json
-{
-  "mcpServers": {
-    "hajimi-web-ide": {
-      "command": "npx",
-      "args": ["@hajimi/cli", "mcp", "--host", "127.0.0.1", "--port", "17890"]
-    }
-  }
-}
-```
-
-源码直跑配置（未发布 npm 包时）：
+先在本地 `CaptainKAZ/hajimi` 根目录执行 `npm ci && npm run build:cli`，再配置：
 
 ```json
 {
   "mcpServers": {
     "hajimi-web-ide": {
       "command": "node",
-      "args": ["tools/mambo-ide/packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"]
+      "args": ["<ABS_PATH_TO_HAJIMI>/packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"]
     }
   }
 }
 ```
+
+（若未来 `@hajimi/cli` 发布到 npm 后，亦可将 `"command"` / `"args"` 替换为 `"npx"` / `["-y", "@hajimi/cli", "mcp", "--host", "127.0.0.1", "--port", "17890"]`。）
 
 安全约束：`@hajimi/cli` 强制仅绑定本机回环地址（`127.0.0.1` / `localhost` / `::1`），WebSocket 握手强制校验 Origin 白名单（`https://ttwards.github.io`、`https://*.github.io`、`http://localhost:*`、`http://127.0.0.1:*`）；多 Tab 在线时按 `显式 sessionId > usbAuthorized (优先 focused) > focused > 最新活跃` 自动路由。
 

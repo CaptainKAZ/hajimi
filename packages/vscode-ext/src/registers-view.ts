@@ -124,8 +124,12 @@ export class MamboRegistersViewProvider implements vscode.WebviewViewProvider, v
     });
     const visDisp = webviewView.onDidChangeVisibility?.(() => {
       if (webviewView.visible) {
+        const inDebug = this.deps.isDebugSessionActive
+          ? this.deps.isDebugSessionActive()
+          : this.debugSessionActive;
+        this.debugSessionActive = inDebug;
         this.pushState();
-        if (this.debugSessionActive && this.entries.length === 0) {
+        if (inDebug && this.entries.length === 0) {
           void this.refresh();
         }
       }
@@ -235,9 +239,17 @@ export class MamboRegistersViewProvider implements vscode.WebviewViewProvider, v
   async handleWebviewMessage(msg: Record<string, unknown>): Promise<void> {
     const type = typeof msg.type === 'string' ? msg.type : '';
     switch (type) {
-      case 'ready':
+      case 'ready': {
+        const inDebug = this.deps.isDebugSessionActive
+          ? this.deps.isDebugSessionActive()
+          : this.debugSessionActive;
+        this.debugSessionActive = inDebug;
         this.pushState();
+        if (inDebug && this.entries.length === 0) {
+          await this.refresh();
+        }
         return;
+      }
       case 'refresh':
         await this.refresh();
         return;

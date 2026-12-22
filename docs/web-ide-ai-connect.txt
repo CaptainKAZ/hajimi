@@ -35,13 +35,14 @@ Architecture:
                                                      v
                                           Browser HAJIMI Web IDE Tab
 
-Option A1 - From published package:
-  npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
-
-Option A2 - Directly from a CaptainKAZ/hajimi repository checkout (no npm publish needed):
-  npm install --no-audit --no-fund
+Option A1 - Directly from a CaptainKAZ/hajimi repository checkout (Recommended, works today):
+  git clone https://github.com/CaptainKAZ/hajimi.git && cd hajimi
+  npm ci --no-audit --no-fund
   npm run build:cli
   node packages/cli/dist/cli.js mcp --host 127.0.0.1 --port 17890
+
+Option A2 - Via npx (once @hajimi/cli is published to npm):
+  npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
 
 Standard MCP Client JSON Config (Claude Code / Cursor / Codex / Antigravity):
   {
@@ -57,7 +58,7 @@ Standard MCP Client JSON Config (Claude Code / Cursor / Codex / Antigravity):
       }
     }
   }
-(Replace "command"/"args" with "npx", ["-y", "@hajimi/cli", "mcp"] if installed.)
+(Once published to npm, you can replace "command"/"args" with "npx", ["-y", "@hajimi/cli", "mcp"].)
 
 Connection notes:
 - Bind host MUST be loopback only: 127.0.0.1 | localhost | ::1.
@@ -106,63 +107,63 @@ Safety levels:
 
 [Domain 1: Workspace Filesystem - 8 tools, all L0]
  1. hajimi_fs_tree            (L0) { path?, maxDepth? }
- 2. hajimi_fs_read_file       (L0) { path, startLine?, endLine? }
- 3. hajimi_fs_write_file      (L0) { path, content }
- 4. hajimi_fs_edit_file       (L0) { path, oldText, newText, replaceAll? }
- 5. hajimi_fs_move_or_delete  (L0) { action: "move"|"delete", path, targetPath?, recursive? }
- 6. hajimi_fs_search          (L0) { query, path?, regex?, maxResults? }
- 7. hajimi_fs_export_patch    (L0) {}
- 8. hajimi_fs_apply_patch     (L0) { patch }
+ 2. hajimi_fs_read_file       (L0) { path*, startLine?, endLine? }
+ 3. hajimi_fs_write_file      (L0) { path*, content* }
+ 4. hajimi_fs_edit_file       (L0) { path*, oldText*, newText*, replaceAll? }
+ 5. hajimi_fs_move_or_delete  (L0) { action*: "move"|"delete", path*, targetPath?, recursive? }
+ 6. hajimi_fs_search          (L0) { pattern*, isRegex?, caseSensitive?, pathPrefix?, maxResults? }
+ 7. hajimi_fs_export_patch    (L0) { paths? }
+ 8. hajimi_fs_apply_patch     (L0) { patch* }
 
-[Domain 2: Editor, Diagnostics & C/Zephyr LSP - 4 tools, all L0]
+[Domain 2: Editor, Diagnostics & C/Zephyr AST LSP - 4 tools, all L0]
  9. hajimi_editor_get_context     (L0) {}
-10. hajimi_editor_open_location   (L0) { path, line?, column? }
+10. hajimi_editor_open_location   (L0) { path*, line?, column? }
 11. hajimi_editor_get_diagnostics (L0) { path? }
-12. hajimi_lsp_query              (L0) { action: "definition"|"declaration"|"implementation"|"hover"|"completion"|"signatureHelp"|"documentSymbols"|"workspaceSymbols"|"references", path?, line?, column?, query?, limit? }
+12. hajimi_lsp_query              (L0) { action*: "definition"|"declaration"|"implementation"|"hover"|"completion"|"signatureHelp"|"documentSymbols"|"workspaceSymbols"|"references", path?, line?, column?, query?, limit? }
 
 [Domain 3: Build, Memory Analysis, Kconfig & Terminal - 5 tools, all L0]
 13. hajimi_list_targets   (L0) {}
-14. hajimi_west_build     (L0) { board?, app, pristine?, debug?, tracing?, opt?, optAll?, verbose?, dryRun?, extraOverlay?, extraConf? }
-15. hajimi_terminal_run   (L0) { command }
+14. hajimi_west_build     (L0) { app?, board?, pristine?, debug?, optLevel?: "default"|"Og"|"O0"|"O2"|"Os", optAll?, tracing?, verbose?, extraOverlay?, extraConf? }
+15. hajimi_terminal_run   (L0) { command* }
     -> Runs in HAJIMI West Pseudoterminal (west / ARM binutils / 60+ POSIX / python3 / git / gh).
 16. hajimi_build_analyze  (L0) { board?, topN? }
     -> FLASH/SRAM/CCM/DTCM usage, module Treemap summary, top symbols, +delta/-delta vs previous build.
-17. hajimi_kconfig_edit   (L0) { action: "list"|"search"|"apply", app?, query?, edits?, regenerate? }
+17. hajimi_kconfig_edit   (L0) { action*: "list"|"search"|"apply", app?, query?, edits?, regenerate? }
     -> Inspect or update prj.conf and trigger browser Kconfig/DTS hot regeneration.
 
 [Domain 4: Hardware Probe, Debug, Pinout, Live Watch & Symbols - 10 tools]
 18. hajimi_hw_status         (L0) {}
-19. hajimi_west_flash        (L1) { board?, runner?, speed?, verify?, reset? }
-20. hajimi_hw_control        (L2) { action: "reset"|"halt"|"resume", runner?, powerDisconnectedConfirmed? }
-21. hajimi_elf_query_symbols (L0) { query?, limit? }
-22. hajimi_swd_access_symbol (L0 read / L2 write) { action: "read"|"write", symbol, type?, value?, runner?, board?, powerDisconnectedConfirmed? }
-23. hajimi_target_io         (L0 read / L2 write) { action: "read"|"write", data?, maxLines?, powerDisconnectedConfirmed? }
+19. hajimi_west_flash        (L1) { board?, runner?, swdSpeedKhz?, verify?, reset? }
+20. hajimi_hw_control        (L2) { action*: "reset"|"halt"|"resume"|"custom", powerDisconnectedConfirmed?, params? }
+21. hajimi_elf_query_symbols (L0) { filter?, limit? }
+22. hajimi_swd_access_symbol (L0 read / L2 write) { mode*: "read"|"write", address*, size*, type?, value?, powerDisconnectedConfirmed? }
+23. hajimi_target_io         (L0 read / L2 write) { action*: "read"|"write", payload?, powerDisconnectedConfirmed? }
 24. hajimi_dts_pinout        (L0) { board?, category?, conflictsOnly? }
     -> Parse zephyr.dts peripherals, pin map, DMA channels, and pin/DMA conflicts.
-25. hajimi_live_watch        (L0 read / L2 write) { action: "list"|"add"|"remove"|"sample"|"export_csv"|"write", expression?, type?, value?, sampleCount?, maxRows?, runner?, board?, powerDisconnectedConfirmed? }
+25. hajimi_live_watch        (L0 read / L2 write) { action*: "list"|"add"|"remove"|"sample"|"export_csv"|"write", expression?, type?, value?, sampleCount?, maxRows?, runner?, board?, powerDisconnectedConfirmed? }
     -> `export_csv` returns timestamp_ms,id,expression,type,value CSV directly (no file dialog).
-26. hajimi_probe_manage      (L0) { action: "list"|"select"|"alias", kind?: "stlink"|"cmsis-dap", probeId?, alias? }
-27. hajimi_debug_session     (L0 read-only GDB / L2 control) { action: "status"|"start"|"stop"|"exec", command?, commands?, app?, board?, runner?, request?: "launch"|"attach", buildBeforeDebug?, flashBeforeDebug?, runToEntryPoint?, timeoutMs?, continueOnError?, powerDisconnectedConfirmed? }
+26. hajimi_probe_manage      (L0) { action*: "list"|"select"|"alias", kind?: "stlink"|"cmsis-dap", probeId?, alias? }
+27. hajimi_debug_session     (L0 read-only GDB / L2 control) { action*: "status"|"start"|"stop"|"exec", command?, commands?, app?, board?, runner?, request?: "launch"|"attach", buildBeforeDebug?, flashBeforeDebug?, runToEntryPoint?, timeoutMs?, continueOnError?, powerDisconnectedConfirmed? }
     -> Full arm-none-eabi-gdb Wasm console/MI control. Read-only inspection (`status`, `bt`, `info locals/registers/threads`, `disassemble /m main`, `x/16i $pc`, `p g_var`) runs at L0; `start`/`stop`, breakpoints, stepping, continue, `set`, `monitor reset` require L2 confirmation.
 
 [Domain 5: ARES Plotter Oscilloscope Proxy - 4 tools, all L0]
-28. hajimi_plotter_session              (L0) { action: "status"|"open"|"start"|"stop", transport? }
-29. hajimi_plotter_configure_math_views (L0) { expressions?, views? }
-30. hajimi_plotter_get_channel_stats    (L0) { channels?, windowSamples? }
-31. hajimi_plotter_get_fft_report       (L0) { channel, window?, removeDc?, topPeaks? }
+28. hajimi_plotter_session              (L0) { action*: "open"|"status"|"suspend"|"resume", mode?: "rtt"|"serial"|"swd", board?, baudRate? }
+29. hajimi_plotter_configure_math_views (L0) { config* }
+30. hajimi_plotter_get_channel_stats    (L0) { channels? }
+31. hajimi_plotter_get_fft_report       (L0) { channel*, options? }
 
 [Domain 6: Diagnostics, Tracing, PerfettoSQL, Repro & Collaboration - 6 tools, all L0]
-32. hajimi_diagnose_fault (L0) { runner?, swdSpeedKhz? }
+32. hajimi_diagnose_fault (L0) {}
     -> Reads CFSR/HFSR/DFSR/MMFAR/BFAR/SHCSR + Cortex-M stacked frame + ELF Backtrace + diagnosis.
-33. hajimi_trace_capture  (L0) { app, mode?: "swd-kernel"|"mambo-ring"|"sysview-rtt", durationMs?, board?, runner?, swdSpeedKhz?, watchSymbols? }
+33. hajimi_trace_capture  (L0) { app*, mode?: "swd-kernel"|"mambo-ring"|"sysview-rtt", durationMs?, watchSymbols? }
     -> Non-halting Perfetto/SystemView capture; returns CPU%, 0xAA stack watermarks, IRQs, hotspots, wakeup latency.
-34. hajimi_trace_query    (L0) { sql, maxRows? }
+34. hajimi_trace_query    (L0) { sql*, maxRows? }
     -> Read-only PerfettoSQL over the latest in-session `.pftrace` (including overlaid Plotter CSV waveforms).
     -> Tables: slice, sched_slice, counter, thread, track, flow, irq, hotspot.
     -> Examples: `SHOW TABLES`, `DESCRIBE slice`, `SELECT name, COUNT(*) AS n, MAX(dur) AS max_ns FROM slice GROUP BY name ORDER BY max_ns DESC LIMIT 20`.
 35. hajimi_run_precommit  (L0) { allFiles? }
-36. hajimi_git_create_pr  (L0) { title, body?, repo?, base? }
-37. hajimi_repro_bundle   (L0) { action: "export"|"inspect", title?, notes?, includeTrace?, bundleJson? }
+36. hajimi_git_create_pr  (L0) { repo?, base?, branch?, title*, body? }
+37. hajimi_repro_bundle   (L0) { action*: "export"|"inspect", title?, notes?, includeTrace?, bundleJson? }
 
 =========================================================================
 4. STANDARD AI BUG-TRIAGE PLAYBOOKS

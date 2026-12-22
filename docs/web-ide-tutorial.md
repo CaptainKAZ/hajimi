@@ -347,10 +347,11 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 
 ### 6.2 接入 AI 副驾驶（37 个受控 MCP 工具）
 
-如果你使用支持 MCP 的本地编程 Agent（如 Claude Code、Cursor、Gemini CLI 等），只需在本机启动一行回环桥接命令：
+如果你使用支持 MCP 的本地编程 Agent（如 Claude Code、Cursor、Gemini CLI 等），只需在本机拉取 `CaptainKAZ/hajimi` 后启动一行回环桥接命令（未来发布 npm 后亦支持 `npx @hajimi/cli mcp`）：
 
 ```shell
-npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
+npm ci --no-audit --no-fund && npm run build:cli
+node packages/cli/dist/cli.js mcp --host 127.0.0.1 --port 17890
 ```
 
 浏览器工作台会自动连上该本地桥接（页内亦暴露 `navigator.modelContext` WebMCP 与桌面端 `vscode.lm`），向 Agent 开放 **6 大域 37 个标准化工具**（代码读写与 `hajimi_lsp_query`、编译与 `hajimi_build_analyze`、`hajimi_dts_pinout`、`hajimi_kconfig_edit`、非停核 `hajimi_live_watch`（含 CSV 导出）/ `hajimi_trace_capture` / `hajimi_trace_query`（PerfettoSQL）/ `hajimi_debug_session`（Web GDB 控制台与反汇编）/ `hajimi_diagnose_fault`、示波器 FFT 统计、多探针与现场包管理等）。

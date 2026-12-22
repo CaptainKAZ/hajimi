@@ -296,16 +296,16 @@ export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.D
       if (webviewView.visible) {
         const inDebug = this.deps.isDebugSessionActive ? this.deps.isDebugSessionActive() : this.debugSessionActive;
         this.debugSessionActive = inDebug;
+        if (inDebug && this.bytes.byteLength === 0 && !this.readInFlight) {
+          this.syncDefaultAddressForBoard();
+          void this.refresh();
+          return;
+        }
         if (this.bytes.byteLength === 0 && !this.notice) {
-          this.notice = inDebug
-            ? {
-                level: 'info',
-                text: '已挂载于下边栏并复用当前 Web GDB 调试会话。点击「读取」或芯片段即可查看实时内存。',
-              }
-            : {
-                level: 'info',
-                text: 'Hex Memory 为 Debug 模式专用下边栏视图：请按 F5 启动 Web GDB 调试会话后点击「读取」。',
-              };
+          this.notice = {
+            level: 'info',
+            text: 'Hex Memory 为 Debug 模式专用下边栏视图：请按 F5 启动 Web GDB 调试会话后查看实时内存。',
+          };
         }
         this.pushState();
       }
@@ -435,8 +435,24 @@ export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.D
         level: 'ok',
         text: 'Web GDB 调试会话已连接，Hex Memory 现可直接复用调试通道读写目标内存。',
       };
+      if (this.isOpen() && this.bytes.byteLength === 0 && !this.readInFlight) {
+        this.syncDefaultAddressForBoard();
+        void this.refresh();
+        return;
+      }
     }
     this.pushState();
+  }
+
+  private syncDefaultAddressForBoard(): void {
+    if (this.activeSymbol || this.bytes.byteLength > 0) return;
+    const board = this.deps.getBoard?.();
+    const presets = this.deps.getPresets ? this.deps.getPresets(board) : getDefaultMemoryPresets(board);
+    const first = presets[0];
+    if (first && (this.queryInput === '0x20000000' || this.queryInput === '0x24000000')) {
+      this.address = first.address >>> 0;
+      this.queryInput = '0x' + this.address.toString(16).toUpperCase().padStart(8, '0');
+    }
   }
 
   async jumpAndRead(addressOrSymbol: string, length?: number): Promise<void> {
@@ -624,9 +640,18 @@ export class MamboHexMemoryPanel implements vscode.WebviewViewProvider, vscode.D
   async handleWebviewMessage(msg: Record<string, unknown>): Promise<void> {
     const type = typeof msg.type === 'string' ? msg.type : '';
     switch (type) {
-      case 'ready':
+      case 'ready': {
+        const inDebug = this.deps.isDebugSessionActive
+          ? this.deps.isDebugSessionActive()
+          : this.debugSessionActive;
+        this.debugSessionActive = inDebug;
         this.pushState();
+        if (inDebug && this.bytes.byteLength === 0 && !this.readInFlight) {
+          this.syncDefaultAddressForBoard();
+          await this.refresh();
+        }
         return;
+      }
       case 'readAddress': {
         const query = typeof msg.query === 'string' ? msg.query : '';
         const len = typeof msg.length === 'number' ? msg.length : this.length;
