@@ -801,6 +801,12 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
             }
           }, 1800);
         }
+        if (btn.dataset.action === 'precacheOfflinePwa') {
+          btn.disabled = true;
+          btn.textContent = '正在启动预缓存...';
+          if (els.pwaPrecacheBox) els.pwaPrecacheBox.hidden = false;
+          if (els.pwaPrecacheStats) els.pwaPrecacheStats.textContent = '正在连接离线服务...';
+        }
         vscode.postMessage({ type: 'action', action: btn.dataset.action });
       });
     });
