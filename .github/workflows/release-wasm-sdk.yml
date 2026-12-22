@@ -72,8 +72,10 @@ jobs:
             --pins upstream-pins.json \
             --out-dir "${{ runner.temp }}/wasm-out" \
             --perfetto-out-dir "${{ runner.temp }}/perfetto-ui" \
+            --pyodide-out-dir "${{ runner.temp }}/pyodide-out" \
             --release-cache-dir "${{ runner.temp }}/release-cache" \
-            --mirror-perfetto-archive
+            --mirror-perfetto-archive \
+            --mirror-pyodide-archive
 
       - name: Build reproducible llvm-arm.wasm from upstream sources (manual rebuild only)
         if: github.event_name == 'workflow_dispatch' && inputs.rebuild_toolchain == true

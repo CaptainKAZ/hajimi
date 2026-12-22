@@ -329,6 +329,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     activeProbeId: undefined,
     activeProbeLabel: undefined,
     offlineReady: false,
+    pwaIncludeFullSdk: true,
     sdkOverrideCount: 0,
   };
 
@@ -347,8 +348,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const fs = new MamboFsProvider();
   await fs.initialize(resolvedSeedUrl);
 
-  // 1.2 PR #5：挂载 Zephyr / HAL / sdk/generated 两级只读懒加载树与 SDK Override 管理器
-  const zephyrOverlay = new ZephyrTreeOverlay();
+  // 1.2 PR #5：挂载 Zephyr / HAL / sdk/generated 两级只读懒加载树与 SDK Override 管理器（优先走同源完整离线源码分片）
+  const zephyrOverlay = new ZephyrTreeOverlay(undefined, `${assetsBaseUrl}zephyr-offline/`);
   fs.attachZephyrOverlay(zephyrOverlay);
 
   // Default real @hajimi/core adapter (can still be overridden by tests via setCoreAdapter)
@@ -3635,7 +3636,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             updateAvailable: Boolean(msg.updateAvailable),
           });
         };
-        ch.postMessage({ type: 'host.pwaStatus', id });
+        ch.postMessage({
+          type: 'host.pwaStatus',
+          id,
+          includeFullSdk: state.pwaIncludeFullSdk !== false,
+        });
       } catch {
         done(null);
       }
@@ -3785,7 +3790,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             error: typeof msg.error === 'string' ? msg.error : undefined,
           });
         };
-        ch.postMessage({ type: 'host.pwaPrecache', id, force });
+        ch.postMessage({
+          type: 'host.pwaPrecache',
+          id,
+          force,
+          includeFullSdk: state.pwaIncludeFullSdk !== false,
+        });
       } catch (err) {
         finish({ ok: false, error: err instanceof Error ? err.message : String(err) });
       }
@@ -3909,6 +3919,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       }
       if (partial.runner && partial.runner !== prevRunner) {
         syncProbeSelectionToAdapterAndState();
+      }
+      if (partial.pwaIncludeFullSdk !== undefined) {
+        void refreshPwaStatus();
       }
     },
     onAction: runAction,

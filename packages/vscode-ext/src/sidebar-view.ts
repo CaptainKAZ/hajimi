@@ -141,6 +141,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
         if (typeof msg.debug === 'boolean') partial.debug = msg.debug;
         if (typeof msg.verbose === 'boolean') partial.verbose = msg.verbose;
         if (typeof msg.tracing === 'boolean') partial.tracing = msg.tracing;
+        if (typeof msg.pwaIncludeFullSdk === 'boolean') partial.pwaIncludeFullSdk = msg.pwaIncludeFullSdk;
         if (typeof msg.extraOverlay === 'string') partial.extraOverlay = msg.extraOverlay;
         if (typeof msg.extraConf === 'string') partial.extraConf = msg.extraConf;
         if (msg.authMode === 'prompt' || msg.authMode === 'session_trust') {
@@ -613,6 +614,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       <button class="mini-btn" data-action="exportReproBundle" title="将当前代码修改、配置与诊断上下文打包为可分享的现场复现包">分享现场包</button>
       <button class="mini-btn" data-action="importReproBundle" title="从分享链接或现场包恢复代码、板卡与构建配置">导入现场包</button>
       <button class="mini-btn full-span" id="precacheOfflinePwaBtn" data-action="precacheOfflinePwa" title="预下载同源工作台、扩展、Perfetto UI、工具链与 Board SDK 以支持赛场断网离线运行">离线 PWA 预缓存</button>
+      <label class="full-span" style="grid-column:span 2;margin:2px 0 0;font-size:11px;display:flex;align-items:center;gap:5px;cursor:pointer;" title="同时缓存完整的 STM32/ARM Zephyr 源码分片与同源 Pyodide CPython 运行时（约 30-40 MB），断网下可任意 F12 查阅未参编驱动并运行 python3 / Menuconfig"><input type="checkbox" id="pwaIncludeFullSdk" checked /> 含完整 SDK 源码与 Pyodide</label>
       <div class="pwa-progress-box" id="pwaPrecacheBox" hidden role="status" aria-live="polite">
         <div class="pwa-progress-head">
           <span id="pwaPrecacheStats">预缓存中 0/0</span>
@@ -697,6 +699,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       probeHolderText: document.getElementById('probeHolderText'),
       probePwaText: document.getElementById('probePwaText'),
       precacheOfflinePwaBtn: document.getElementById('precacheOfflinePwaBtn'),
+      pwaIncludeFullSdk: document.getElementById('pwaIncludeFullSdk'),
       pwaPrecacheBox: document.getElementById('pwaPrecacheBox'),
       pwaPrecacheStats: document.getElementById('pwaPrecacheStats'),
       pwaPrecachePct: document.getElementById('pwaPrecachePct'),
@@ -730,6 +733,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
         debug: els.debug.checked,
         verbose: els.verbose.checked,
         tracing: els.tracing.checked,
+        pwaIncludeFullSdk: els.pwaIncludeFullSdk ? els.pwaIncludeFullSdk.checked : true,
         extraOverlay: els.extraOverlay.value,
         extraConf: els.extraConf.value,
         authMode: els.authMode.value,
@@ -762,6 +766,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       'debug',
       'verbose',
       'tracing',
+      'pwaIncludeFullSdk',
       'authMode',
     ].forEach((k) => {
       els[k].addEventListener('change', sendUpdate);
@@ -825,6 +830,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       els.debug.checked = Boolean(st.debug);
       els.verbose.checked = Boolean(st.verbose);
       els.tracing.checked = Boolean(st.tracing);
+      if (els.pwaIncludeFullSdk) els.pwaIncludeFullSdk.checked = st.pwaIncludeFullSdk !== false;
       if (document.activeElement !== els.extraOverlay) els.extraOverlay.value = st.extraOverlay || '';
       if (document.activeElement !== els.extraConf) els.extraConf.value = st.extraConf || '';
       els.authMode.value = st.authMode;

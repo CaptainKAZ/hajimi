@@ -223,8 +223,14 @@ jobs:
             --pins "${{ github.workspace }}/hajimi/upstream-pins.json" \
             --out-dir "${{ runner.temp }}/assets/toolchain" \
             --perfetto-out-dir "${{ runner.temp }}/perfetto-ui" \
+            --pyodide-out-dir "${{ runner.temp }}/assets/pyodide" \
             --release-cache-dir "${{ runner.temp }}/release-cache" \
             --smoke-test
+
+          node hajimi/scripts/build_zephyr_offline_pack.mjs \
+            --west-yml "${{ github.workspace }}/mambo/west.yml" \
+            --out-dir "${{ runner.temp }}/assets/zephyr-offline" \
+            --release-cache-dir "${{ runner.temp }}/release-cache"
 
           gh release download "${{ env.SDK_RELEASE_TAG }}" \
             --repo "${{ needs.check-releases.outputs.sdk_source_repo }}" \
@@ -347,6 +353,14 @@ jobs:
         id: deployment
         uses: actions/deploy-pages@v4
 
+      - name: Sync vscode-ext-latest tag to current commit
+        if: env.CHANNEL == 'production'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/git/refs/tags/${VSIX_RELEASE_TAG}" \
+            -f sha="${SOURCE_SHA}" -F force=true || true
+
       - name: Publish vscode-ext-latest VSIX & CLI release
         if: env.CHANNEL == 'production'
         uses: softprops/action-gh-release@v2
@@ -356,6 +370,8 @@ jobs:
           tag_name: ${{ env.VSIX_RELEASE_TAG }}
           name: HAJIMI VS Code Extensions & CLI (Latest)
           body: |
+            Built from commit `${{ needs.check-releases.outputs.source_sha }}`.
+
             Desktop & Web-compatible `.vsix` extension bundles and `@hajimi/cli` npm tarball built from source:
             - `serial-plotter-vscode.vsix` (`captainkaz.serial-plotter-vscode`)
             - `hajimi-vscode.vsix` (`captainkaz.hajimi-vscode`, depends on `serial-plotter-vscode`)

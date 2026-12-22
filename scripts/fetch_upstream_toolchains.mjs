@@ -729,6 +729,117 @@ function fetchAndVerifyPerfettoUi({
   return { ...summary, source, assetName };
 }
 
+const PYODIDE_CORE_RUNTIME_FILES = [
+  'pyodide.js',
+  'pyodide.mjs',
+  'pyodide.asm.js',
+  'pyodide.asm.wasm',
+  'python_stdlib.zip',
+  'pyodide-lock.json',
+  'package.json',
+];
+
+function fetchAndVerifyPyodideCore({
+  pyodidePin,
+  pyodideOutDir,
+  releaseCacheDir,
+  mirrorArchiveOutPath,
+  tmpRoot,
+}) {
+  if (!pyodidePin?.url || !pyodidePin?.sha256) {
+    throw new Error('upstream-pins.json pyodideCore entry must specify url and sha256');
+  }
+  const assetName = pyodidePin.asset || `pyodide-core-${pyodidePin.version || 'pinned'}.tar.bz2`;
+  const label = `pyodideCore/${pyodidePin.version || 'pinned'}/${assetName}`;
+
+  let archivePath = null;
+  let source = 'upstream';
+
+  if (releaseCacheDir) {
+    const releaseArchive = path.join(releaseCacheDir, assetName);
+    if (fs.existsSync(releaseArchive)) {
+      const cachedSha = sha256File(releaseArchive);
+      if (sameSha256(cachedSha, pyodidePin.sha256)) {
+        archivePath = releaseArchive;
+        source = 'release-cache';
+        console.log(
+          `[fetch_upstream_toolchains] Reused verified release cache for Pyodide ${pyodidePin.version || ''} (${releaseArchive})`
+        );
+      } else {
+        console.log(
+          `[fetch_upstream_toolchains] Release cache ${assetName} SHA-256 mismatch; falling back to upstream download.`
+        );
+      }
+    }
+  }
+
+  if (!archivePath) {
+    archivePath = path.join(tmpRoot, assetName);
+    console.log(
+      `[fetch_upstream_toolchains] Fetching Pyodide core ${pyodidePin.version || ''} from ${pyodidePin.url}...`
+    );
+    execFileSync('curl', ['-fsSL', '--retry', '3', '-o', archivePath, pyodidePin.url]);
+  }
+
+  verifyFileSha256(archivePath, pyodidePin.sha256, label);
+
+  if (mirrorArchiveOutPath && path.resolve(archivePath) !== path.resolve(mirrorArchiveOutPath)) {
+    fs.mkdirSync(path.dirname(mirrorArchiveOutPath), { recursive: true });
+    fs.copyFileSync(archivePath, mirrorArchiveOutPath);
+  }
+
+  const extractDir = path.join(tmpRoot, 'pyodide-extract');
+  fs.mkdirSync(extractDir, { recursive: true });
+  execFileSync('tar', ['-xjf', archivePath, '-C', extractDir]);
+
+  const nestedRoot = path.join(extractDir, 'pyodide');
+  const srcRoot = fs.existsSync(path.join(nestedRoot, 'pyodide.js')) ? nestedRoot : extractDir;
+
+  fs.rmSync(pyodideOutDir, { recursive: true, force: true });
+  fs.mkdirSync(pyodideOutDir, { recursive: true });
+
+  let totalBytes = 0;
+  let maxFileBytes = 0;
+  for (const name of PYODIDE_CORE_RUNTIME_FILES) {
+    const src = path.join(srcRoot, name);
+    if (!fs.existsSync(src)) {
+      throw new Error(`Pyodide core archive missing required runtime file: ${name}`);
+    }
+    const stat = fs.statSync(src);
+    if (stat.size >= MAX_STATIC_FILE_BYTES) {
+      throw new Error(
+        `Pyodide runtime file exceeds 25 MB limit: ${name} (${(stat.size / 1024 / 1024).toFixed(2)} MB)`
+      );
+    }
+    fs.copyFileSync(src, path.join(pyodideOutDir, name));
+    totalBytes += stat.size;
+    if (stat.size > maxFileBytes) maxFileBytes = stat.size;
+  }
+
+  const wasmBytes = fs.readFileSync(path.join(pyodideOutDir, 'pyodide.asm.wasm'));
+  if (
+    wasmBytes.byteLength < 8 ||
+    wasmBytes[0] !== 0x00 ||
+    wasmBytes[1] !== 0x61 ||
+    wasmBytes[2] !== 0x73 ||
+    wasmBytes[3] !== 0x6d
+  ) {
+    throw new Error('Pyodide pyodide.asm.wasm magic header validation failed');
+  }
+
+  console.log(
+    `[fetch_upstream_toolchains] Verified Pyodide ${pyodidePin.version || ''}: ${PYODIDE_CORE_RUNTIME_FILES.length} files, total=${(totalBytes / 1024 / 1024).toFixed(2)} MB, max=${(maxFileBytes / 1024 / 1024).toFixed(2)} MB`
+  );
+
+  return {
+    source,
+    assetName,
+    fileCount: PYODIDE_CORE_RUNTIME_FILES.length,
+    totalBytes,
+    maxFileBytes,
+  };
+}
+
 /**
  * Minimal pure-Node POSIX/ustar tar extractor for `lib/clang/<ver>/include/**` entries.
  * Avoids platform-specific `tar --wildcards` differences across GNU/BSD/Windows.
@@ -1111,8 +1222,10 @@ async function main() {
   const perfettoOnly = args['perfetto-only'] === 'true';
   const perfettoOutDir = args['perfetto-out-dir'] ? path.resolve(args['perfetto-out-dir']) : null;
   const perfettoCachePath = args['perfetto-cache'] ? path.resolve(args['perfetto-cache']) : null;
+  const pyodideOutDir = args['pyodide-out-dir'] ? path.resolve(args['pyodide-out-dir']) : null;
   const releaseCacheDir = args['release-cache-dir'] ? path.resolve(args['release-cache-dir']) : null;
   const mirrorPerfettoArchive = args['mirror-perfetto-archive'] === 'true';
+  const mirrorPyodideArchive = args['mirror-pyodide-archive'] === 'true';
 
   if (perfettoOnly && !perfettoOutDir) {
     throw new Error('--perfetto-only requires --perfetto-out-dir <dir>');
@@ -1137,6 +1250,9 @@ async function main() {
       pins.stm32OpenPinData &&
         wantTool(['stm32-packages', 'stm32packages', 'stm32-pin-data', 'pinout', 'packages'])
     );
+  const wantPyodide = Boolean(
+    pyodideOutDir && pins.pyodideCore && !perfettoOnly && wantTool(['pyodide', 'pyodide-core', 'pyodidecore'])
+  );
 
   if (perfettoOnly && !pins.perfettoUi) {
     throw new Error(`--perfetto-only requested but ${pinsPath} has no perfettoUi entry`);
@@ -1149,7 +1265,8 @@ async function main() {
     wantTreeSitterC ||
     wantClangFormat ||
     wantStm32Packages ||
-    mirrorPerfettoArchive;
+    mirrorPerfettoArchive ||
+    mirrorPyodideArchive;
   if (writeToolchainOutputs) {
     fs.mkdirSync(outDir, { recursive: true });
   }
@@ -1459,6 +1576,32 @@ async function main() {
       };
     }
 
+    // 8. Optional official Pyodide core CPython Wasm runtime (same-origin assets/pyodide/)
+    let pyodideSummary = null;
+    if (wantPyodide) {
+      const mirrorPyodidePath = mirrorPyodideArchive
+        ? path.join(outDir, pins.pyodideCore.asset || `pyodide-core-${pins.pyodideCore.version}.tar.bz2`)
+        : null;
+      pyodideSummary = fetchAndVerifyPyodideCore({
+        pyodidePin: pins.pyodideCore,
+        pyodideOutDir,
+        releaseCacheDir,
+        mirrorArchiveOutPath: mirrorPyodidePath,
+        tmpRoot,
+      });
+      if (mirrorPyodidePath) {
+        checksumLines.push(`${pins.pyodideCore.sha256}  ${pyodideSummary.assetName}`);
+      }
+      toolchainManifest.pyodideCore = {
+        repo: pins.pyodideCore.repo,
+        version: pins.pyodideCore.version,
+        asset: pyodideSummary.assetName,
+        source: pyodideSummary.source,
+        sha256: pins.pyodideCore.sha256,
+        fileCount: pyodideSummary.fileCount,
+      };
+    }
+
     if (writeToolchainOutputs) {
       fs.writeFileSync(
         path.join(outDir, 'toolchain-manifest.json'),
@@ -1502,6 +1645,15 @@ async function main() {
       if (perfettoSummary) {
         console.log(
           `[fetch_upstream_toolchains] Perfetto UI smoke test PASSED: files=${perfettoSummary.fileCount}, maxFile=${perfettoSummary.maxFilePath} (${(perfettoSummary.maxFileBytes / 1024 / 1024).toFixed(2)} MB < 25 MB), traceProcessor=[${perfettoSummary.traceProcessorWasms.join(', ')}]`
+        );
+      }
+      if (pyodideSummary) {
+        const pyWasm = fs.readFileSync(path.join(pyodideOutDir, 'pyodide.asm.wasm'));
+        if (!WebAssembly.validate(pyWasm)) {
+          throw new Error('Smoke test failed: pyodide.asm.wasm failed WebAssembly.validate()');
+        }
+        console.log(
+          `[fetch_upstream_toolchains] Pyodide core smoke test PASSED: files=${pyodideSummary.fileCount}, total=${(pyodideSummary.totalBytes / 1024 / 1024).toFixed(2)} MB, max=${(pyodideSummary.maxFileBytes / 1024 / 1024).toFixed(2)} MB < 25 MB`
         );
       }
     }

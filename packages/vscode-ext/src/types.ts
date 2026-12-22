@@ -354,6 +354,7 @@ export interface SidebarBuildState {
   probeHolder?: string;
   probeBusy?: boolean;
   offlineReady?: boolean;
+  pwaIncludeFullSdk?: boolean;
   pwaCachedEntries?: number;
   pwaExpectedEntries?: number;
   pwaPersisted?: boolean;

@@ -14,6 +14,7 @@
  *  7. tree-sitter-c (tree-sitter/tree-sitter-c GitHub Release tree-sitter-c.wasm)
  *  8. clang-format Wasm (wasm-fmt/clang-format GitHub Release clang-format.wasm)
  *  9. STMicroelectronics/STM32_open_pin_data (official BSD-3-Clause MCU pinout/package XMLs)
+ * 10. pyodide/pyodide (official pyodide-core-X.Y.Z.tar.bz2 CPython Wasm runtime)
  */
 
 import { execFileSync } from 'node:child_process';
@@ -298,6 +299,31 @@ async function main() {
         hasThirdPartyWasmUpdates = true;
         changes.push(
           `- \`${current.stm32OpenPinData.repo}@${stBranch}\`: \`${current.stm32OpenPinData.commit.slice(0, 10)}\` -> \`${stMeta.sha.slice(0, 10)}\``
+        );
+      }
+    }
+
+    // 10. Pyodide core CPython Wasm runtime (pyodide/pyodide)
+    if (current.pyodideCore?.repo) {
+      const pyoRel = await fetchJson(
+        `https://api.github.com/repos/${current.pyodideCore.repo}/releases/latest`,
+        ghHeaders
+      );
+      const nextVer = String(pyoRel?.tag_name || '').trim();
+      const expectedAsset = `pyodide-core-${nextVer}.tar.bz2`;
+      const assetObj = (pyoRel?.assets || []).find((a) => a.name === expectedAsset);
+      if (nextVer && nextVer !== current.pyodideCore.version && assetObj?.browser_download_url) {
+        const dest = path.join(tmpRoot, 'pyodide-core', expectedAsset);
+        fs.mkdirSync(path.dirname(dest), { recursive: true });
+        downloadToFile(assetObj.browser_download_url, dest);
+        const newSha = sha256File(dest);
+        updated.pyodideCore.version = nextVer;
+        updated.pyodideCore.asset = expectedAsset;
+        updated.pyodideCore.url = assetObj.browser_download_url;
+        updated.pyodideCore.sha256 = newSha;
+        hasThirdPartyWasmUpdates = true;
+        changes.push(
+          `- \`pyodide-core\`: \`${current.pyodideCore.version}\` -> \`${nextVer}\` (sha256: \`${newSha.slice(0, 12)}\`)`
         );
       }
     }

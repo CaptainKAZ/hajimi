@@ -2166,6 +2166,19 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     } catch {
       // ignore in unit tests
     }
+    try {
+      const extUri = this.context?.extensionUri;
+      if (extUri && (extUri.scheme === 'http' || extUri.scheme === 'https')) {
+        const sameOriginPyodide = vscode.Uri.joinPath(extUri, '..', '..', 'assets', 'pyodide')
+          .toString()
+          .replace(/\/+$/, '');
+        if (sameOriginPyodide) {
+          return `${sameOriginPyodide}/`;
+        }
+      }
+    } catch {
+      // fall back to CDN if extensionUri is unavailable
+    }
     return DEFAULT_PYODIDE_INDEX_URL;
   }
 
