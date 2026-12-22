@@ -187,10 +187,10 @@ test('PWA 离线壳 (sw-offline.js / manifest.webmanifest / HTML): 绝不注入 
     assert.match(html, /<link\s+rel="manifest"\s+href="\.\/manifest\.webmanifest"/i, `${label} 缺少 manifest.webmanifest 链接`);
     assert.match(html, /\/coi-serviceworker\.js/, `${label} 必须保留清理历史 coi-serviceworker.js 的逻辑`);
     assert.match(html, /reg\.unregister\(\)/, `${label} 必须注销历史 COI service worker`);
-    assert.match(html, /serviceWorker\.register\('\.\/sw-offline\.js'/, `${label} 必须注册 ./sw-offline.js`);
+    assert.match(html, /serviceWorker\.register\(["']\.\/sw-offline\.js["']/, `${label} 必须注册 ./sw-offline.js`);
     // 验证清理历史 COI SW 的代码出现在注册 sw-offline.js 之前
     assert.ok(
-      html.indexOf('/coi-serviceworker.js') < html.indexOf("serviceWorker.register('./sw-offline.js'"),
+      html.indexOf('/coi-serviceworker.js') < html.search(/serviceWorker\.register\(["']\.\/sw-offline\.js["']/),
       `${label} 必须先清理历史 coi-serviceworker.js 再注册 ./sw-offline.js`,
     );
     // 验证绝不注入 COOP/COEP 头
@@ -329,9 +329,12 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
     buildCommit: '0123456789abcdef',
   });
 
-  // #7: SW install 立刻 skipWaiting 打破旧页面死锁，activate 保留 1 代旧缓存，Cache-First 严禁在线命中旧代桶
+  // 首次安装自动接管；升级保持 waiting。旧页面无 protocolVersion 的消息由兼容桥 navigate 一次。
+  assert.match(swCode, /if \(!isUpgrade\) await self\.skipWaiting\(\);/);
   assert.match(swCode, /await self\.skipWaiting\(\);/);
   assert.match(swCode, /hajimi\.pwa\.skipWaiting/);
+  assert.match(swCode, /protocolVersion === 2/);
+  assert.match(swCode, /source\.navigate\(source\.url\)/);
   assert.match(swCode, /hajimi\.pwa\.warmup/);
   assert.match(swCode, /const currentHit =\s*\(await cache\.match\(req\)\)/);
   assert.match(swCode, /const staleFallback =\s*\(await caches\.match\(req\)\)/);
@@ -365,6 +368,10 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   assert.match(html, /controllerchange/);
   assert.match(html, /visibilitychange/);
   assert.match(html, /channel\.json/);
+  assert.match(html, /hajimiUpdateState/);
+  assert.match(html, /重试更新/);
+  assert.match(html, /protocolVersion: 2/);
+  assert.doesNotMatch(html, /reloadScheduled\s*=\s*true;\s*window\.location\.reload\(\)/);
   // #1: build_gh_pages.mjs 不再用 Date.now() 构造 pwaBuildVersion
   const scriptSrc = fs.readFileSync(path.join(SCRIPTS_DIR, 'build_gh_pages.mjs'), 'utf8');
   assert.doesNotMatch(scriptSrc, /pwaBuildVersion\s*=\s*`[^`]*Date\.now\(\)/);

@@ -329,3 +329,28 @@ test('a corrupted cached entry is detected by hash and repaired from the network
     await fixture.close();
   }
 });
+
+test('a fully cached site still opens offline with network-first navigation fallback', { timeout: 35_000 }, async () => {
+  const fixture = await startPwaFixture();
+  const { context, page, pageErrors } = await openFixture(fixture);
+  try {
+    const run = await requestPrecache(page);
+    assert.equal(run.result.ok, true, JSON.stringify(run.result));
+    await context.setOffline(true);
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForFunction(() => Boolean(document.getElementById('app')), undefined, { timeout: 10_000 });
+    assert.equal(await page.locator('#app').getAttribute('data-version'), fixture.state.version);
+    const offlinePayload = await page.evaluate(async () => {
+      const response = await fetch('/assets/payload/data-a.bin');
+      return { status: response.status, text: await response.text() };
+    });
+    assert.equal(offlinePayload.status, 200);
+    assert.match(offlinePayload.text, /hajimi-offline-payload-a/);
+    assert.match(await page.locator('#app').textContent(), /fixture e2e-v1/);
+    assert.deepEqual(pageErrors, []);
+  } finally {
+    await context.setOffline(false).catch(() => {});
+    await context.close();
+    await fixture.close();
+  }
+});

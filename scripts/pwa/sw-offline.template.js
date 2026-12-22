@@ -120,6 +120,7 @@
   self.addEventListener("install", (event) => {
     event.waitUntil(
       (async () => {
+        const isUpgrade = Boolean(self.registration.active);
         const cache = await caches.open(CACHE_NAME);
         await Promise.all(
           CORE_SHELL_URLS.map((rel) => {
@@ -127,9 +128,10 @@
             return url ? cacheBestEffort(cache, url) : Promise.resolve(false);
           })
         );
-        // Keep the original eager activation for now; the update state machine
-        // is replaced separately so already-loaded old clients remain compatible.
-        await self.skipWaiting();
+        // First install may take over immediately. Upgrades stay in "waiting"
+        // until a page explicitly applies them, so an editor/upload is not
+        // switched underneath the user by an automatic background check.
+        if (!isUpgrade) await self.skipWaiting();
       })()
     );
   });
@@ -155,7 +157,44 @@
     if (url.origin !== self.location.origin) return;
     if (url.pathname.endsWith("/sw-offline.js")) return;
 
-    if (req.mode === "navigate" || isManifestOrHtmlPath(url.pathname)) {
+    if (req.mode === "navigate") {
+      // Navigation must prefer the live shell: after an update is applied a
+      // reload has to show the new HTML immediately instead of the old cached
+      // generation (SWR remains fine for manifests and other shell assets).
+      event.respondWith(
+        (async () => {
+          const cache = await caches.open(CACHE_NAME);
+          const networkPromise = fetch(req)
+            .then((resp) => {
+              if (resp && resp.ok && resp.type === "basic") {
+                cache.put(req, resp.clone()).catch(() => {});
+              }
+              return resp;
+            })
+            .catch(() => null);
+          const live = await Promise.race([
+            networkPromise,
+            new Promise((resolve) => setTimeout(() => resolve(null), 3500)),
+          ]);
+          if (live) return live;
+          const cached =
+            (await cache.match(req, { ignoreSearch: true })) ||
+            (await cache.match(toSameOriginUrl("./index.html"))) ||
+            (await caches.match(req, { ignoreSearch: true })) ||
+            (await caches.match(toSameOriginUrl("./index.html")));
+          if (cached) {
+            event.waitUntil(networkPromise);
+            return cached;
+          }
+          const late = await networkPromise;
+          if (late) return late;
+          return new Response("Offline", { status: 503, statusText: "Service Unavailable" });
+        })()
+      );
+      return;
+    }
+
+    if (isManifestOrHtmlPath(url.pathname)) {
       event.respondWith(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
@@ -694,7 +733,28 @@
     if (!msg || typeof msg !== "object") return;
 
     if (msg.type === "hajimi.pwa.skipWaiting" || msg.type === "SKIP_WAITING") {
-      event.waitUntil(self.skipWaiting());
+      if (msg.protocolVersion === 2) {
+        event.waitUntil(self.skipWaiting());
+        return;
+      }
+      // Compatibility bridge for pages running the pre-state-machine client:
+      // they only posted skipWaiting and did not reload on controllerchange.
+      // Navigate that legacy client once after activation so it cannot stay on
+      // "切换中..." forever. New clients use protocolVersion 2 and reload
+      // themselves from the controllerchange handler.
+      event.waitUntil(
+        (async () => {
+          const source = event.source;
+          await self.skipWaiting();
+          if (source && typeof source.navigate === "function") {
+            try {
+              await source.navigate(source.url);
+            } catch (_) {
+              // Closed/ineligible WindowClient; nothing else to do.
+            }
+          }
+        })()
+      );
       return;
     }
 
