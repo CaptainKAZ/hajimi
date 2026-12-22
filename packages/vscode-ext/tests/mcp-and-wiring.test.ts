@@ -1260,7 +1260,7 @@ test('8. 工具描述 (#22) 与 ai-connect.txt 契约 (#12) 及 CLI 打包/SKILL
 test('9. 文档一致性与防漂移 (#11/#14/#16/#18/#19/#23): 相对链接、工具数、侧边栏分区、App 六件套与 Node 版本统一', () => {
   const mdFiles = [
     path.join(ideRoot, 'README.md'),
-    path.join(ideRoot, 'README.md.eng'),
+    path.join(ideRoot, 'README.en.md'),
     path.join(ideRoot, 'CONTRIBUTING.md'),
     path.join(ideRoot, 'packages', 'vscode-ext', 'README.md'),
     path.join(ideRoot, 'docs', 'web-ide.md'),
@@ -1398,4 +1398,112 @@ test('11. 语义化版本系统 (release-please): 四包版本号、manifest 与
 
   const sidebarSrc = fs.readFileSync(path.join(extRoot, 'src', 'sidebar-view.ts'), 'utf8');
   assert.ok(sidebarSrc.includes('id="versionBadge"'), '侧边栏应渲染版本徽章 versionBadge');
+});
+
+test('12. 启动挂载竞态: 恢复的 SDK 标签页等待 Overlay 挂载完成而非误报 FileNotFound，且 FS 层不写死覆盖层目录名', async () => {
+  const harness = createVscodeHarness();
+  const fsMod = loadBundledModule<typeof import('../src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
+    harness.mockVscode
+  );
+  const coreMod = await import('../../core/src/zephyr-tree-overlay.ts');
+
+  const memFs = new fsMod.MamboFsProvider();
+  const overlay = new coreMod.ZephyrTreeOverlay();
+  memFs.attachZephyrOverlay(overlay as never);
+  const provider = memFs.asVsCodeProvider();
+
+  let finishMount!: () => void;
+  memFs.registerStartupMount(
+    new Promise<void>((resolve) => {
+      finishMount = () => {
+        overlay.mountSdkSources('robomaster_board_c', {
+          'zephyr/include/zephyr/kernel.h': 'void k_msleep(int ms);\n',
+        });
+        resolve();
+      };
+    })
+  );
+
+  const kernelUri = memFs.toUri('zephyr/include/zephyr/kernel.h');
+  const pendingRead = Promise.resolve(provider.readFile(kernelUri));
+  const pendingStat = Promise.resolve(provider.stat(kernelUri));
+  setTimeout(() => finishMount(), 20);
+  const bytes = await pendingRead;
+  assert.ok(new TextDecoder().decode(bytes).includes('k_msleep'), '挂载完成后应读出恢复标签页的内容');
+  assert.ok(await pendingStat, '挂载完成后 stat 应成功而非 FileNotFound');
+
+  // 挂载全部结束后，真正不存在的文件仍应立即 FileNotFound
+  await assert.rejects(Promise.resolve(provider.stat(memFs.toUri('zephyr/not-exist.h'))));
+
+  // FS 层只从覆盖层获取命名空间，不自行写死目录名
+  assert.deepEqual(memFs.getOverlayRootDirs(), overlay.getRootDirs());
+  assert.equal(memFs.isOverlayPath('zephyr/kernel/sched.c'), true);
+  assert.equal(memFs.isOverlayPath('build/zephyr/.config'), false);
+  const fsSrc = fs.readFileSync(path.join(extRoot, 'src', 'hajimi-fs-provider.ts'), 'utf8');
+  assert.doesNotMatch(fsSrc, /'zephyr\/'|'modules\/'|'sdk\/generated'/, 'hajimi-fs-provider.ts 不应写死覆盖层目录名');
+});
+
+test('13. 全部 Webview 内联脚本可被浏览器解析（防模板字符串转义导致整页按钮失效）', async () => {
+  const vm = await import('node:vm');
+  const harness = createVscodeHarness();
+  const fakeWebview = {
+    cspSource: 'vscode-resource:',
+    options: {},
+    html: '',
+    asWebviewUri: (u: unknown) => u,
+    onDidReceiveMessage: () => ({ dispose() {} }),
+    postMessage: async () => true,
+  };
+  const targets: Array<[string, string]> = [
+    ['sidebar-view.ts', 'MamboSidebarViewProvider'],
+    ['build-analyzer-view.ts', 'MamboBuildAnalyzerPanel'],
+    ['crash-inspector-view.ts', 'MamboCrashInspectorPanel'],
+    ['hex-memory-view.ts', 'MamboHexMemoryPanel'],
+    ['kconfig-menuconfig-view.ts', 'MamboMenuconfigPanel'],
+    ['live-watch-view.ts', 'MamboLiveWatchViewProvider'],
+    ['perfetto-view.ts', 'PerfettoTraceViewProvider'],
+    ['pinout-dts-view.ts', 'MamboPinoutInspectorPanel'],
+    ['registers-view.ts', 'MamboRegistersViewProvider'],
+    ['rtos-threads-view.ts', 'MamboRtosThreadsViewProvider'],
+    ['target-console-view.ts', 'MamboTargetConsolePanel'],
+  ];
+  for (const [file, className] of targets) {
+    const mod = loadBundledModule<Record<string, { prototype: { renderHtml: (w: unknown) => string } }>>(
+      `packages/vscode-ext/src/${file}`,
+      harness.mockVscode
+    );
+    const Cls = mod[className];
+    assert.ok(Cls, `${file} 应导出 ${className}`);
+    // 用宽松的 this 代理渲染 HTML：缺失字段返回可无限链式调用的空桩，避免依赖完整构造流程
+    const stub: unknown = new Proxy(function () {}, {
+      get(_t, prop) {
+        if (prop === Symbol.toPrimitive) return () => '';
+        if (prop === Symbol.iterator) return function* () {};
+        if (prop === 'then') return undefined;
+        if (prop === 'length') return 0;
+        return stub;
+      },
+      apply() {
+        return stub;
+      },
+    });
+    const self = new Proxy(Object.create(Cls.prototype), {
+      get(target, prop, receiver) {
+        if (prop in target) return Reflect.get(target, prop, receiver);
+        return stub;
+      },
+    });
+    const html = Cls.prototype.renderHtml.call(self, fakeWebview);
+    const scripts = [...html.matchAll(/<script(?:\s[^>]*)?>([\s\S]*?)<\/script>/g)]
+      .filter((m) => !/\ssrc=/.test(m[0]))
+      .map((m) => m[1]);
+    assert.ok(scripts.length > 0, `${file} 应至少包含一段内联脚本`);
+    for (const code of scripts) {
+      assert.doesNotThrow(
+        () => new vm.Script(code, { filename: `${file}:inline` }),
+        `${file} 的内联 Webview 脚本存在语法错误（常见原因：模板字符串内正则或字符串的反斜杠被吞掉）`
+      );
+    }
+  }
 });

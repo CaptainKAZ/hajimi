@@ -891,7 +891,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
           els.pwaPrecachePct.textContent = pct + '%';
           els.pwaPrecacheFill.style.width = pct + '%';
           const shortUrl = typeof prog.currentUrl === 'string' && prog.currentUrl
-            ? prog.currentUrl.replace(/^https?:\/\/[^/]+/, '')
+            ? prog.currentUrl.replace(/^https?:[/][/][^/]+/, '')
             : '正在准备资源清单...';
           els.pwaPrecacheUrl.textContent = shortUrl;
           if (els.precacheOfflinePwaBtn) {

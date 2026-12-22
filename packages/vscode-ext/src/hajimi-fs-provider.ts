@@ -112,19 +112,13 @@ export function normalizeMamboPath(rawPath: string): string {
   return parts.join('/');
 }
 
-/**
- * 判断路径是否属于只读上游 SDK / 生成文件覆盖层（`zephyr/`、`modules/`、`sdk/generated/`）。
- */
-export function isSdkOverlayPath(rawPath: string): boolean {
-  const p = normalizeMamboPath(rawPath);
-  if (!p) return false;
+function isFileNotFoundError(err: unknown): boolean {
+  const e = err as { code?: unknown; name?: unknown; message?: unknown } | null;
+  if (!e) return false;
   return (
-    p === 'zephyr' ||
-    p.startsWith('zephyr/') ||
-    p === 'modules' ||
-    p.startsWith('modules/') ||
-    p === 'sdk/generated' ||
-    p.startsWith('sdk/generated/')
+    e.code === 'FileNotFound' ||
+    e.name === 'FileNotFound' ||
+    /FileNotFound/.test(String(e.message ?? e))
   );
 }
 
@@ -246,7 +240,6 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 function isTransientWorkspacePath(rawPath: string): boolean {
   const p = normalizeMamboPath(rawPath);
   if (
-    isSdkOverlayPath(p) ||
     p === 'build' ||
     p.startsWith('build/') ||
     p === 'tmp' ||
@@ -412,16 +405,105 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   private upstreamLoadInFlight: Promise<void> | null = null;
   private upstreamLoadedCommit: string | undefined;
   private readonly overlayDecorationListeners = new Set<(uris?: vscode.Uri[]) => void>();
+  /** 启动期尚未完成的异步挂载（板卡 SDK Overlay、外部仓库等），未命中时先等待它们 settle 再判定 FileNotFound */
+  private readonly pendingMounts = new Set<Promise<void>>();
 
-  static isSdkOverlayPath(rawPath: string): boolean {
-    return isSdkOverlayPath(rawPath);
+  /** 注册一个启动期异步挂载；完成（无论成败）后自动出队 */
+  registerStartupMount(task: Promise<unknown>): void {
+    const tracked: Promise<void> = Promise.resolve(task)
+      .then(
+        () => undefined,
+        () => undefined
+      )
+      .finally(() => {
+        this.pendingMounts.delete(tracked);
+      });
+    this.pendingMounts.add(tracked);
+  }
+
+  private async waitForPendingMounts(timeoutMs = 15_000): Promise<void> {
+    if (this.pendingMounts.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled(Array.from(this.pendingMounts)),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
+  }
+
+  /** 命中即直出；仅在 FileNotFound 且仍有启动挂载未完成时等待后重试一次 */
+  private async retryAfterStartupMounts<T>(op: () => T | Thenable<T>): Promise<T> {
+    try {
+      return await op();
+    } catch (err) {
+      if (!isFileNotFoundError(err) || this.pendingMounts.size === 0) throw err;
+      await this.waitForPendingMounts();
+      return await op();
+    }
+  }
+
+  /**
+   * 注册给 VS Code 的文件系统提供者：读取类调用在启动挂载完成前不会误报 FileNotFound，
+   * 避免恢复上次会话标签页（如 zephyr/include/zephyr/kernel.h）时因竞态显示红叉。
+   * 工作区内部同步调用方（如 west-terminal）仍直接使用本类的同步方法。
+   */
+  asVsCodeProvider(): vscode.FileSystemProvider {
+    return {
+      onDidChangeFile: this.onDidChangeFile,
+      watch: () => this.watch(),
+      stat: (uri) => this.retryAfterStartupMounts(() => this.stat(uri)),
+      readDirectory: (uri) => this.retryAfterStartupMounts(() => this.readDirectory(uri)),
+      readFile: (uri) => this.retryAfterStartupMounts(() => this.readFile(uri)),
+      createDirectory: (uri) => this.createDirectory(uri),
+      writeFile: (uri, content, options) => this.writeFile(uri, content, options),
+      delete: (uri, options) => this.delete(uri, options),
+      rename: (oldUri, newUri, options) => this.rename(oldUri, newUri, options),
+    };
+  }
+
+  /** 当前覆盖层声明的只读根命名空间（未挂载覆盖层时为空） */
+  getOverlayRootDirs(): string[] {
+    return this.zephyrOverlay ? this.zephyrOverlay.getRootDirs() : [];
+  }
+
+  /** 路径是否位于覆盖层只读命名空间内 */
+  isOverlayPath(rawPath: string): boolean {
+    const p = normalizeMamboPath(rawPath);
+    if (!p) return false;
+    return this.getOverlayRootDirs().some((root) => p === root || p.startsWith(`${root}/`));
+  }
+
+  /** 路径是否应合并覆盖层目录视图（根目录、命名空间内部或其祖先目录，如 `sdk`） */
+  private isOverlayVisiblePath(p: string): boolean {
+    if (p === '') return true;
+    return this.getOverlayRootDirs().some(
+      (root) => p === root || p.startsWith(`${root}/`) || root.startsWith(`${p}/`)
+    );
+  }
+
+  /** 覆盖层变更时需要刷新的目录：根目录 + 各命名空间及其祖先 */
+  private overlayRefreshTargets(): string[] {
+    const targets = new Set<string>(['']);
+    for (const root of this.getOverlayRootDirs()) {
+      const parts = root.split('/');
+      for (let i = 1; i <= parts.length; i++) {
+        targets.add(parts.slice(0, i).join('/'));
+      }
+    }
+    return Array.from(targets);
+  }
+
+  private isTransientPath(rawPath: string): boolean {
+    return isTransientWorkspacePath(rawPath) || this.isOverlayPath(rawPath);
   }
 
   attachZephyrOverlay(overlay: ZephyrTreeOverlay): void {
     this.zephyrOverlay = overlay;
     this.upstreamLoadInFlight = null;
     this.upstreamLoadedCommit = undefined;
-    this.fireOverlayChanged(['', 'zephyr', 'modules', 'sdk', 'sdk/generated']);
+    this.fireOverlayChanged(this.overlayRefreshTargets());
   }
 
   getZephyrOverlay(): ZephyrTreeOverlay | undefined {
@@ -449,7 +531,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     const targets =
       paths && paths.length > 0
         ? Array.from(new Set(paths.map((p) => normalizeMamboPath(p))))
-        : ['', 'zephyr', 'modules', 'sdk', 'sdk/generated'];
+        : this.overlayRefreshTargets();
     const events: vscode.FileChangeEvent[] = targets.map((p) => ({
       type: vscode.FileChangeType.Changed,
       uri: this.toUri(p),
@@ -470,7 +552,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     const overlay = this.zephyrOverlay;
     if (!overlay) return false;
     const path = normalizeMamboPath(rawPath);
-    if (!path || (!isSdkOverlayPath(path) && !overlay.isOverlayPath(path))) {
+    if (!path || (!this.isOverlayPath(path) && !overlay.isOverlayPath(path))) {
       return false;
     }
 
@@ -526,7 +608,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   private triggerUpstreamTreeLoadIfNeeded(dir: string): void {
     const overlay = this.zephyrOverlay;
     if (!overlay) return;
-    if (dir !== 'zephyr' && !dir.startsWith('zephyr/')) return;
+    if (!overlay.isUpstreamLazyPath(dir)) return;
     const commit = overlay.getZephyrCommit();
     if (!commit) return;
     if (this.upstreamLoadedCommit === commit || this.upstreamLoadInFlight) return;
@@ -554,7 +636,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
 
   private isOverlayFileMatch(path: string): boolean {
     if (!this.zephyrOverlay || !path) return false;
-    if (isSdkOverlayPath(path)) {
+    if (this.isOverlayPath(path)) {
       return this.zephyrOverlay.stat(path)?.type === 'file';
     }
     return false;
@@ -898,7 +980,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
 
   private async writeThroughLocalDisk(path: string, bytes: Uint8Array): Promise<void> {
     const norm = normalizeMamboPath(path);
-    if (!this.localRootHandle || isTransientWorkspacePath(norm) || isSdkOverlayPath(norm)) return;
+    if (!this.localRootHandle || this.isTransientPath(norm)) return;
     const parts = norm.split('/').filter(Boolean);
     if (parts.length === 0) return;
     const fileName = parts.pop()!;
@@ -914,7 +996,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
 
   private async deleteThroughLocalDisk(path: string): Promise<void> {
     const norm = normalizeMamboPath(path);
-    if (!this.localRootHandle || isTransientWorkspacePath(norm) || isSdkOverlayPath(norm)) return;
+    if (!this.localRootHandle || this.isTransientPath(norm)) return;
     const parts = norm.split('/').filter(Boolean);
     if (parts.length === 0) return;
     const name = parts.pop()!;
@@ -965,7 +1047,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
         size: 0,
       };
     }
-    if (this.zephyrOverlay && (path === '' || path === 'sdk' || isSdkOverlayPath(path))) {
+    if (this.zephyrOverlay && this.isOverlayVisiblePath(path)) {
       const ov = this.zephyrOverlay.stat(path);
       if (ov) {
         const statObj: vscode.FileStat = {
@@ -990,15 +1072,14 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     const dir = normalizeMamboPath(uri.path);
     const inWorkspace = this.dirs.has(dir);
 
-    if (this.zephyrOverlay && (dir === 'zephyr' || dir.startsWith('zephyr/'))) {
+    if (this.zephyrOverlay) {
       this.triggerUpstreamTreeLoadIfNeeded(dir);
     }
 
     const overlay = this.zephyrOverlay;
+    const overlayVisible = this.isOverlayVisiblePath(dir);
     const overlayHasDir = Boolean(
-      overlay &&
-        (dir === '' || dir === 'sdk' || isSdkOverlayPath(dir)) &&
-        overlay.stat(dir)?.type === 'directory'
+      overlay && overlayVisible && overlay.stat(dir)?.type === 'directory'
     );
 
     if (!inWorkspace && !overlayHasDir) {
@@ -1024,7 +1105,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
       }
     }
 
-    if (overlay && (overlayHasDir || dir === '' || dir === 'sdk')) {
+    if (overlay && (overlayHasDir || (overlayVisible && !this.isOverlayPath(dir)))) {
       for (const item of overlay.readDirectory(dir)) {
         const type =
           item.type === 'directory' ? vscode.FileType.Directory : vscode.FileType.File;
@@ -1043,7 +1124,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   createDirectory(uri: vscode.Uri): void {
     const dir = normalizeMamboPath(uri.path);
     if (!dir) return;
-    if (this.zephyrOverlay && isSdkOverlayPath(dir)) {
+    if (this.zephyrOverlay && this.isOverlayPath(dir)) {
       throw vscode.FileSystemError.NoPermissions(
         '该目录属于只读上游 SDK 文件树，无法直接创建子目录。'
       );
@@ -1082,7 +1163,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     if (rec && !rec.deleted) {
       return rec.content.slice();
     }
-    if (this.zephyrOverlay && (isSdkOverlayPath(path) || this.zephyrOverlay.stat(path)?.type === 'file')) {
+    if (this.zephyrOverlay && (this.isOverlayPath(path) || this.zephyrOverlay.stat(path)?.type === 'file')) {
       return this.readOverlayFileAsync(uri, path);
     }
     throw vscode.FileSystemError.FileNotFound(uri);
@@ -1101,7 +1182,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     const path = normalizeMamboPath(uri.path);
 
     // 上游只读 SDK Overlay 门禁：未解锁拒绝写入；已解锁仅写入 Overlay 覆写层，绝不污染工作区脏表与本地磁盘
-    if (this.zephyrOverlay && isSdkOverlayPath(path)) {
+    if (this.zephyrOverlay && this.isOverlayPath(path)) {
       if (!this.zephyrOverlay.isOverrideUnlocked(path)) {
         throw vscode.FileSystemError.NoPermissions(
           '该文件为只读上游 SDK 文件，请右键或点击编辑器顶栏「解锁覆写 (SDK Override)」后再编辑。'
@@ -1126,7 +1207,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
 
     const now = Date.now();
     const bytes = content.slice();
-    const isDirty = isTransientWorkspacePath(path)
+    const isDirty = this.isTransientPath(path)
       ? false
       : existing?.baseContent
         ? !bytesEqual(existing.baseContent, bytes)
@@ -1157,7 +1238,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
 
   async delete(uri: vscode.Uri, options: { recursive: boolean }): Promise<void> {
     const path = normalizeMamboPath(uri.path);
-    if (this.zephyrOverlay && isSdkOverlayPath(path)) {
+    if (this.zephyrOverlay && this.isOverlayPath(path)) {
       throw vscode.FileSystemError.NoPermissions(
         '上游 SDK 文件树为只读覆盖层，无法直接删除；如需撤销覆写请使用「还原 SDK Override」。'
       );
@@ -1213,7 +1294,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   ): Promise<void> {
     const oldPath = normalizeMamboPath(oldUri.path);
     const newPath = normalizeMamboPath(newUri.path);
-    if (this.zephyrOverlay && (isSdkOverlayPath(oldPath) || isSdkOverlayPath(newPath))) {
+    if (this.zephyrOverlay && (this.isOverlayPath(oldPath) || this.isOverlayPath(newPath))) {
       throw vscode.FileSystemError.NoPermissions(
         '上游 SDK 文件树为只读覆盖层，无法移动或重命名。'
       );
@@ -1313,7 +1394,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   getDirtyFiles(): Array<{ path: string; status: 'added' | 'modified' | 'deleted' }> {
     const out: Array<{ path: string; status: 'added' | 'modified' | 'deleted' }> = [];
     for (const [p, rec] of this.files.entries()) {
-      if (!rec.isDirty || isTransientWorkspacePath(p)) continue;
+      if (!rec.isDirty || this.isTransientPath(p)) continue;
       if (rec.deleted) {
         out.push({ path: p, status: 'deleted' });
       } else if (!rec.baseContent) {
@@ -1365,7 +1446,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
       'VSC_sample_configs',
     ]);
     for (const [p, rec] of this.files.entries()) {
-      if (rec.deleted || isTransientWorkspacePath(p)) continue;
+      if (rec.deleted || this.isTransientPath(p)) continue;
       if (p !== 'CMakeLists.txt' && !p.endsWith('/CMakeLists.txt')) continue;
       const dir = p === 'CMakeLists.txt' ? '.' : p.slice(0, -'/CMakeLists.txt'.length);
       if (dir !== '.') {
@@ -1436,7 +1517,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
 
     for (const [p, rec] of Array.from(this.files.entries()).sort((a, b) => a[0].localeCompare(b[0]))) {
       if (filterSet && !filterSet.has(p)) continue;
-      if (!rec.isDirty || isTransientWorkspacePath(p)) continue;
+      if (!rec.isDirty || this.isTransientPath(p)) continue;
 
       const oldText = rec.baseContent ? textDecoder.decode(rec.baseContent) : '';
       const newText = rec.deleted ? '' : textDecoder.decode(rec.content);

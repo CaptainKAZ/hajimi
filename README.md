@@ -1,5 +1,5 @@
 <p align="right">
-  <a href="README.md.eng">English</a>
+  <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -94,6 +94,21 @@
 | **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 37 个 MCP 工具协议、安全门禁分级与 `HAJIMI West` / ARM `binutils` 命令大全 |
 | **[AI Agent 直连纯文本手册](docs/web-ide-ai-connect.txt)** | Claude / Cursor / Codex | 可直接投喂给 AI Agent 的无格式接入与排障速查表 |
 | **[贡献指南](CONTRIBUTING.md)** | 贡献者 / 社区开发者 | 开发环境搭建、分支与提交规范、测试验证与供应链红线 |
+
+---
+
+## Roadmap
+
+路线图统一通过 GitHub Issues 管理（带 [`roadmap`](https://github.com/CaptainKAZ/hajimi/issues?q=is%3Aissue+label%3Aroadmap) 标签），欢迎在对应 Issue 下讨论或认领：
+
+| 方向 | 说明 |
+| :--- | :--- |
+| **动态板卡注册** | 消除代码中写死的 3 块板卡 ID，改为由 Board SDK `manifest.json` 驱动（显示名、MCU、默认烧录器、内存分区），新增板卡零代码改动 |
+| **ESP32 RISC-V（Phase 1 / 2）** | ESP32-C6 / C3 编译 + Type-C WebSerial 烧录 + 串口波形；再补齐内置 USB-JTAG + RISC-V Debug Spec + GDB 调试闭环 |
+| **Mech Studio** | 面向机械同学的零代码调车模式：选型 / 手转绑定电机、现场秒编真实驱动、可视化操控卡片、示教软限位与五重安全护栏，并可导出 `.overlay` 给电控 |
+| **Blockly 动作编排** | 积木式机构动作时序：浏览器实时执行，或一键生成 Mambo C 代码秒编脱机运行 |
+
+明确不做：内嵌 90 MB `clangd.wasm`、云端编译后端与账号体系、浏览器内重型 Git GUI、绕过硬件安全护栏的电机使能。
 
 ---
 

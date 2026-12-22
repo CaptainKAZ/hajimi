@@ -363,7 +363,8 @@ test('PWA 离线 query 回退 (Plotter ?v=...)、完整 SDK 可选预缓存与 Z
   const swCode: string = pagesMod.renderOfflineServiceWorkerJs('abc123456789-querytest');
   assert.match(swCode, /cache\.match\(req,\s*\{\s*ignoreSearch:\s*true\s*\}\)/);
   assert.match(swCode, /caches\.match\(req,\s*\{\s*ignoreSearch:\s*true\s*\}\)/);
-  assert.match(swCode, /isFullSdkOptionalRel/);
+  assert.match(swCode, /manifest\.fullSdkAssetFiles/);
+  assert.doesNotMatch(swCode, /zephyr-offline\//, 'SW 不应写死可选离线包目录名，必须消费 manifest.fullSdkAssetFiles');
   assert.match(swCode, /includeFullSdk/);
 
   // 2. writeAssetsManifest 正确统计基础预缓存数与完整 SDK 源码/Pyodide 清单

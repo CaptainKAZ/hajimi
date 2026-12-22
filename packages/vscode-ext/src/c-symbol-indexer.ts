@@ -21,7 +21,6 @@ import {
 import {
   MAMBO_FS_SCHEME,
   MamboFsProvider,
-  isSdkOverlayPath,
   normalizeMamboPath,
 } from './hajimi-fs-provider';
 import type { MamboCoreAdapter, SupportedBoardId } from './types';
@@ -1165,7 +1164,7 @@ export class CSymbolIndexer
   provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
     if (uri.scheme !== MAMBO_FS_SCHEME) return undefined;
     const path = normalizeMamboPath(uri.path);
-    if (!isSdkOverlayPath(path)) return undefined;
+    if (!this.fs.isOverlayPath(path)) return undefined;
 
     const overlay = this.fs.getZephyrOverlay();
     if (!overlay) return undefined;
@@ -1376,7 +1375,7 @@ export class CSymbolIndexer
 
     if (!/\.(c|h|cc|cpp|hpp)$/i.test(path)) return;
 
-    if (this.isIndexTarget(path) || isSdkOverlayPath(path)) {
+    if (this.isIndexTarget(path) || this.fs.isOverlayPath(path)) {
       this.indexFileContent(path, text);
     } else {
       this.lspEngine.indexFile(path, text);

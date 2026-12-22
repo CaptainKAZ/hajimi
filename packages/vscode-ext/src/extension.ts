@@ -39,7 +39,6 @@ import {
 import {
   MAMBO_FS_SCHEME,
   MamboFsProvider,
-  isSdkOverlayPath,
   normalizeMamboPath,
   parseDeepLinkParams,
   requestHostBridgeState,
@@ -398,7 +397,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   state.dirtyCount = fs.getDirtyFiles().length;
 
   context.subscriptions.push(
-    vscode.workspace.registerFileSystemProvider(MAMBO_FS_SCHEME, fs, {
+    vscode.workspace.registerFileSystemProvider(MAMBO_FS_SCHEME, fs.asVsCodeProvider(), {
       isCaseSensitive: true,
     })
   );
@@ -705,7 +704,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     const activeUri = vscode.window.activeTextEditor?.document?.uri;
     const activePath =
       activeUri && activeUri.scheme === MAMBO_FS_SCHEME ? normalizeMamboPath(activeUri.path) : '';
-    const isSdkFile = Boolean(activePath) && isSdkOverlayPath(activePath);
+    const isSdkFile = Boolean(activePath) && fs.isOverlayPath(activePath);
     const isUnlocked = isSdkFile && zephyrOverlay.isOverrideUnlocked(activePath);
     const overrides = fs.listSdkOverrides();
     const hasOverrides = overrides.length > 0;
@@ -753,8 +752,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         if (gen !== overlayMountGen) return;
         zephyrOverlay.mountSdkSources(board, bundle.sdkFiles, bundle.zephyrCommit);
         overlayMountedBoard = board;
-        // 必须包含根目录 ''，确保 VS Code Explorer 立即刷新顶层 zephyr / modules / sdk 目录
-        fs.fireOverlayChanged(['', 'zephyr', 'modules', 'sdk', 'sdk/generated']);
+        // 必须包含根目录 ''，确保 VS Code Explorer 立即刷新覆盖层声明的全部顶层命名空间
+        fs.fireOverlayChanged();
         indexer.rebuildIndex();
         refreshSdkOverlayContextKeys();
       } catch {
@@ -769,8 +768,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     return task;
   };
 
-  // 启动非阻塞挂载当前板卡 SDK Overlay 与后台加载 clang-format.wasm + web-tree-sitter
-  void mountOverlayForBoard(state.board);
+  // 启动非阻塞挂载当前板卡 SDK Overlay（登记为启动挂载，恢复的标签页会等待其完成而非误报红叉）与后台加载 clang-format.wasm + web-tree-sitter
+  fs.registerStartupMount(mountOverlayForBoard(state.board));
   void (async () => {
     try {
       const bytes = await getCoreAdapter()?.loadClangFormatWasmBytes?.();
@@ -4063,9 +4062,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       'hajimi.unlockSdkOverride',
       async (arg?: unknown) => {
         const target = resolveSdkTargetPath(arg);
-        if (!target || !isSdkOverlayPath(target)) {
+        if (!target || !fs.isOverlayPath(target)) {
           void vscode.window.showWarningMessage(
-            '请先在编辑器或资源管理器中选中 zephyr/、modules/ 或 sdk/generated/ 下的只读 SDK 文件。'
+            `请先在编辑器或资源管理器中选中 ${fs.getOverlayRootDirs().map((d) => `${d}/`).join('、')} 下的只读 SDK 文件。`
           );
           return;
         }

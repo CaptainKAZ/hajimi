@@ -954,6 +954,19 @@ export class ZephyrTreeOverlay {
     return hit ? cloneBytes(hit) : null;
   }
 
+  /**
+   * 本覆盖层在工作区中占用的只读根命名空间（工作区归一化路径）。
+   * 文件系统层只消费该列表，不自行写死任何框架目录名。
+   */
+  public getRootDirs(): string[] {
+    return ['zephyr', 'modules', 'sdk/generated'];
+  }
+
+  /** 该目录是否需要按需补全二级上游目录树（离线分片 / GitHub Trees） */
+  public isUpstreamLazyPath(dirPath: string): boolean {
+    return dirPath === 'zephyr' || dirPath.startsWith('zephyr/');
+  }
+
   /** 判断路径是否属于 Zephyr / Modules / SDK Generated 覆盖层命名空间 */
   public isOverlayPath(rawPath: string): boolean {
     if (!rawPath) return false;
