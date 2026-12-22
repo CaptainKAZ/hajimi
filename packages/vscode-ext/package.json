@@ -1,7 +1,7 @@
 {
   "name": "hajimi-vscode",
   "publisher": "captainkaz",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "displayName": "HAJIMI — Hostless AI-native JTAG & Inspection Mambo IDE",
   "description": "Universal VS Code extension for Mambo Zephyr robotics development: hajimi-fs workspace, Wasm build/flash arbitration, C/DT indexing, and 37-tool MCP agent bridge.",
   "license": "Apache-2.0",
@@ -128,20 +128,31 @@
       ]
     },
     "breakpoints": [
-      { "language": "c" },
-      { "language": "cpp" }
+      {
+        "language": "c"
+      },
+      {
+        "language": "cpp"
+      }
     ],
     "debuggers": [
       {
         "type": "hajimi-gdb",
         "label": "HAJIMI Web GDB (Cortex-M)",
-        "languages": ["c", "cpp"],
+        "languages": [
+          "c",
+          "cpp"
+        ],
         "configurationAttributes": {
           "launch": {
             "properties": {
               "board": {
                 "type": "string",
-                "enum": ["robomaster_board_c", "dm_mc02", "robomaster_board_a"],
+                "enum": [
+                  "robomaster_board_c",
+                  "dm_mc02",
+                  "robomaster_board_a"
+                ],
                 "default": "robomaster_board_c",
                 "description": "Target Mambo board."
               },
@@ -151,7 +162,10 @@
               },
               "runner": {
                 "type": "string",
-                "enum": ["stlink", "cmsis-dap"],
+                "enum": [
+                  "stlink",
+                  "cmsis-dap"
+                ],
                 "default": "stlink",
                 "description": "WebUSB ST-Link or WebHID CMSIS-DAP probe."
               },
@@ -176,7 +190,10 @@
                 "description": "Flash firmware before halting at entry point."
               },
               "runToEntryPoint": {
-                "type": ["string", "boolean"],
+                "type": [
+                  "string",
+                  "boolean"
+                ],
                 "default": "main",
                 "description": "Function symbol to stop at on launch (e.g. main) or false."
               },
@@ -196,12 +213,19 @@
             "properties": {
               "board": {
                 "type": "string",
-                "enum": ["robomaster_board_c", "dm_mc02", "robomaster_board_a"],
+                "enum": [
+                  "robomaster_board_c",
+                  "dm_mc02",
+                  "robomaster_board_a"
+                ],
                 "default": "robomaster_board_c"
               },
               "runner": {
                 "type": "string",
-                "enum": ["stlink", "cmsis-dap"],
+                "enum": [
+                  "stlink",
+                  "cmsis-dap"
+                ],
                 "default": "stlink"
               },
               "swdSpeedKhz": {
