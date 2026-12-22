@@ -35,22 +35,23 @@ Architecture:
                                                      v
                                           Browser HAJIMI Web IDE Tab
 
-Option A1 - Directly from a CaptainKAZ/hajimi repository checkout (Recommended, works today):
+Option A1 - Zero-clone via GitHub Release tarball (Recommended, works without npm registry):
+  npx -y https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz mcp --host 127.0.0.1 --port 17890
+
+Option A2 - Directly from a CaptainKAZ/hajimi repository checkout (offline/dev):
   git clone https://github.com/CaptainKAZ/hajimi.git && cd hajimi
   npm ci --no-audit --no-fund
   npm run build:cli
   node packages/cli/dist/cli.js mcp --host 127.0.0.1 --port 17890
 
-Option A2 - Via npx (once @hajimi/cli is published to npm):
-  npx @hajimi/cli mcp --host 127.0.0.1 --port 17890
-
 Standard MCP Client JSON Config (Claude Code / Cursor / Codex / Antigravity):
   {
     "mcpServers": {
       "hajimi-web-ide": {
-        "command": "node",
+        "command": "npx",
         "args": [
-          "<ABS_PATH_TO_HAJIMI>/packages/cli/dist/cli.js",
+          "-y",
+          "https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz",
           "mcp",
           "--host", "127.0.0.1",
           "--port", "17890"
@@ -58,7 +59,7 @@ Standard MCP Client JSON Config (Claude Code / Cursor / Codex / Antigravity):
       }
     }
   }
-(Once published to npm, you can replace "command"/"args" with "npx", ["-y", "@hajimi/cli", "mcp"].)
+(Or replace with "command": "node", "args": ["<ABS_PATH_TO_HAJIMI>/packages/cli/dist/cli.js", "mcp", "--host", "127.0.0.1", "--port", "17890"].)
 
 Connection notes:
 - Bind host MUST be loopback only: 127.0.0.1 | localhost | ::1.

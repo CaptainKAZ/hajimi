@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/logo.svg" width="660" alt="HAJIMI — Hostless AI-native JTAG &amp; Inspection HAJIMI">
+  <img src="assets/logo.svg" width="660" alt="HAJIMI — Hostless AI-native JTAG &amp; Inspection Mambo IDE">
 </p>
 
 <p align="center">
@@ -112,7 +112,7 @@ hajimi/
 └── upstream-pins.json # 严格锁定 LLVM/GDB Wasm、vscode-web、Perfetto、Plotter 与 ttwards/mambo
 ```
 
-本地构建与测试（需 Node.js 22+，全量 JSPI 测试推荐 Node.js 24+）：
+本地构建与测试（需 Node.js >= 22.6.0，CI 与全量 JSPI 单测使用 Node.js 24）：
 
 ```bash
 npm ci

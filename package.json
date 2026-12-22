@@ -23,7 +23,7 @@
     "esbuild": "^0.25.0"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.6.0"
   },
   "dependencies": {
     "just-bash": "^3.6.5"

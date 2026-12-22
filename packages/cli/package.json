@@ -22,7 +22,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit"
   },
   "engines": {
-    "node": ">=18.0.0"
+    "node": ">=22.6.0"
   },
   "devDependencies": {
     "@types/node": "^20.14.0",

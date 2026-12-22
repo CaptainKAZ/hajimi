@@ -6,7 +6,7 @@
 #   https://github.com/carlosperate/arm-none-eabi-gdb-wasm
 #
 # Usage:
-#   bash tools/mambo-ide/scripts/build_gdb_wasm.sh [--out-dir <dir>] [--work-dir <dir>] [--ref <sha>]
+#   bash scripts/build_gdb_wasm.sh [--out-dir <dir>] [--work-dir <dir>] [--ref <sha>]
 #
 # Outputs under OUT_DIR (default: ./out-gdb-wasm):
 #   - gdb.wasm.gz          (gzip -9 compressed WebAssembly module, ~2.3 MB)

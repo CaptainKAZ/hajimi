@@ -120,7 +120,7 @@ test('verify_clean_provenance.mjs: 当前仓库供应链干净且 0 违规', () 
   });
   assert.match(outWithRepo, /\[verify_clean_provenance\] PASSED/);
 
-  // 从 tools/mambo-ide 目录直接执行且不传 --repo 也应自动定位仓库并通过
+  // 从仓库根目录直接执行且不传 --repo 也应自动定位仓库并通过
   const outFromIdeDir = execFileSync(process.execPath, [verifyScript], {
     cwd: IDE_ROOT,
     encoding: 'utf8',

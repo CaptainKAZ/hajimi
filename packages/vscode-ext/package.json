@@ -3,7 +3,7 @@
   "publisher": "captainkaz",
   "version": "1.0.0",
   "displayName": "HAJIMI — Hostless AI-native JTAG & Inspection Mambo IDE",
-  "description": "Universal VS Code extension for Mambo Zephyr robotics development: hajimi-fs workspace, Wasm build/flash arbitration, C/DT indexing, and 35-tool MCP agent bridge.",
+  "description": "Universal VS Code extension for Mambo Zephyr robotics development: hajimi-fs workspace, Wasm build/flash arbitration, C/DT indexing, and 37-tool MCP agent bridge.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

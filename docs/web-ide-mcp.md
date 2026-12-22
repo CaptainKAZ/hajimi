@@ -12,11 +12,30 @@
 | :--- | :--- | :--- | :--- |
 | **浏览器 WebMCP** | 宿主页 `webmcp-host-shim.js` 注入 `navigator.modelContext`，经 `BroadcastChannel('hajimi-mcp')` 转发到 Extension Worker | 浏览器内置 Agent / 扩展直调 | `navigator.modelContext.listTools()` / `callTool(name, args)` |
 | **VS Code Language Model** | `vscode.lm.registerTool`（读取扩展 `package.json` 中的 `contributes.languageModelTools`） | 桌面端或 Web 端 Copilot / 内置聊天 Agent | `captainkaz.hajimi-vscode` |
-| **外部 CLI Agent（stdio MCP）** | `node packages/cli/dist/cli.js mcp`（发布 npm 后亦可用 `npx @hajimi/cli mcp`）启动 stdio JSON-RPC 2.0 服务（自动兼容 `Content-Length` 与 NDJSON），同时监听本机回环 `ws://127.0.0.1:17890` | Codex / Claude Code / Cursor 等外部终端 Agent | `packages/cli` |
+| **外部 CLI Agent（stdio MCP）** | `npx -y https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz mcp`（或本地 `node packages/cli/dist/cli.js mcp`）启动 stdio JSON-RPC 2.0 服务（自动兼容 `Content-Length` 与 NDJSON），同时监听本机回环 `ws://127.0.0.1:17890` | Codex / Claude Code / Cursor 等外部终端 Agent | `packages/cli` |
 
 ### 外部 CLI Agent MCP 配置示例
 
-从 `CaptainKAZ/hajimi` 源码构建并直跑（当前推荐，无需 npm 发布）：
+**方式 1：免克隆通过 GitHub Release `hajimi-cli.tgz` 直接 `npx` 启动（推荐，无需 npm registry 账号）**：
+
+```json
+{
+  "mcpServers": {
+    "hajimi-web-ide": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "https://github.com/CaptainKAZ/hajimi/releases/download/vscode-ext-latest/hajimi-cli.tgz",
+        "mcp",
+        "--host", "127.0.0.1",
+        "--port", "17890"
+      ]
+    }
+  }
+}
+```
+
+**方式 2：从 `CaptainKAZ/hajimi` 源码构建直跑（离线或本地开发推荐）**：
 
 ```shell
 npm ci --no-audit --no-fund && npm run build:cli
@@ -32,8 +51,6 @@ npm ci --no-audit --no-fund && npm run build:cli
   }
 }
 ```
-
-（若未来 `@hajimi/cli` 发布到 npm registry 后，亦可替换为 `"command": "npx", "args": ["-y", "@hajimi/cli", "mcp", "--host", "127.0.0.1", "--port", "17890"]`。）
 
 安全边界说明：
 - `--host` 强制限制为本机回环地址（`127.0.0.1`、`localhost`、`::1`），拒绝监听公网或局域网接口。

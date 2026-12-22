@@ -1256,3 +1256,97 @@ test('8. 工具描述 (#22) 与 ai-connect.txt 契约 (#12) 及 CLI 打包/SKILL
   assert.ok(skillText.length > 2000, `mambo://skills/mambo 应返回完整 SKILL.md，实际仅 ${skillText.length} 字节`);
   assert.ok(skillText.includes('# Mambo'), 'SKILL.md 应包含主标题 # Mambo');
 });
+
+test('9. 文档一致性与防漂移 (#11/#14/#16/#18/#19/#23): 相对链接、工具数、侧边栏分区、App 六件套与 Node 版本统一', () => {
+  const mdFiles = [
+    path.join(ideRoot, 'README.md'),
+    path.join(ideRoot, 'README.md.eng'),
+    path.join(ideRoot, 'CONTRIBUTING.md'),
+    path.join(ideRoot, 'packages', 'vscode-ext', 'README.md'),
+    path.join(ideRoot, 'docs', 'web-ide.md'),
+    path.join(ideRoot, 'docs', 'web-ide-tutorial.md'),
+    path.join(ideRoot, 'docs', 'web-ide-mcp.md'),
+  ];
+
+  // #11: 所有 Markdown 相对链接与 <img src> 必须真实存在，且不残留 tools/mambo-ide
+  for (const mdPath of mdFiles) {
+    const relDoc = path.relative(ideRoot, mdPath);
+    const content = fs.readFileSync(mdPath, 'utf8');
+    assert.ok(!content.includes('tools/mambo-ide'), `${relDoc} 不应残留拆分前路径 tools/mambo-ide`);
+
+    const linkRegex = /(?:\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)|<img\b[^>]*\bsrc="([^"]+)")/g;
+    for (const match of content.matchAll(linkRegex)) {
+      const rawTarget = (match[1] ?? match[2] ?? '').trim();
+      if (!rawTarget || /^(?:https?:|mailto:|data:|#)/i.test(rawTarget)) continue;
+      const cleanTarget = rawTarget.split('#')[0].split('?')[0];
+      if (!cleanTarget) continue;
+      const resolved = path.resolve(path.dirname(mdPath), cleanTarget);
+      assert.ok(
+        fs.existsSync(resolved),
+        `${relDoc} 存在无效相对链接 "${rawTarget}" (解析为 ${path.relative(ideRoot, resolved)})`
+      );
+    }
+  }
+
+  // #14 & #18: 文档与包元数据中的 MCP 工具数量均对齐 MAMBO_CLI_TOOLS.length (37)
+  const expectedCount = MAMBO_CLI_TOOLS.length;
+  assert.equal(expectedCount, 37);
+  const countCheckFiles = [
+    path.join(ideRoot, 'docs', 'web-ide.md'),
+    path.join(ideRoot, 'docs', 'web-ide-tutorial.md'),
+    path.join(ideRoot, 'docs', 'web-ide-mcp.md'),
+    path.join(ideRoot, 'docs', 'web-ide-ai-connect.txt'),
+    path.join(ideRoot, 'packages', 'vscode-ext', 'README.md'),
+    path.join(ideRoot, 'packages', 'vscode-ext', 'package.json'),
+  ];
+  for (const filePath of countCheckFiles) {
+    const rel = path.relative(ideRoot, filePath);
+    const text = fs.readFileSync(filePath, 'utf8');
+    assert.ok(!/(?:35\s*工具|35-tool|27-tool)/i.test(text), `${rel} 仍残留过期 MCP 工具数 (35/27)`);
+    assert.ok(text.includes(String(expectedCount)), `${rel} 应包含当前 MCP 工具数 ${expectedCount}`);
+  }
+  const readmeText = fs.readFileSync(path.join(ideRoot, 'README.md'), 'utf8');
+  assert.ok(!readmeText.includes('Inspection HAJIMI'), 'README.md 不应重复出现 Inspection HAJIMI');
+
+  // #16: 侧边栏折叠分区名与 sidebar-view.ts 真实源码一致
+  const sidebarSrc = fs.readFileSync(path.join(extRoot, 'src', 'sidebar-view.ts'), 'utf8');
+  const expectedSections = [
+    '静态分析与配置（不占探针）',
+    '规范检查与赛场工具',
+    '高级构建与硬件设置',
+  ];
+  for (const sec of expectedSections) {
+    assert.ok(sidebarSrc.includes(`<summary>${sec}</summary>`), `sidebar-view.ts 缺少预期折叠分区: ${sec}`);
+  }
+  for (const docPath of [path.join(ideRoot, 'docs', 'web-ide.md'), path.join(ideRoot, 'docs', 'web-ide-tutorial.md')]) {
+    const text = fs.readFileSync(docPath, 'utf8');
+    assert.ok(!text.includes('诊断分析与赛场工具'), `${path.basename(docPath)} 不应残留过期分区名「诊断分析与赛场工具」`);
+  }
+
+  // #19: 教程新建 App 六件套清单与 buildNewAppScaffoldFiles() 返回键一致
+  const harness = createVscodeHarness();
+  const repoMgrMod = loadBundledModule<typeof import('../src/repo-workspace-manager.ts')>(
+    'packages/vscode-ext/src/repo-workspace-manager.ts',
+    harness.mockVscode
+  );
+  const scaffoldKeys = Object.keys(
+    repoMgrMod.buildNewAppScaffoldFiles({ appName: 'my_first_motor', board: 'robomaster_board_c' })
+  );
+  assert.equal(scaffoldKeys.length, 6);
+  const tutorialText = fs.readFileSync(path.join(ideRoot, 'docs', 'web-ide-tutorial.md'), 'utf8');
+  assert.ok(!tutorialText.includes('应用四件套'), 'docs/web-ide-tutorial.md 不应残留矛盾的「应用四件套」');
+  for (const fileName of scaffoldKeys) {
+    assert.ok(
+      tutorialText.includes(`\`${fileName}\``),
+      `docs/web-ide-tutorial.md 缺少新建 App 六件套文件说明: ${fileName}`
+    );
+  }
+
+  // #23: 根/core/cli package.json 的 engines.node 统一为 >=22.6.0
+  for (const pkgRel of ['package.json', 'packages/core/package.json', 'packages/cli/package.json']) {
+    const pkgJson = JSON.parse(fs.readFileSync(path.join(ideRoot, pkgRel), 'utf8')) as {
+      engines?: { node?: string };
+    };
+    assert.equal(pkgJson.engines?.node, '>=22.6.0', `${pkgRel} engines.node 应统一为 >=22.6.0`);
+  }
+});
