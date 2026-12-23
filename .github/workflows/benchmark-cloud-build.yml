@@ -31,8 +31,61 @@ env:
   BUILD_DIR: ${{ github.workspace }}/.benchmark-build
 
 jobs:
+  prepare-host-tools:
+    name: Prepare host tools
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Restore prepared host tools
+        id: host-tools-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/.benchmark-tools
+          key: benchmark-host-tools-v1-ubuntu22-x86_64
+      - name: Install and bundle host tools on cache miss
+        if: steps.host-tools-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          missing=0
+          for tool in ccache dtc gperf; do
+            command -v "$tool" >/dev/null || missing=1
+          done
+          if [ "$missing" -ne 0 ]; then
+            sudo timeout 180 apt-get update \
+              -o Acquire::Retries=3 -o Acquire::http::Timeout=20
+            sudo timeout 300 apt-get install -y --no-install-recommends \
+              ccache device-tree-compiler gperf
+          fi
+          mkdir -p .benchmark-tools/bin .benchmark-tools/lib
+          for tool in ccache dtc gperf; do
+            src=$(command -v "$tool")
+            cp -L "$src" ".benchmark-tools/bin/$tool"
+            ldd "$src" | awk '/=> \// { print $3 } /^\// { print $1 }' | while read -r lib; do
+              base=$(basename "$lib")
+              case "$base" in
+                linux-vdso.so*|ld-linux*|libc.so*|libm.so*|libpthread.so*|librt.so*|libdl.so*) continue ;;
+              esac
+              cp -L "$lib" ".benchmark-tools/lib/$base"
+            done
+          done
+          export LD_LIBRARY_PATH="$PWD/.benchmark-tools/lib"
+          {
+            echo '--- bundled host tools ---'
+            "$PWD/.benchmark-tools/bin/ccache" --version | head -1
+            "$PWD/.benchmark-tools/bin/dtc" --version
+            "$PWD/.benchmark-tools/bin/gperf" --version | head -1
+            du -sh .benchmark-tools
+          } | tee .benchmark-tools/versions.txt
+      - name: Save prepared host tools
+        if: steps.host-tools-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ github.workspace }}/.benchmark-tools
+          key: benchmark-host-tools-v1-ubuntu22-x86_64
+
   native-west-build:
     name: Native west build (${{ matrix.board }})
+    needs: prepare-host-tools
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     strategy:
@@ -69,6 +122,17 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Restore prepared host tools
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ github.workspace }}/.benchmark-tools
+          key: benchmark-host-tools-v1-ubuntu22-x86_64
+
+      - name: Enable bundled host tools
+        run: |
+          echo "$GITHUB_WORKSPACE/.benchmark-tools/bin" >> "$GITHUB_PATH"
+          echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/.benchmark-tools/lib" >> "$GITHUB_ENV"
+
       - name: Record host tool versions
         run: |
           {
@@ -82,17 +146,8 @@ jobs:
             dtc --version
             gperf --version | head -1
             python3 --version
+            free -h
           } | tee host-tools.txt
-
-      - name: Install Zephyr host packages and west
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            gperf device-tree-compiler ccache xz-utils file make \
-            gcc-multilib g++-multilib libsdl2-dev libmagic1
-          python3 -m pip install --upgrade pip west
-          python3 -m pip show west | tee west-version.txt
-          west --version
 
       - name: Restore Zephyr SDK cache
         uses: actions/cache@v4
@@ -104,8 +159,29 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-zephyr-sdk-
 
+      - name: Restore Python build environment
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.venv
+          key: benchmark-venv-${{ runner.os }}-py312-${{ hashFiles('mambo/west.yml') }}
+          restore-keys: |
+            benchmark-venv-${{ runner.os }}-py312-
+
+      - name: Restore West Zephyr sources
+        uses: actions/cache@v4
+        with:
+          path: |
+            .west
+            .benchmark-west-ready
+            zephyr
+            modules
+            bootloader
+            tools
+          key: benchmark-west-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
+          restore-keys: |
+            benchmark-west-${{ runner.os }}-
+
       - name: Restore ccache
-        id: ccache-restore
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
@@ -113,23 +189,57 @@ jobs:
           restore-keys: |
             ccache-${{ env.CACHE_NAMESPACE }}-${{ env.BENCH_BOARD }}-
 
-      - name: Initialize West workspace and install ARM Zephyr SDK
+      - name: Prepare West workspace, Python environment and Zephyr SDK
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
+          step_start=$(date +%s)
+          mark() {
+            local name="$1" start="$2"
+            echo -e "$name\t$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.tsv"
+          }
+
+          if [ ! -x .venv/bin/west ]; then
+            start=$(date +%s)
+            python3 -m venv .venv
+            .venv/bin/python -m pip install --upgrade pip west
+            mark venv_west_install "$start"
+          fi
+          echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
+          export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
+
+          if [ ! -f .benchmark-west-ready ]; then
+            start=$(date +%s)
+            [ -f .west/config ] || west init -l mambo
+            west update
+            touch .benchmark-west-ready
+            mark west_init_update "$start"
+          fi
+
+          if [ ! -f .venv/.benchmark-zephyr-requirements-ready ]; then
+            start=$(date +%s)
+            python3 -m pip install -r zephyr/scripts/requirements.txt
+            touch .venv/.benchmark-zephyr-requirements-ready
+            mark pip_zephyr_requirements "$start"
+          fi
+
           start=$(date +%s)
-          west init -l mambo
-          west update
-          python3 -m pip install -r zephyr/scripts/requirements.txt
           west zephyr-export
+          mark west_zephyr_export "$start"
+
+          start=$(date +%s)
           sdk_dir="$HOME/.local/share/zephyr-sdk/zephyr-sdk-$(cat zephyr/SDK_VERSION)"
           if [ -f "$sdk_dir/sdk_version" ]; then
-            export ZEPHYR_SDK_INSTALL_DIR="$sdk_dir"
+            echo "Zephyr SDK found in restored cache: $sdk_dir"
+          else
+            west sdk install --install-base "$HOME/.local/share/zephyr-sdk" \
+              -t arm-zephyr-eabi --personal-access-token "$GITHUB_TOKEN"
           fi
-          west sdk install --install-base "$HOME/.local/share/zephyr-sdk" \
-            -t arm-zephyr-eabi --personal-access-token "$GITHUB_TOKEN"
-          end=$(date +%s)
-          echo -e "workspace_and_sdk\t$((end-start))" | tee -a "$RUNNER_TEMP/timings.tsv"
+          echo "ZEPHYR_SDK_INSTALL_DIR=$sdk_dir" >> "$GITHUB_ENV"
+          mark sdk_check_or_install "$start"
+          mark environment_setup "$step_start"
+
           ccache -z
           ccache -p | grep -E 'cache_dir|base_dir|hash_dir|compiler_check|max_size' || true
 
@@ -143,8 +253,24 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee native-build.log
           end=$(date +%s)
-          echo -e "west_build\t$((end-start))" | tee -a "$RUNNER_TEMP/timings.tsv"
+          echo -e "native_build_from_clean_checkout\t$((end-start))" | tee -a "$RUNNER_TEMP/timings.tsv"
           ls -l "$BUILD_DIR/zephyr/zephyr.elf" "$BUILD_DIR/zephyr/zephyr.bin"
+
+      - name: Measure same-run no-op and one-file incremental rebuilds
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          west build -d "$BUILD_DIR" 2>&1 | tee rebuild-noop.log
+          echo -e "same_run_noop_rebuild\t$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.tsv"
+
+          case "$BENCH_APP" in
+            samples/motor/dji_m3508_demo) source_file="mambo/$BENCH_APP/src/main.c" ;;
+            *) source_file="mambo/$BENCH_APP/src/main.c" ;;
+          esac
+          touch -c "$source_file"
+          start=$(date +%s)
+          west build -d "$BUILD_DIR" 2>&1 | tee rebuild-one-file.log
+          echo -e "same_run_touch_one_file_rebuild\t$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.tsv"
           ccache -s | tee ccache-stats.txt
 
       - name: Collect benchmark outputs
@@ -153,7 +279,7 @@ jobs:
           out="$RUNNER_TEMP/benchmark-output"
           mkdir -p "$out"
           cp -f "$RUNNER_TEMP/timings.tsv" "$out/" 2>/dev/null || true
-          for f in host-tools.txt west-version.txt build-request.txt native-build.log ccache-stats.txt; do
+          for f in host-tools.txt build-request.txt native-build.log rebuild-noop.log rebuild-one-file.log ccache-stats.txt; do
             [ -f "$f" ] && cp -f "$f" "$out/" || true
           done
           for f in zephyr.elf zephyr.bin zephyr.map .config; do
@@ -168,7 +294,6 @@ jobs:
             echo "=== run metadata ==="
             echo "run_id=$GITHUB_RUN_ID run_attempt=$GITHUB_RUN_ATTEMPT ref=$GITHUB_REF"
           } | tee "$out/summary.txt"
-          echo "BENCHMARK_OUT=$out" >> "$GITHUB_ENV"
 
       - name: Upload benchmark artifacts
         if: always()
