@@ -168,6 +168,7 @@ jobs:
             benchmark-venv-${{ runner.os }}-py312-
 
       - name: Restore West Zephyr sources
+        id: west-cache
         uses: actions/cache@v4
         with:
           path: |
@@ -274,6 +275,7 @@ jobs:
           ccache -s | tee ccache-stats.txt
 
       - name: Trim Git history from cached West sources
+        if: steps.west-cache.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           # Keep zephyr/.git: west discovers the Zephyr west-command extension
