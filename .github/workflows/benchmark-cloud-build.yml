@@ -209,6 +209,16 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
 
+          if [ ! -e zephyr/.git ]; then
+            start=$(date +%s)
+            git -C zephyr init -q
+            git -C zephyr config user.name benchmark
+            git -C zephyr config user.email benchmark@example.invalid
+            git -C zephyr commit --allow-empty -q -m "cached source snapshot"
+            touch .benchmark-synthetic-git
+            mark zephyr_git_metadata_restore "$start"
+          fi
+
           if [ ! -f .benchmark-west-ready ]; then
             start=$(date +%s)
             [ -f .west/config ] || west init -l mambo
@@ -225,10 +235,10 @@ jobs:
           fi
 
           start=$(date +%s)
-          if [ -d zephyr/.git ]; then
+          if [ ! -f .benchmark-synthetic-git ]; then
             west zephyr-export
           else
-            echo "Slim restored source cache has no Git metadata; using direct CMake with ZEPHYR_BASE."
+            echo "Slim restored source cache uses synthetic Git metadata; using direct CMake with ZEPHYR_BASE."
           fi
           mark west_zephyr_export "$start"
 
@@ -252,7 +262,7 @@ jobs:
           set -euo pipefail
           echo "board=$BENCH_BOARD app=$BENCH_APP" | tee build-request.txt
           start=$(date +%s)
-          if [ -d zephyr/.git ]; then
+          if [ ! -f .benchmark-synthetic-git ]; then
             west build -b "$BENCH_BOARD" "mambo/$BENCH_APP" -d "$BUILD_DIR" -- \
               -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/hajimi/configs/sdk-extra-libs.conf" \
               -DCMAKE_C_COMPILER_LAUNCHER=ccache \
@@ -276,7 +286,7 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          if [ -d zephyr/.git ]; then
+          if [ ! -f .benchmark-synthetic-git ]; then
             west build -d "$BUILD_DIR" 2>&1 | tee rebuild-noop.log
           else
             cmake --build "$BUILD_DIR" 2>&1 | tee rebuild-noop.log
@@ -289,7 +299,7 @@ jobs:
           esac
           touch -c "$source_file"
           start=$(date +%s)
-          if [ -d zephyr/.git ]; then
+          if [ ! -f .benchmark-synthetic-git ]; then
             west build -d "$BUILD_DIR" 2>&1 | tee rebuild-one-file.log
           else
             cmake --build "$BUILD_DIR" 2>&1 | tee rebuild-one-file.log
