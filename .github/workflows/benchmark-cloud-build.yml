@@ -5,17 +5,11 @@ name: Benchmark Cloud Build (Experimental)
 # a GitHub-hosted runner and uploads timing/output diagnostics for comparison
 # with the browser-local compiler. It does not publish releases.
 on:
+  push:
+    branches:
+      - experiment/actions-cloud-build
   workflow_dispatch:
     inputs:
-      board:
-        description: Existing board id to benchmark
-        type: choice
-        required: true
-        default: robomaster_board_c
-        options:
-          - robomaster_board_c
-          - robomaster_board_a
-          - dm_mc02
       cache_namespace:
         description: Cache namespace; change it to force a cold ccache experiment
         type: string
@@ -38,9 +32,23 @@ env:
 
 jobs:
   native-west-build:
-    name: Native west build (${{ inputs.board }})
+    name: Native west build (${{ matrix.board }})
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - board: robomaster_board_c
+            app: samples/motor/dji_m3508_demo
+          - board: robomaster_board_a
+            app: samples/motor/dji_m3508_demo
+          - board: dm_mc02
+            app: samples/motor/dm_demo
+    env:
+      BENCH_BOARD: ${{ matrix.board }}
+      BENCH_APP: ${{ matrix.app }}
+      CACHE_NAMESPACE: ${{ inputs.cache_namespace || 'bench-v1' }}
     steps:
       - name: Checkout HAJIMI harness
         uses: actions/checkout@v4
@@ -101,9 +109,9 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ inputs.cache_namespace }}-${{ inputs.board }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-${{ env.CACHE_NAMESPACE }}-${{ env.BENCH_BOARD }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            ccache-${{ inputs.cache_namespace }}-${{ inputs.board }}-
+            ccache-${{ env.CACHE_NAMESPACE }}-${{ env.BENCH_BOARD }}-
 
       - name: Initialize West workspace and install ARM Zephyr SDK
         env:
@@ -126,18 +134,11 @@ jobs:
           ccache -p | grep -E 'cache_dir|base_dir|hash_dir|compiler_check|max_size' || true
 
       - name: Build existing board with native west
-        env:
-          BOARD: ${{ inputs.board }}
         run: |
           set -euo pipefail
-          case "$BOARD" in
-            robomaster_board_c|robomaster_board_a) app="samples/motor/dji_m3508_demo" ;;
-            dm_mc02) app="samples/motor/dm_demo" ;;
-            *) echo "unsupported board: $BOARD"; exit 1 ;;
-          esac
-          echo "board=$BOARD app=$app" | tee build-request.txt
+          echo "board=$BENCH_BOARD app=$BENCH_APP" | tee build-request.txt
           start=$(date +%s)
-          west build -b "$BOARD" "mambo/$app" -d "$BUILD_DIR" -- \
+          west build -b "$BENCH_BOARD" "mambo/$BENCH_APP" -d "$BUILD_DIR" -- \
             -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/hajimi/configs/sdk-extra-libs.conf" \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee native-build.log
@@ -173,7 +174,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: benchmark-${{ inputs.board }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: benchmark-${{ env.BENCH_BOARD }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/benchmark-output
           retention-days: 7
           if-no-files-found: warn
@@ -183,4 +184,4 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.CCACHE_DIR }}
-          key: ccache-${{ inputs.cache_namespace }}-${{ inputs.board }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ccache-${{ env.CACHE_NAMESPACE }}-${{ env.BENCH_BOARD }}-${{ github.run_id }}-${{ github.run_attempt }}
