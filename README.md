@@ -103,10 +103,10 @@
 
 | 方向 | 说明 |
 | :--- | :--- |
-| **动态板卡注册** | 消除代码中写死的 3 块板卡 ID，改为由 Board SDK `manifest.json` 驱动（显示名、MCU、默认烧录器、内存分区），新增板卡零代码改动 |
-| **ESP32 RISC-V（Phase 1 / 2）** | ESP32-C6 / C3 编译 + Type-C WebSerial 烧录 + 串口波形；再补齐内置 USB-JTAG + RISC-V Debug Spec + GDB 调试闭环 |
-| **Mech Studio** | 面向机械同学的零代码调车模式：选型 / 手转绑定电机、现场秒编真实驱动、可视化操控卡片、示教软限位与五重安全护栏，并可导出 `.overlay` 给电控 |
-| **Blockly 动作编排** | 积木式机构动作时序：浏览器实时执行，或一键生成 Mambo C 代码秒编脱机运行 |
+| **[浏览器内 west/Zephyr 完整工作流](https://github.com/CaptainKAZ/hajimi/issues/33)** | 把 HAJIMI 从“预导出 SDK 的末端 app 编译”升级为浏览器内尽量完整的 west/Zephyr 工作流：运行真实 west/CMake/Ninja/Python/LLVM 等上游工具，覆盖 Kconfig/DTS、生成脚本、module、snippet、sysbuild 和源码驱动的新板上首次全编。动态板卡是其中一个结果；缓存只做加速，不要求机器码字节一致 |
+| **[ESP32 支持](https://github.com/CaptainKAZ/hajimi/issues/34)** | 独立架构主题：基于统一的浏览器构建运行时支持 ESP32 系列的编译、烧录、串口与调试能力；架构路线、分阶段范围和验收标准统一在该 Roadmap Issue 内维护 |
+| **[Mech Studio](https://github.com/CaptainKAZ/hajimi/issues/36)** | 面向机械同学的零代码调车模式：选型 / 手转绑定电机、现场秒编真实驱动、可视化操控卡片、示教软限位与五重安全护栏，并可导出 `.overlay` 给电控 |
+| **[Blockly 动作编排](https://github.com/CaptainKAZ/hajimi/issues/37)** | 积木式机构动作时序：浏览器实时执行，或一键生成 Mambo C 代码秒编脱机运行 |
 
 明确不做：内嵌 90 MB `clangd.wasm`、云端编译后端与账号体系、浏览器内重型 Git GUI、绕过硬件安全护栏的电机使能。
 
