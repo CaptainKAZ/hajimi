@@ -209,19 +209,6 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
 
-          # The slim v2 cache drops .git directories. West still needs to
-          # discover Zephyr's west-command extension through a Git repository;
-          # recreate a tiny synthetic metadata-only repository after restore.
-          # The source tree itself remains the exact pinned snapshot.
-          if [ ! -e zephyr/.git ]; then
-            start=$(date +%s)
-            git -C zephyr init -q
-            git -C zephyr config user.name benchmark
-            git -C zephyr config user.email benchmark@example.invalid
-            git -C zephyr commit --allow-empty -q -m "cached source snapshot"
-            mark zephyr_git_metadata_restore "$start"
-          fi
-
           if [ ! -f .benchmark-west-ready ]; then
             start=$(date +%s)
             [ -f .west/config ] || west init -l mambo
@@ -238,7 +225,11 @@ jobs:
           fi
 
           start=$(date +%s)
-          west zephyr-export
+          if [ -d zephyr/.git ]; then
+            west zephyr-export
+          else
+            echo "Slim restored source cache has no Git metadata; using direct CMake with ZEPHYR_BASE."
+          fi
           mark west_zephyr_export "$start"
 
           start=$(date +%s)
@@ -261,10 +252,22 @@ jobs:
           set -euo pipefail
           echo "board=$BENCH_BOARD app=$BENCH_APP" | tee build-request.txt
           start=$(date +%s)
-          west build -b "$BENCH_BOARD" "mambo/$BENCH_APP" -d "$BUILD_DIR" -- \
-            -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/hajimi/configs/sdk-extra-libs.conf" \
-            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee native-build.log
+          if [ -d zephyr/.git ]; then
+            west build -b "$BENCH_BOARD" "mambo/$BENCH_APP" -d "$BUILD_DIR" -- \
+              -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/hajimi/configs/sdk-extra-libs.conf" \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee native-build.log
+          else
+            export ZEPHYR_BASE="$GITHUB_WORKSPACE/zephyr"
+            export ZEPHYR_TOOLCHAIN_VARIANT=zephyr
+            cmake -B "$BUILD_DIR" -GNinja -S "mambo/$BENCH_APP" \
+              -DBOARD="$BENCH_BOARD" \
+              -DEXTRA_CONF_FILE="$GITHUB_WORKSPACE/hajimi/configs/sdk-extra-libs.conf" \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+              -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+              -DZEPHYR_BASE="$ZEPHYR_BASE" 2>&1 | tee native-build.log
+            cmake --build "$BUILD_DIR" 2>&1 | tee -a native-build.log
+          fi
           end=$(date +%s)
           echo -e "native_build_from_clean_checkout\t$((end-start))" | tee -a "$RUNNER_TEMP/timings.tsv"
           ls -l "$BUILD_DIR/zephyr/zephyr.elf" "$BUILD_DIR/zephyr/zephyr.bin"
@@ -273,7 +276,11 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          west build -d "$BUILD_DIR" 2>&1 | tee rebuild-noop.log
+          if [ -d zephyr/.git ]; then
+            west build -d "$BUILD_DIR" 2>&1 | tee rebuild-noop.log
+          else
+            cmake --build "$BUILD_DIR" 2>&1 | tee rebuild-noop.log
+          fi
           echo -e "same_run_noop_rebuild\t$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.tsv"
 
           case "$BENCH_APP" in
@@ -282,7 +289,11 @@ jobs:
           esac
           touch -c "$source_file"
           start=$(date +%s)
-          west build -d "$BUILD_DIR" 2>&1 | tee rebuild-one-file.log
+          if [ -d zephyr/.git ]; then
+            west build -d "$BUILD_DIR" 2>&1 | tee rebuild-one-file.log
+          else
+            cmake --build "$BUILD_DIR" 2>&1 | tee rebuild-one-file.log
+          fi
           echo -e "same_run_touch_one_file_rebuild\t$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.tsv"
           ccache -s | tee ccache-stats.txt
 
@@ -304,7 +315,7 @@ jobs:
           after_kb=$(du -sk "${existing[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
           set -o pipefail
           {
-            echo "zephyr_git_kept_kb=$(du -sk zephyr/.git 2>/dev/null | awk '{print $1}')"
+            echo "zephyr_git_kept_kb=$({ du -sk zephyr/.git 2>/dev/null || true; } | awk '{print $1}')"
             echo "git_entries_removed=$before_count"
             echo "module_sources_before_kb=$before_kb"
             echo "module_sources_after_kb=$after_kb"
