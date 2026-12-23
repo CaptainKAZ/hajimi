@@ -295,7 +295,8 @@ jobs:
           # manifest behavior, but discard unrelated history and stale refs.
           zephyr_head=$(git -C zephyr rev-parse HEAD)
           zephyr_git_before_kb=$({ du -sk zephyr/.git 2>/dev/null || true; } | awk '{print $1}')
-          git -C zephyr fetch --quiet --depth=1 origin "$zephyr_head"
+          git -C zephyr fetch --quiet --depth=1 \
+            https://github.com/zephyrproject-rtos/zephyr.git "$zephyr_head"
           set +o pipefail
           git -C zephyr for-each-ref --format='delete %(refname)' \
             refs/tags refs/remotes refs/west refs/notes refs/stash \
