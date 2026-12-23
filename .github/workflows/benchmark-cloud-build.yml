@@ -177,9 +177,9 @@ jobs:
             modules
             bootloader
             tools
-          key: benchmark-west-v3-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
+          key: benchmark-west-v4-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
           restore-keys: |
-            benchmark-west-v3-${{ runner.os }}-
+            benchmark-west-v4-${{ runner.os }}-
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
@@ -212,7 +212,7 @@ jobs:
           if [ ! -f .benchmark-west-ready ]; then
             start=$(date +%s)
             [ -f .west/config ] || west init -l mambo
-            west update
+            west update --fetch-opt=--depth=1
             touch .benchmark-west-ready
             mark west_init_update "$start"
           fi
