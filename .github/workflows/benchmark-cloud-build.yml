@@ -177,9 +177,9 @@ jobs:
             modules
             bootloader
             tools
-          key: benchmark-west-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
+          key: benchmark-west-v2-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
           restore-keys: |
-            benchmark-west-${{ runner.os }}-
+            benchmark-west-v2-${{ runner.os }}-
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
@@ -273,13 +273,27 @@ jobs:
           echo -e "same_run_touch_one_file_rebuild\t$(( $(date +%s) - start ))" | tee -a "$RUNNER_TEMP/timings.tsv"
           ccache -s | tee ccache-stats.txt
 
+      - name: Trim Git history from cached West sources
+        run: |
+          set -euo pipefail
+          paths=(.west zephyr modules bootloader tools)
+          before_kb=$(du -sk "${paths[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+          before_count=$(find "${paths[@]}" -name .git 2>/dev/null | wc -l)
+          find "${paths[@]}" -name .git -prune -exec rm -rf {} + 2>/dev/null || true
+          after_kb=$(du -sk "${paths[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+          {
+            echo "git_entries_removed=$before_count"
+            echo "west_sources_before_kb=$before_kb"
+            echo "west_sources_after_kb=$after_kb"
+          } | tee source-sizes.txt
+
       - name: Collect benchmark outputs
         if: always()
         run: |
           out="$RUNNER_TEMP/benchmark-output"
           mkdir -p "$out"
           cp -f "$RUNNER_TEMP/timings.tsv" "$out/" 2>/dev/null || true
-          for f in host-tools.txt build-request.txt native-build.log rebuild-noop.log rebuild-one-file.log ccache-stats.txt; do
+          for f in host-tools.txt build-request.txt native-build.log rebuild-noop.log rebuild-one-file.log ccache-stats.txt source-sizes.txt; do
             [ -f "$f" ] && cp -f "$f" "$out/" || true
           done
           for f in zephyr.elf zephyr.bin zephyr.map .config; do
