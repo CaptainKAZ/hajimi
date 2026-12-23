@@ -277,10 +277,16 @@ jobs:
         run: |
           set -euo pipefail
           paths=(.west zephyr modules bootloader tools)
-          before_kb=$(du -sk "${paths[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
-          before_count=$(find "${paths[@]}" -name .git 2>/dev/null | wc -l)
-          find "${paths[@]}" -name .git -prune -exec rm -rf {} + 2>/dev/null || true
-          after_kb=$(du -sk "${paths[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+          existing=()
+          for path in "${paths[@]}"; do
+            [ -e "$path" ] && existing+=("$path")
+          done
+          set +o pipefail
+          before_kb=$(du -sk "${existing[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+          before_count=$(find "${existing[@]}" -name .git 2>/dev/null | wc -l)
+          find "${existing[@]}" -name .git -prune -exec rm -rf {} + 2>/dev/null || true
+          after_kb=$(du -sk "${existing[@]}" 2>/dev/null | awk '{sum += $1} END {print sum + 0}')
+          set -o pipefail
           {
             echo "git_entries_removed=$before_count"
             echo "west_sources_before_kb=$before_kb"
