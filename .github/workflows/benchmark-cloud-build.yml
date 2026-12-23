@@ -177,9 +177,9 @@ jobs:
             modules
             bootloader
             tools
-          key: benchmark-west-v4-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
+          key: benchmark-west-v2-${{ runner.os }}-${{ hashFiles('mambo/west.yml') }}
           restore-keys: |
-            benchmark-west-v4-${{ runner.os }}-
+            benchmark-west-v2-${{ runner.os }}-
 
       - name: Restore ccache
         uses: actions/cache/restore@v4
@@ -209,10 +209,23 @@ jobs:
           echo "$GITHUB_WORKSPACE/.venv/bin" >> "$GITHUB_PATH"
           export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
 
+          # The slim v2 cache drops .git directories. West still needs to
+          # discover Zephyr's west-command extension through a Git repository;
+          # recreate a tiny synthetic metadata-only repository after restore.
+          # The source tree itself remains the exact pinned snapshot.
+          if [ ! -e zephyr/.git ]; then
+            start=$(date +%s)
+            git -C zephyr init -q
+            git -C zephyr config user.name benchmark
+            git -C zephyr config user.email benchmark@example.invalid
+            git -C zephyr commit --allow-empty -q -m "cached source snapshot"
+            mark zephyr_git_metadata_restore "$start"
+          fi
+
           if [ ! -f .benchmark-west-ready ]; then
             start=$(date +%s)
             [ -f .west/config ] || west init -l mambo
-            west update --fetch-opt=--depth=1
+            west update
             touch .benchmark-west-ready
             mark west_init_update "$start"
           fi
