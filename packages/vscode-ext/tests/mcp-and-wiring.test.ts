@@ -1444,6 +1444,46 @@ test('12. 启动挂载竞态: 恢复的 SDK 标签页等待 Overlay 挂载完成
   assert.doesNotMatch(fsSrc, /'zephyr\/'|'modules\/'|'sdk\/generated'/, 'hajimi-fs-provider.ts 不应写死覆盖层目录名');
 });
 
+test('工作区种子批量写入，重复加载跳过未变文件并保留本地编辑', async () => {
+  const harness = createVscodeHarness();
+  const { MamboFsProvider } = loadBundledModule<typeof import('../src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
+    harness.mockVscode
+  );
+  const workspace = new MamboFsProvider();
+  const batches: string[][] = [];
+  const db = {
+    transaction() {
+      const paths: string[] = [];
+      batches.push(paths);
+      const tx = {
+        objectStore: () => ({ put: (record: { path: string }) => paths.push(record.path) }),
+        oncomplete: () => {},
+      };
+      queueMicrotask(() => tx.oncomplete());
+      return tx;
+    },
+  };
+  Object.assign(workspace, { db });
+  const seed = {
+    'main.c': { content: 'original', sha: 'v1' },
+    'app.conf': { content: 'CONFIG_LOG=y', sha: 'config' },
+  };
+  await workspace.applySeedEntries(seed);
+  assert.deepEqual(batches, [['main.c', 'app.conf']]);
+  await workspace.applySeedEntries(seed);
+  assert.equal(batches.length, 1);
+  await workspace.writeTextFile('main.c', 'local');
+  const report = await workspace.applySeedEntries({
+    'main.c': { content: 'upstream', sha: 'v2' },
+    'app.conf': 'CONFIG_LOG=n',
+  });
+  assert.deepEqual(report.conflicts, [{ path: 'main.c', baseSha: 'v1', seedSha: 'v2' }]);
+  assert.equal(workspace.readTextFile('main.c'), 'local');
+  assert.equal(workspace.readTextFile('app.conf'), 'CONFIG_LOG=n');
+  assert.deepEqual(batches.at(-1), ['app.conf']);
+});
+
 const WEBVIEW_TARGETS: Array<[string, string]> = [
   ['sidebar-view.ts', 'MamboSidebarViewProvider'],
   ['build-analyzer-view.ts', 'MamboBuildAnalyzerPanel'],

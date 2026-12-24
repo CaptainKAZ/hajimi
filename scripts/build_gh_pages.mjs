@@ -1316,7 +1316,8 @@ function buildWorkspaceSeed(repoRoot, outFile, siteCommit) {
   walk(rootResolved);
   const sorted = {};
   for (const key of Object.keys(files).sort()) {
-    sorted[key] = files[key];
+    const content = files[key];
+    sorted[key] = { content, sha: sha256Buffer(Buffer.from(content, 'utf8')) };
   }
 
   const seed = {
@@ -1437,6 +1438,9 @@ ${AI_AGENT_DISCOVERY_HEAD_TAGS}
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./out/vs/workbench/workbench.web.main.internal.css" />
+  <link rel="modulepreload" href="./out/vs/workbench/workbench.web.main.internal.js" />
+  <link rel="preload" href="./extensions/${mamboDir}/dist/web/extension.js" as="fetch" crossorigin fetchpriority="low" />
+  <link rel="preload" href="./assets/workspace-seed.json.gz" as="fetch" crossorigin fetchpriority="low" />
   <style>
     html, body {
       margin: 0;

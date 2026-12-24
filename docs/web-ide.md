@@ -178,6 +178,8 @@ flowchart LR
 
 首次访问时，Web IDE 自动加载同源种子包 `assets/workspace-seed.json.gz`（由当前仓库 commit 生成，自动排除 `.git`、`build`、`node_modules` 与产物目录）。
 
+独立网页会提前请求工作台模块、HAJIMI 扩展和工作区种子包。扩展启动时并行读取种子包与 IndexedDB，等本地修改恢复后再合并。新种子包在构建时为每个文件计算 SHA-256，重复打开时跳过基线相同的文件，新增和更新的文件用一次事务写入。旧版纯文本种子包仍在加载时计算哈希。
+
 在支持 File System Access API 的桌面端 Chrome / Edge 中，点击左侧 **`Control Panel`** 顶部的 **`本地目录`** 按钮（页面顶部会弹出授权确认条，点击即可触发系统目录选择器），即可直接挂载本地 Mambo 仓库：
 - 所有源码修改即时写回磁盘，与本地 Git / VS Code 桌面版无缝协作；
 - 仅在内存中维护构建缓存与临时产物，不污染源码树。
