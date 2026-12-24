@@ -143,11 +143,27 @@ export function dispatch(request, fs, probeRoots, python) {
     const id = /\/CMakeFiles\/[\d.]+\/CompilerId(C|CXX)$/.test(cwd);
     const inputs = tree(fs, query || id ? '/work/clang-res' : '/work');
     if (id) tree(fs, cwd, inputs);
-    if (argv.includes('--print-libgcc-file-name'))
+    if (argv.includes('--print-libgcc-file-name')) {
       tree(fs, '/work/gcc', inputs);
+      const abi = argv
+        .filter((a) => a.startsWith('-mfloat-abi='))
+        .at(-1)
+        ?.split('=')[1];
+      const multilib =
+        abi !== 'soft' && argv.includes('-mfpu=fpv5-d16') ? 'dp-' + abi : abi;
+      if (multilib && multilib !== 'hard') {
+        const path = '/work/gcc/' + multilib + '/';
+        if (!inputs[path + 'libgcc.a'])
+          throw Error('Missing ' + abi + ' runtime. Run pack-family.py');
+        request = {
+          ...request,
+          argv: argv.map((a) => (a === '-B/work/gcc/' ? '-B' + path : a)),
+        };
+      }
+    }
     if (!query && !id) tree(fs, '/usr/share', inputs);
     return import('./arm.js').then(async ({ arm }) => {
-      const result = await arm(tool, argv.slice(1), cwd, inputs, {
+      const result = await arm(tool, request.argv.slice(1), cwd, inputs, {
         board: true,
       });
       if (clangVersion && result.code === 0) clangVersions.set(fs, result);

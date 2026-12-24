@@ -99,7 +99,7 @@ export async function arm(tool, args, cwd, files, mount) {
       const path = key.replace(/^\//, '');
       if (path.startsWith('usr/') || local[path]) continue;
       if (!path.startsWith('work/')) outputs[cwd + '/' + path] = b;
-      else if (!files['/' + path]) outputs['/' + path] = b;
+      else if (outputPaths || !files['/' + path]) outputs['/' + path] = b;
     }
     console.log(
       'LAB llvm',

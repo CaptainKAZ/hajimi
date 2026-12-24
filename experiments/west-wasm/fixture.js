@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 self.onmessage = async ({ data }) => {
   try {
+    let board;
+    if (data.startsWith('board/')) {
+      board = data.slice('board/'.length);
+      data = 'board-full-8-export';
+    }
     const exporting = data === 'board-full-8-export';
     if (exporting) data = 'board-full-8';
     if (
@@ -20,7 +25,7 @@ self.onmessage = async ({ data }) => {
     const jobs = Number(data.match(/^board-full-(\d+)$/)?.[1] ?? 1);
     const full = jobs > 1 || data === 'board-full';
     const { test } = await import('./' + (full ? 'board-c' : data) + '.js');
-    const result = await test(full, jobs, exporting);
+    const result = await test(full, jobs, exporting, { board });
     self.postMessage({
       isolated: crossOriginIsolated,
       fixture: data,

@@ -38,7 +38,9 @@ self.onmessage = async ({
       );
     const { loadPyodide } = await import('./py/pyodide.mjs');
     if (!interpreter) {
-      const py = (interpreter = await loadPyodide({ indexURL: '/py/' }));
+      const py = (interpreter = await loadPyodide({
+        indexURL: new URL('./py/', import.meta.url).href,
+      }));
       if (persistent) {
         // Load Pyodide's matching libyaml extension before the pure-Python fallback.
         await py.loadPackage('pyyaml');

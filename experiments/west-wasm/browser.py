@@ -25,7 +25,7 @@ with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as server, sync_pl
     page.goto(url+('?' + sys.argv[2] if len(sys.argv)>2 and sys.argv[2]!='coi' else ''))
     result=page.evaluate('async name=>{let m=await import("./"+name+".js");return await m.test()}',sys.argv[1])
     assert result["isolated"] == ("coi" in sys.argv)
-    if sys.argv[2:3] == ['board-full-8-export']:
+    if len(sys.argv)>2 and (sys.argv[2] == 'board-full-8-export' or sys.argv[2].startswith('board/')):
         artifacts = result['result'].pop('artifacts')
         output = Path('firmware')
         output.mkdir(exist_ok=False)

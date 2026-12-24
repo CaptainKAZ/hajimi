@@ -3,41 +3,89 @@ import { cmake, llvmTools } from './process-host.js';
 import { ninja } from './ninja.js';
 import { pythonSession } from './python-session.js';
 import { llvmModule } from './arm.js';
-export async function test(full = false, jobs = 1, exporting = false) {
+export async function test(
+  full = false,
+  jobs = 1,
+  exporting = false,
+  project = {},
+) {
   const python = jobs > 1 ? pythonSession() : undefined;
   // Fetch and compile alongside source loading. arm() awaits the same promise.
   if (python) llvmModule().catch(() => {});
   try {
-    return await build(full, jobs, python, exporting);
+    return await build(full, jobs, python, exporting, project);
   } finally {
     python?.close();
   }
 }
-async function build(full, jobs, python, exporting) {
-  let src = await (await fetch('zeph.json')).json();
+async function configure(jobs, python, project) {
+  const board = project.board ?? 'robomaster_board_c';
+  const family = board !== 'robomaster_board_c' || project.family;
+  const boards = family ? await (await fetch('./boards.json')).json() : {};
+  if (family && !Object.hasOwn(boards, board))
+    throw Error('Unsupported board: ' + board);
+  async function readPack(name) {
+    const response = await fetch(name + (project.compressed ? '.gz' : ''));
+    if (!response.ok) throw Error('Missing Board SDK pack ' + name);
+    if (!project.compressed) return response.json();
+    return new Response(
+      response.body.pipeThrough(new DecompressionStream('gzip')),
+    ).json();
+  }
+  const [src, overlay] = await Promise.all([
+    readPack('zeph.json'),
+    family
+      ? readPack(
+          boards[board].startsWith('stm32h7') ? 'h7.json' : 'family.json',
+        )
+      : undefined,
+  ]);
+  Object.assign(src, overlay);
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
     'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)\nlist(APPEND TOOLCHAIN_C_FLAGS --rtlib=libgcc -B/work/gcc/)';
   src['/work/archives.cmake'] =
     'set(CMAKE_C_CREATE_STATIC_LIBRARY "/usr/bin/llvm-ar rcs <TARGET> <OBJECTS>")';
+  if (project.files) {
+    for (const [path, text] of Object.entries(project.files))
+      src[project.root + '/' + path] = text;
+    for (const [path, text] of Object.entries(project.overrides || {}))
+      src['/work/' + path] = text;
+  }
   const encoder = new TextEncoder();
   const input = Object.fromEntries(
     Object.entries(src).map(([p, s]) => [
       p,
       typeof s === 'string'
         ? encoder.encode(s)
-        : Uint8Array.from(atob(s.base64), (c) => c.charCodeAt(0)),
+        : Uint8Array.fromBase64
+          ? Uint8Array.fromBase64(s.base64)
+          : Uint8Array.from(atob(s.base64), (c) => c.charCodeAt(0)),
     ]),
   );
+  const finish = async (r) => {
+    const modules = await (await fetch('modules.json')).json();
+    for (const [path, text] of Object.entries(modules))
+      r.files[path] = encoder.encode(text);
+    for (const name of ['cmake', 'ninja', 'python3', 'python', ...llvmTools])
+      r.files['/usr/bin/' + name] = new Uint8Array();
+    return r;
+  };
+  if (project.snapshot) {
+    const r = await finish({ files: input, dirs: project.dirs });
+    return { r, plan: project.plan };
+  }
   let r = await cmake(
     [
       '-S',
-      '/work/zephyr/samples/hello_world',
+      project.root ?? '/work/zephyr/samples/hello_world',
       '-B',
       '/work/build',
       '-G',
       'Ninja',
       '-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja',
-      '-DBOARD=robomaster_board_c',
+      '-DBOARD=' + board,
+      ...(project.files ? ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'] : []),
+      ...(project.flags ?? []),
       '-DGEN_KOBJECT_LIST=/work/zephyr/scripts/build/gen_kobject_list.py',
       '-DZEPHYR_TOOLCHAIN_VARIANT=hajimi',
       '-DZEPHYR_MODULES=/work/modules/hal/cmsis;/work/modules/hal/cmsis_6;/work/modules/lib/cmsis-dsp;/work/modules/hal/st;/work/modules/hal/stm32;/work/modules/debug/segger;/work/modules/lib/picolibc',
@@ -85,23 +133,29 @@ async function build(full, jobs, python, exporting) {
     Object.values(generated).includes(0) ||
     !r.files['/work/build/build.ninja']?.length
   ) {
-    throw Error('Board C configure failed: ' + r.stderr.slice(-3500));
+    throw Error(
+      board + ' configure failed: ' + (python?.lastError || '') + '\n' + r.stderr.slice(-3500),
+    );
   }
   const graph = r.files['/work/build/build.ninja'];
   if (new TextDecoder().decode(graph).includes('-NOTFOUND'))
     throw Error('Unresolved dependency in Ninja graph');
-  const modules = await (await fetch('modules.json')).json();
-  for (const [path, text] of Object.entries(modules))
-    r.files[path] = encoder.encode(text);
-  for (const name of ['cmake', 'ninja', 'python3', 'python', ...llvmTools])
-    r.files['/usr/bin/' + name] = new Uint8Array();
-  const plan = await ninja(
-    ['ninja', '-n', '-j1'],
-    [],
-    '/work/build',
-    r.files,
-    r.dirs,
-  );
+  return { r: await finish(r), generated, graph };
+}
+export async function build(full, jobs, python, exporting, project = {}) {
+  const configured =
+    project.previous ?? (await configure(jobs, python, project));
+  const { generated, graph } = configured;
+  const r = { files: { ...configured.r.files }, dirs: [...configured.r.dirs] };
+  if (project.previous) {
+    for (const [path, text] of Object.entries(project.files)) {
+      if (project.changed.has(path))
+        r.files[project.root + '/' + path] = new TextEncoder().encode(text);
+    }
+  }
+  const plan =
+    configured.plan ??
+    (await ninja(['ninja', '-n', '-j1'], [], '/work/build', r.files, r.dirs));
   if (
     plan.code ||
     plan.stdout.includes('Re-running CMake') ||
@@ -113,6 +167,12 @@ async function build(full, jobs, python, exporting) {
   const targets = ['setjmp.S.obj', 'aeabi_memset.c.obj'].map(
     (name) => objectRoot + name,
   );
+  if (project.snapshot)
+    project.cache.restore(
+      project.snapshot,
+      r.files,
+      new Set([...project.changed].map((path) => project.root + '/' + path)),
+    );
   const built = await ninja(
     ['ninja', '-j' + jobs, ...(full ? [] : targets)],
     [],
@@ -120,9 +180,11 @@ async function build(full, jobs, python, exporting) {
     r.files,
     r.dirs,
     python,
+    false,
+    project.cache,
   );
-  if (built.code) throw Error(built.stderr + built.stdout.slice(-700));
-  const objects = targets.map((target) => {
+  if (built.code) throw Error(built.stderr + built.stdout.slice(-3000));
+  const objects = (project.files ? [] : targets).map((target) => {
     const bytes = built.files['/work/build/' + target];
     if (!bytes || bytes.length < 52) throw Error('Missing object ' + target);
     const elf = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -167,6 +229,57 @@ async function build(full, jobs, python, exporting) {
       !(vectors.getUint32(4, true) & 1)
     )
       throw Error('Invalid ARM firmware or reset vector');
+  }
+  if (project.files) {
+    const outputs = {};
+    for (const name of [
+      'zephyr.elf',
+      'zephyr.bin',
+      'zephyr.hex',
+      'zephyr.stat',
+      'zephyr.dts',
+      '.config',
+      'zephyr_final.map',
+      'include/generated/zephyr/autoconf.h',
+      'include/generated/zephyr/devicetree_generated.h',
+    ]) {
+      const path = 'build/zephyr/' + name;
+      if (built.files['/work/' + path])
+        outputs[path] = built.files['/work/' + path];
+    }
+    for (const path of [
+      'build/compile_commands.json',
+      'build/zephyr/zephyr.map',
+    ]) {
+      if (built.files['/work/' + path])
+        outputs[path] = built.files['/work/' + path];
+    }
+    if (outputs['build/zephyr/zephyr_final.map'])
+      outputs['build/zephyr/zephyr.map'] =
+        outputs['build/zephyr/zephyr_final.map'];
+    outputs['build/build.log'] = new TextEncoder().encode(
+      built.stdout + built.stderr,
+    );
+    return {
+      configured: {
+        r: {
+          files: project.previous
+            ? {
+                ...configured.r.files,
+                ...Object.fromEntries(
+                  [...project.changed].map((path) => [
+                    project.root + '/' + path,
+                    r.files[project.root + '/' + path],
+                  ]),
+                ),
+              }
+            : configured.r.files,
+          dirs: configured.r.dirs,
+        },
+        plan: { code: 0, stdout: plan.stdout },
+      },
+      outputs,
+    };
   }
   return {
     ...(exporting ? { artifacts } : {}),

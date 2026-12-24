@@ -1,6 +1,6 @@
 # 浏览器 west / CMake 构建实验（#33）
 
-本目录是独立的 Chromium 回归实验。没有接入 HAJIMI 的生产编译路径。仅在可信的源码、工具和本地测试环境运行。实验目录和服务包含源码，不要将其作为公开静态站点部署。
+本目录包含 Chromium 回归实验及可选的 IDE 编译 Worker。默认构建不携带实验资产。仅在可信的源码、工具和本地测试环境运行。实验目录和服务包含源码，不要将其作为公开静态站点部署。
 
 ## Linux x86-64 / WSL2 复现
 
@@ -49,7 +49,7 @@ python3 "$SRC/pack-board-c.py"
 
 普通页面 Chromium 147、JSPI、无跨源隔离，从空目录单路构建 Board C 的 hello_world。一次实测从 Worker 收到任务到返回结果用时 558.901 秒，包含回环服务读取源码包、配置、预演及执行 Ninja 默认目标。CMake 报告配置 383.2 秒、生成 2.6 秒。Ninja 实际执行 1,129 步，生成 ELF（1,010,732 字节）、BIN（51,332 字节）、HEX 和 readelf 报告。检查 ARM 对象类型、ELF 头、入口与复位向量的 Thumb 位。产物仅在内存中验证，未上板。当前 Clang 对部分编译动作报告未使用的运行库选择参数，LLD 对符号表等节报告放置警告。
 
-只使用工具链中的 ARM GCC 运行库。Picolibc、内核和应用都从源码编译。没有加载预制 Board SDK、构建目录或本机编译服务。只验证这个板卡和用例，尚未验证完整 west build 入口、其他板卡或与原生固件行为等价。
+只使用工具链中的 ARM GCC 运行库。Picolibc、内核和应用都从源码编译。没有加载预制 Board SDK、构建目录或本机编译服务。本节计时针对 Board C。尚未验证完整 west build 入口或与原生固件行为等价。
 
 ## 导出与启动验证
 
@@ -120,3 +120,57 @@ Ryzen 7 9800X3D，WSL2，Chromium 147，普通页面，无跨源隔离，`board-
 同一工程以浏览器全编中位数除以本机八核全编中位数，要求不超过 3。原生用 GCC，浏览器用 Clang，结果衡量两套构建流程的端到端差异。
 
 Board C 的 hello_world 目标为浏览器 **冷构建中位数低于 40 秒**。每轮启动新 Chromium，从空构建目录开始。计时从入口 Worker 收到请求开始，到验证 ELF、BIN、HEX 和 stat 并计算 BIN 摘要结束。包含从回环服务加载源码和工具、启动子 Worker、配置、生成、预演、编译、链接和后处理。浏览器启动、入口 Worker 创建及首次准备工具包另计。没有使用预生成配置或编译对象。Mambo template 尚未在浏览器上验证。
+
+## 可选的 IDE 集成和增量回归
+
+完成上面的 Board C 打包后，保持同一工作目录和环境变量。需要 PyYAML。打包器按 board.yml 收集 ST 的单 SoC F4 候选和 Mambo 的单 SoC F4/H7 候选。候选列表不能保证每种外设、DTS、HAL 和 ABI 都有完整依赖。导出用例需要空的 firmware 输出目录。
+
+```bash
+python3 "$SRC/pack-family.py"
+"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board/dm_mc02 plain
+"$BROWSER_PYTHON" -u "$SRC/browser.py" hot-test plain
+# ASSETS 是传给 build_gh_pages.mjs 的资产根目录。west-wasm 子目录应不存在。
+python3 "$SRC/stage-sdk.py" "$ASSETS"
+```
+
+stage-sdk.py 只复制列出的运行时和仓库脚本。源码按基础包和 SoC 扩展包压缩。Pages 将 west-wasm 计入完整 SDK，生成文件摘要。仅在可信的本地测试站点使用，发布前须检查工具、源码及运行库的来源和再分发许可。无需 COI，需要支持 JSPI 的浏览器。未打包、调试、跟踪、预演、自定义优化和外部仓库仍使用原路径。进入新路径后的编译错误直接返回。
+
+默认适配器把应用文件、额外配置、overlay 和 SDK 修改发送到独立 Worker。首次全编在浏览器里从源码编译 Picolibc，Board C 的 1,090 个对象中有 955 个来自 Picolibc。预热来自同一构建图的上次成功结果，避免按源码路径混用旧 SDK 预制对象。持久化位置为当前站点 IndexedDB 的 hajimi-ninja，按板卡和应用保存最近一次成功的应用源文件、覆盖内容、构建目录、依赖路径和产物。清除资产缓存时一并删除。浏览器禁用存储或配额不足时仍能在当前 Worker 内复用。
+
+- 资产清单摘要、板卡、应用、参数、SDK 覆盖、文件清单、头文件、配置、DTS 或 CMake 变化以及 pristine 都会重新配置。仅已有的 .c 或 .S 文件内容变化时才复用 Ninja 图。
+- 恢复 .ninja_log 和 .ninja_deps，按 Clang 的依赖文件移除受影响的对象。缺少可解析依赖的对象也会移除。WASI 时间戳不足以标记修改，强制更新链接脚本和依赖预链接 ELF 的中断表。每次成功后才更新快照。
+- hot-test 覆盖无改动、重启 Worker、错误恢复、强制全编的 BIN 逐字节对照、配置修改与 .config 校验。仅覆盖标准 Zephyr 应用，尚未支持任意读取源码内容的 CMake 配置逻辑或自定义生成器。
+
+### 适配器回归
+
+使用真实适配器和内存文件写回，替代 VS Code UI。将上面的 ASSETS 设为当前实验目录下的 www/assets，先完成 stage-sdk.py。在已安装工作区依赖的环境中执行以下命令。每轮启动一个新的浏览器，依次测全编、改 main.c 和原样再编，检查 BIN 标记、链接映射和编译数据库。
+
+```bash
+repo=$(cd "$SRC/../.." && pwd)
+echo 'module.exports = {}' > stub.cjs
+"$repo/node_modules/.bin/esbuild" "$repo/packages/vscode-ext/src/default-core-adapter.ts" \
+  --bundle --platform=browser --format=esm --alias:vscode="$PWD/stub.cjs" \
+  --alias:node:zlib="$repo/packages/vscode-ext/src/just-bash-stubs/node-zlib.ts" --outfile=www/adapter.js
+python3 - <<'PY'
+import hashlib, json
+from pathlib import Path
+root = Path("www/assets")
+hashes = {str(p.relative_to(root)): {"sha256": hashlib.sha256(p.read_bytes()).hexdigest()}
+          for p in (root / "west-wasm").rglob("*") if p.is_file()}
+(root / "assets-manifest.json").write_text(json.dumps({"fileHashes": hashes}))
+PY
+for board in robomaster_board_c robomaster_board_a dm_mc02; do
+  "$BROWSER_PYTHON" -u "$SRC/browser.py" adapter-test "$board"
+done
+"$BROWSER_PYTHON" -u "$SRC/browser.py" python-overlay-test
+```
+
+### 构建范围
+
+单镜像应用直接配置 CMake，运行 Ninja 默认目标直到生成固件。sysbuild 尚未打通。在隔离实验中用 Zephyr 的 share/sysbuild 作为顶层源码并传入 hello_world 的 APP_DIR，进入 ExternalZephyrProject_Cmake 后，子工程找不到 ZephyrConfig.cmake。仍需处理嵌套配置的路径和工具链传递、分镜像构建目录、依赖关系、domains.yaml 及多镜像产物。
+
+### 修改 Python 的生效范围
+
+完整工程由 board-c.js 调用 CMake 和 Ninja。CMake 可以查询 west.version 和 west topdir，IDE 没有调用 Zephyr 的 west build 命令入口。改 zephyr/scripts/west_commands/build.py 不会改变该入口的调度。west.js 只供独立小工程的 west build --cmake-only 探针使用。west 核心包来自 west.zip，更新它需要重新打包。
+
+Zephyr 生成脚本可以经 getSdkOverridesMap() 提供，例如 zephyr/scripts/dts/gen_edt.py。修改覆盖会让已有快照失效。python-overlay-test 同时为 build.py 和 gen_edt.py 注入不同的异常，确认适配器只报告后者，且没有写出固件。测试使用内存中的覆盖映射，未验证所有脚本都能通过文件树 UI 编辑。
