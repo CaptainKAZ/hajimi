@@ -29,9 +29,7 @@ export function hotObjects(previous = new Map()) {
           !inputs ||
           inputs.some(
             (p) =>
-              changed.has(p) ||
-              !files[p] ||
-              p === '/work/build/zephyr/isr_tables.c',
+              changed.has(p) || !files[p] || p.endsWith('/zephyr/isr_tables.c'),
           )
         ) {
           delete files[path];

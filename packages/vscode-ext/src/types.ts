@@ -19,6 +19,7 @@ export interface DeepLinkParams {
 }
 
 export interface BuildOptions {
+  sysbuild?: boolean;
   app: string;
   board: SupportedBoardId;
   pristine?: boolean;

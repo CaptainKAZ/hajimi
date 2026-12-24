@@ -133,7 +133,7 @@ python3 "$SRC/pack-family.py"
 python3 "$SRC/stage-sdk.py" "$ASSETS"
 ```
 
-stage-sdk.py 只复制列出的运行时和仓库脚本。源码按基础包和 SoC 扩展包压缩。Pages 将 west-wasm 计入完整 SDK，生成文件摘要。仅在可信的本地测试站点使用，发布前须检查工具、源码及运行库的来源和再分发许可。无需 COI，需要支持 JSPI 的浏览器。未打包、调试、跟踪、预演、自定义优化和外部仓库仍使用原路径。进入新路径后的编译错误直接返回。
+stage-sdk.py 只复制列出的运行时和仓库脚本。源码按基础包和 SoC 扩展包压缩。Pages 将 west-wasm 计入完整 SDK，生成文件摘要。Alpha 渠道在临时目录中按锁定的上游提交准备 SDK。仅使用可信工程和工具。无需 COI，需要支持 JSPI 的浏览器。未打包、调试、跟踪、预演、自定义优化和外部仓库仍使用原路径。进入新路径后的编译错误直接返回。
 
 默认适配器把应用文件、额外配置、overlay 和 SDK 修改发送到独立 Worker。首次全编在浏览器里从源码编译 Picolibc，Board C 的 1,090 个对象中有 955 个来自 Picolibc。预热来自同一构建图的上次成功结果，避免按源码路径混用旧 SDK 预制对象。持久化位置为当前站点 IndexedDB 的 hajimi-ninja，按板卡和应用保存最近一次成功的应用源文件、覆盖内容、构建目录、依赖路径和产物。清除资产缓存时一并删除。浏览器禁用存储或配额不足时仍能在当前 Worker 内复用。
 
@@ -163,14 +163,19 @@ for board in robomaster_board_c robomaster_board_a dm_mc02; do
   "$BROWSER_PYTHON" -u "$SRC/browser.py" adapter-test "$board"
 done
 "$BROWSER_PYTHON" -u "$SRC/browser.py" python-overlay-test
+"$BROWSER_PYTHON" -u "$SRC/browser.py" sysbuild-test
 ```
 
-### 构建范围
+### Python West 与 sysbuild
 
-单镜像应用直接配置 CMake，运行 Ninja 默认目标直到生成固件。sysbuild 尚未打通。在隔离实验中用 Zephyr 的 share/sysbuild 作为顶层源码并传入 hello_world 的 APP_DIR，进入 ExternalZephyrProject_Cmake 后，子工程找不到 ZephyrConfig.cmake。仍需处理嵌套配置的路径和工具链传递、分镜像构建目录、依赖关系、domains.yaml 及多镜像产物。
+在已装载实验 SDK 的 IDE 里执行 `west build -b robomaster_board_c demo`。带上 `--sysbuild` 会让上游 Python 命令选择 Zephyr 的 share/sysbuild 顶层项目。入口在 west-entry.js，Pyodide 运行 west.app.main，受限的 Popen 适配器处理版本查询、CMake 配置和 cmake --build。配置完成后让 West 读取 CMakeCache.txt 与 domains.yaml，构建阶段执行实际 Ninja 图。自定义 shell 命令和任意进程不在支持范围内。旧的独立小工程配置探针继续使用 west.js。
 
-### 修改 Python 的生效范围
+sysbuild-test.js 演示用 sysbuild.cmake 声明第二个 Zephyr 应用。顶层 Ninja 串行派发各镜像的嵌套构建，每个镜像内部并行。写回 build/domains.yaml 与 build/<镜像名>/ 下的编译数据库和固件。默认镜像也写回 build/zephyr/，供现有 IDE 使用。测试同时检查主、从镜像标记，修改从镜像后再次检查。验证范围是两个标准 Zephyr ARM 应用，未覆盖 MCUboot 签名、合并烧录、异构工具链或任意外部项目。
 
-完整工程由 board-c.js 调用 CMake 和 Ninja。CMake 可以查询 west.version 和 west topdir，IDE 没有调用 Zephyr 的 west build 命令入口。改 zephyr/scripts/west_commands/build.py 不会改变该入口的调度。west.js 只供独立小工程的 west build --cmake-only 探针使用。west 核心包来自 west.zip，更新它需要重新打包。
+配置时子工程需显式传入 Zephyr_DIR、Ninja 和 gen_kobject_list.py。复用 Python 时，每次 Kconfig 调用都重新加载绑定当前 EDT 的 kconfigfunctions。各镜像保留独立 Ninja 日志。编译池用 Blob 保存只读目录快照，按需读取，随后产生的文件单独同步。CMake Wasm 模块在 Worker 内复用，每次启动使用独立实例。依赖文件转换、版本头与复制命令只挂载所需文件，仍然执行中断表和初始化优先级检查。
 
-Zephyr 生成脚本可以经 getSdkOverridesMap() 提供，例如 zephyr/scripts/dts/gen_edt.py。修改覆盖会让已有快照失效。python-overlay-test 同时为 build.py 和 gen_edt.py 注入不同的异常，确认适配器只报告后者，且没有写出固件。测试使用内存中的覆盖映射，未验证所有脚本都能通过文件树 UI 编辑。
+通过 getSdkOverridesMap() 修改 zephyr/scripts/west_commands/build.py 会改变配置参数。python-overlay-test.js 先修改真实命令脚本，让测试工程收到额外的 CMake 参数，再用独立的 DTS 生成器异常验证重新配置。两次均要求构建失败且不写固件。west 核心包来自 west.zip，更新包本身需要重新打包。
+
+### Alpha 发布
+
+使用现有 Deploy HAJIMI Web IDE 工作流，从 main 调度，channel 选 alpha，source_ref 选待验证的 PR 提交。该渠道与 beta 共用 /preview/。只有 alpha 在缺少 west-wasm 目录时自动执行 alpha.sh，从 upstream-pins.json 中的 Mambo 提交读取 Zephyr 版本，再按 Zephyr 清单下载七个模块，校验工具归档并构建浏览器 SDK。可在干净 Linux 环境先手动运行 `bash experiments/west-wasm/alpha.sh "$ASSETS"`，需要空的目标子目录和数 GiB 临时空间。首次准备工具和下载资产耗时单列。对比编译时间时请使用相同工作区、相同小工程、空构建目录与相同版本的工具链。

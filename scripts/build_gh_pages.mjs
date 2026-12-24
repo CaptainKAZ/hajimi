@@ -2379,6 +2379,12 @@ function main() {
   const outAssetsDir = path.join(outDir, 'assets');
   fs.mkdirSync(outAssetsDir, { recursive: true });
   const seedMeta = buildWorkspaceSeed(repoRoot, path.join(outAssetsDir, 'workspace-seed.json.gz'), siteCommit);
+  // The trusted publisher selects the channel. Never add the experimental
+  // toolchain to production or beta automatically.
+  if (process.env.CHANNEL === 'alpha' && !fs.existsSync(path.join(assetsDir, 'west-wasm'))) {
+    const prepare = fileURLToPath(new URL('../experiments/west-wasm/alpha.sh', import.meta.url));
+    execFileSync('bash', [prepare, assetsDir], { stdio: 'inherit' });
+  }
   copyAssetsTree(assetsDir, outAssetsDir);
   copyAuxiliaryToolchainAssets(toolchainDir, outAssetsDir);
   const sdkIndex = writeSdkIndex(outAssetsDir);

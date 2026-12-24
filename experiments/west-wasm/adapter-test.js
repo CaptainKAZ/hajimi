@@ -26,10 +26,14 @@ export async function test() {
       'demo/src/main.c',
       '#include <stdio.h>\nint main(void){puts("BOARD-' + v + '");return 0;}\n',
     );
+    const start = performance.now();
+    const wall = Date.now();
     const r = await adapter.buildFirmware(
       { app: 'demo', board, onLog: (s) => console.log('LAB adapter', s) },
       files,
     );
+    const elapsed = Math.round(performance.now() - start);
+    console.log('LAB clocks', mode, elapsed, Date.now() - wall);
     if (!r.success || !r.stdout.includes('[sdk] ' + mode))
       throw Error(r.stdout);
     if (

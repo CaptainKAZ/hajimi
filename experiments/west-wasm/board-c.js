@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
-import { cmake, llvmTools } from './process-host.js';
+import {
+  cmake,
+  cmakeModules,
+  preloadCmake,
+  llvmTools,
+} from './process-host.js';
 import { ninja } from './ninja.js';
 import { pythonSession } from './python-session.js';
 import { llvmModule } from './arm.js';
@@ -18,14 +23,36 @@ export async function test(
     python?.close();
   }
 }
-async function configure(jobs, python, project) {
+function toolchainFlags(project) {
+  return [
+    '-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja',
+    ...(project.files ? ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'] : []),
+    ...(project.flags ?? []),
+    '-DGEN_KOBJECT_LIST=/work/zephyr/scripts/build/gen_kobject_list.py',
+    '-DZEPHYR_TOOLCHAIN_VARIANT=hajimi',
+    '-DZEPHYR_MODULES=/work/modules/hal/cmsis;/work/modules/hal/cmsis_6;/work/modules/lib/cmsis-dsp;/work/modules/hal/st;/work/modules/hal/stm32;/work/modules/debug/segger;/work/modules/lib/picolibc',
+    '-DEXTRA_ZEPHYR_MODULES=/work/mambo',
+    '-DDTS_ROOT=/work/hal',
+    '-DBOARD_ROOT=/work/mambo',
+    '-DSOC_ROOT=/work/zephyr',
+    '-DZEPHYR_BASE=/work/zephyr',
+    '-DZephyr_DIR=/work/zephyr/share/zephyr-package/cmake',
+    '-DWEST_PYTHON=/usr/bin/python3',
+    '-DWEST_PYTHON_PROPERTIES=Python;3;12;1;32;;cpython-312-wasm32-emscripten.so;abi3;//lib/python3.12;//lib/python3.12;//lib/python3.12/site-packages;//lib/python3.12/site-packages',
+  ];
+}
+async function sources(project) {
   const board = project.board ?? 'robomaster_board_c';
   const family = board !== 'robomaster_board_c' || project.family;
-  const boards = family ? await (await fetch('./boards.json')).json() : {};
+  const boards = family
+    ? await (await fetch(new URL('./boards.json', import.meta.url))).json()
+    : {};
   if (family && !Object.hasOwn(boards, board))
     throw Error('Unsupported board: ' + board);
   async function readPack(name) {
-    const response = await fetch(name + (project.compressed ? '.gz' : ''));
+    const response = await fetch(
+      new URL(name + (project.compressed ? '.gz' : ''), import.meta.url),
+    );
     if (!response.ok) throw Error('Missing Board SDK pack ' + name);
     if (!project.compressed) return response.json();
     return new Response(
@@ -62,8 +89,14 @@ async function configure(jobs, python, project) {
           : Uint8Array.from(atob(s.base64), (c) => c.charCodeAt(0)),
     ]),
   );
+  return input;
+}
+async function configure(jobs, python, project, args, env, cwd) {
+  const board = project.board ?? 'robomaster_board_c';
+  const encoder = new TextEncoder();
+  const input = await (project.input ?? sources(project));
   const finish = async (r) => {
-    const modules = await (await fetch('modules.json')).json();
+    const modules = await cmakeModules();
     for (const [path, text] of Object.entries(modules))
       r.files[path] = encoder.encode(text);
     for (const name of ['cmake', 'ninja', 'python3', 'python', ...llvmTools])
@@ -74,32 +107,19 @@ async function configure(jobs, python, project) {
     const r = await finish({ files: input, dirs: project.dirs });
     return { r, plan: project.plan };
   }
-  let r = await cmake(
-    [
+  const r = await cmake(
+    args ?? [
       '-S',
-      project.root ?? '/work/zephyr/samples/hello_world',
+      '/work/zephyr/samples/hello_world',
       '-B',
       '/work/build',
       '-G',
       'Ninja',
-      '-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja',
       '-DBOARD=' + board,
-      ...(project.files ? ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'] : []),
-      ...(project.flags ?? []),
-      '-DGEN_KOBJECT_LIST=/work/zephyr/scripts/build/gen_kobject_list.py',
-      '-DZEPHYR_TOOLCHAIN_VARIANT=hajimi',
-      '-DZEPHYR_MODULES=/work/modules/hal/cmsis;/work/modules/hal/cmsis_6;/work/modules/lib/cmsis-dsp;/work/modules/hal/st;/work/modules/hal/stm32;/work/modules/debug/segger;/work/modules/lib/picolibc',
-      '-DEXTRA_ZEPHYR_MODULES=/work/mambo',
-      '-DDTS_ROOT=/work/hal',
-      '-DBOARD_ROOT=/work/mambo',
-      '-DSOC_ROOT=/work/zephyr',
-      '-DZEPHYR_BASE=/work/zephyr',
-      '-DZephyr_DIR=/work/zephyr/share/zephyr-package/cmake',
-      '-DWEST_PYTHON=/usr/bin/python3',
-      '-DWEST_PYTHON_PROPERTIES=Python;3;12;1;32;;cpython-312-wasm32-emscripten.so;abi3;//lib/python3.12;//lib/python3.12;//lib/python3.12/site-packages;//lib/python3.12/site-packages',
+      ...toolchainFlags(project),
     ],
-    { ZEPHYR_BASE: '/work/zephyr' },
-    '/work',
+    { ...env, ZEPHYR_BASE: '/work/zephyr' },
+    cwd ?? '/work',
     input,
     [],
     jobs > 1
@@ -108,6 +128,15 @@ async function configure(jobs, python, project) {
     python,
   );
 
+  if (project.sysbuild) {
+    console.log('LAB sysbuild', r.code, r.stderr.slice(-1200));
+    if (r.code) throw Error('sysbuild failed: ' + r.stderr.slice(-2500));
+    const domains = new TextDecoder().decode(
+      r.files['/work/build/domains.yaml'],
+    );
+    console.log('LAB domains', domains);
+    return { r: await finish(r), domains };
+  }
   const generated = {};
   for (const path of [
     'zephyr.dts',
@@ -134,7 +163,11 @@ async function configure(jobs, python, project) {
     !r.files['/work/build/build.ninja']?.length
   ) {
     throw Error(
-      board + ' configure failed: ' + (python?.lastError || '') + '\n' + r.stderr.slice(-3500),
+      board +
+        ' configure failed: ' +
+        (python?.lastError || '') +
+        '\n' +
+        r.stderr.slice(-3500),
     );
   }
   const graph = r.files['/work/build/build.ninja'];
@@ -143,8 +176,57 @@ async function configure(jobs, python, project) {
   return { r: await finish(r), generated, graph };
 }
 export async function build(full, jobs, python, exporting, project = {}) {
-  const configured =
-    project.previous ?? (await configure(jobs, python, project));
+  if (!project.files)
+    return execute(
+      full,
+      jobs,
+      python,
+      exporting,
+      project,
+      await configure(jobs, python, project),
+    );
+  const [west, input] = await Promise.all([
+    project.previous?.west ??
+      import('./west-entry.js').then((m) => m.westSession()),
+    project.previous ? undefined : sources(project),
+    preloadCmake(),
+    cmakeModules(),
+  ]);
+  project.input = input;
+  let configured = project.previous;
+  const result = await west(
+    project,
+    toolchainFlags(project),
+    async (args, env, cwd) => {
+      if (env.APP_DIR) args.push('-DAPP_DIR=' + env.APP_DIR);
+      configured = await configure(
+        jobs,
+        python,
+        { ...project, snapshot: undefined },
+        args,
+        env,
+        cwd,
+      );
+      return configured.r;
+    },
+    async (args, env) => {
+      if (args[1] !== '/work/build' || args.slice(2).some((a) => a !== '--'))
+        throw Error('Unsupported CMake build ' + args.join(' '));
+      configured ??= await configure(jobs, python, project);
+      return execute(
+        full,
+        Number(env.CMAKE_BUILD_PARALLEL_LEVEL ?? jobs),
+        python,
+        exporting,
+        project,
+        configured,
+      );
+    },
+  );
+  result.configured.west = west;
+  return result;
+}
+async function execute(full, jobs, python, exporting, project, configured) {
   const { generated, graph } = configured;
   const r = { files: { ...configured.r.files }, dirs: [...configured.r.dirs] };
   if (project.previous) {
@@ -159,7 +241,7 @@ export async function build(full, jobs, python, exporting, project = {}) {
   if (
     plan.code ||
     plan.stdout.includes('Re-running CMake') ||
-    !plan.stdout.includes('zephyr.elf')
+    (!project.sysbuild && !plan.stdout.includes('zephyr.elf'))
   )
     throw Error('Ninja plan failed: ' + plan.stderr + plan.stdout.slice(-450));
   const objectRoot =
@@ -174,7 +256,7 @@ export async function build(full, jobs, python, exporting, project = {}) {
       new Set([...project.changed].map((path) => project.root + '/' + path)),
     );
   const built = await ninja(
-    ['ninja', '-j' + jobs, ...(full ? [] : targets)],
+    ['ninja', '-j' + (project.sysbuild ? 1 : jobs), ...(full ? [] : targets)],
     [],
     '/work/build',
     r.files,
@@ -182,8 +264,42 @@ export async function build(full, jobs, python, exporting, project = {}) {
     python,
     false,
     project.cache,
+    project.sysbuild ? jobs : undefined,
   );
   if (built.code) throw Error(built.stderr + built.stdout.slice(-3000));
+  const images = {};
+  if (project.sysbuild) {
+    const root = '/work/build/';
+    const yaml = built.files[root + 'domains.yaml'];
+    const text = new TextDecoder().decode(yaml);
+    const main = text.match(/^default: ([\w.-]+)$/m)?.[1];
+    const paths = [
+      ...text.matchAll(/^ +build_dir: (\/work\/build\/[\w.-]+)$/gm),
+    ].map((m) => m[1] + '/');
+    if (!paths.includes(root + main + '/'))
+      throw Error('Invalid sysbuild domains');
+    images['build/domains.yaml'] = yaml;
+    for (const prefix of paths) {
+      for (const sub of [
+        'compile_commands.json',
+        'zephyr/zephyr.elf',
+        'zephyr/zephyr.bin',
+        'zephyr/zephyr.hex',
+        'zephyr/zephyr.stat',
+        'zephyr/zephyr.map',
+        'zephyr/zephyr.dts',
+        'zephyr/.config',
+      ]) {
+        const data = built.files[prefix + sub];
+        if (!data?.length) throw Error('Missing domain output ' + prefix + sub);
+        images[(prefix + sub).slice(6)] = data;
+      }
+    }
+    const prefix = root + main + '/';
+    for (const [path, data] of Object.entries(built.files))
+      if (path.startsWith(prefix))
+        built.files[root + path.slice(prefix.length)] = data;
+  }
   const objects = (project.files ? [] : targets).map((target) => {
     const bytes = built.files['/work/build/' + target];
     if (!bytes || bytes.length < 52) throw Error('Missing object ' + target);
@@ -231,7 +347,7 @@ export async function build(full, jobs, python, exporting, project = {}) {
       throw Error('Invalid ARM firmware or reset vector');
   }
   if (project.files) {
-    const outputs = {};
+    const outputs = images;
     for (const name of [
       'zephyr.elf',
       'zephyr.bin',

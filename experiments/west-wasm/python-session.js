@@ -2,7 +2,9 @@
 // One interpreter per configuration. SDK sources are immutable and
 // generated files live under /work/build. Serialize access to the interpreter.
 export function pythonSession() {
-  const child = new Worker('./process-child.js', { type: 'module' });
+  const child = new Worker(new URL('./process-child.js', import.meta.url), {
+    type: 'module',
+  });
   let pending = new Promise((resolve, reject) => {
     child.onmessage = ({ data }) =>
       data.error ? reject(Error(data.error)) : resolve();
@@ -20,7 +22,17 @@ export function pythonSession() {
           const inputs = {};
           const isr =
             request.argv[1] === '/work/zephyr/scripts/build/gen_isr_tables.py';
+          const priority =
+            request.argv[1] ===
+            '/work/zephyr/scripts/build/check_init_priorities.py';
           for (const path in files) {
+            if (
+              priority &&
+              path.startsWith('/work/build/') &&
+              !path.endsWith('/zephyr.elf') &&
+              !path.endsWith('/edt.pickle')
+            )
+              continue;
             if (
               isr &&
               path.startsWith('/work/build/') &&

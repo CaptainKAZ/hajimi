@@ -50,6 +50,7 @@ export function tree(fs, dir = '/work', files = {}, dirs = []) {
 }
 export function install(fs, files, dirs = []) {
   const links = [];
+  const parents = new Set();
   for (const p of dirs) {
     if (typeof p !== 'string') {
       links.push(p);
@@ -68,7 +69,11 @@ export function install(fs, files, dirs = []) {
       p.split('/').some((x) => x === '..' || x === '.')
     )
       throw Error('outside work tree');
-    fs.mkdirTree(p.slice(0, p.lastIndexOf('/')));
+    const parent = p.slice(0, p.lastIndexOf('/'));
+    if (!parents.has(parent)) {
+      fs.mkdirTree(parent);
+      parents.add(parent);
+    }
     fs.writeFile(p, b);
   }
   // Zephyr's syscall dependency scanner creates directory symlinks.
@@ -92,9 +97,13 @@ export function install(fs, files, dirs = []) {
 // Repeated compiler identification queries are independent of cwd for the
 // bundled Clang. Cache only successful output in this CMake instance.
 const clangVersions = new WeakMap();
+function toolNameNeedsLog(argv) {
+  return argv[0] !== '/usr/bin/ninja';
+}
 export function dispatch(request, fs, probeRoots, python) {
   const { argv, cwd, timeout } = request;
-  console.log('LAB spawn', JSON.stringify(argv), cwd);
+  if (!probeRoots || toolNameNeedsLog(argv))
+    console.log('LAB spawn', JSON.stringify(argv), cwd);
   const tool = argv[0].replace(/^\/usr\/bin\//, '');
   if (!tools.includes(tool))
     return { code: -1, error: 'No such file or directory' };
@@ -204,11 +213,38 @@ export function dispatch(request, fs, probeRoots, python) {
       vars,
       cwd,
       inputs,
-      [...dirs, cwd],
+      [...dirs.filter((p) => typeof p === 'string'), cwd],
       undefined,
       python,
     ).then((r) => {
       install(fs, r.files, r.dirs);
+      return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+    });
+  }
+  if (python && tool === 'cmake' && argv.includes('-DSYSBUILD:BOOL=True')) {
+    const files = tree(fs, '/work', {}, dirs);
+    const env = Object.fromEntries(
+      request.env.map((v) => [
+        v.slice(0, v.indexOf('=')),
+        v.slice(v.indexOf('=') + 1),
+      ]),
+    );
+    const args = [
+      ...argv.slice(1),
+      '-DZephyr_DIR=/work/zephyr/share/zephyr-package/cmake',
+      '-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja',
+      '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+      '-DGEN_KOBJECT_LIST=/work/zephyr/scripts/build/gen_kobject_list.py',
+    ];
+    return cmake(args, env, cwd, files, dirs, probeRoots, python).then((r) => {
+      console.log('LAB image', cwd, r.code, r.stderr.slice(-1500));
+      install(
+        fs,
+        Object.fromEntries(
+          Object.entries(r.files).filter(([p]) => p.startsWith('/work/build/')),
+        ),
+        r.dirs,
+      );
       return { code: r.code, stdout: r.stdout, stderr: r.stderr };
     });
   }
@@ -264,7 +300,9 @@ export function dispatch(request, fs, probeRoots, python) {
       };
     });
   }
-  const child = new Worker('./process-child.js', { type: 'module' });
+  const child = new Worker(new URL('./process-child.js', import.meta.url), {
+    type: 'module',
+  });
   return new Promise((resolve, reject) => {
     const timer = setTimeout(
       () => finish({ code: -1, error: 'Process terminated due to timeout' }),
@@ -286,6 +324,18 @@ export function dispatch(request, fs, probeRoots, python) {
     child.postMessage({ ...request, tool, files, dirs });
   });
 }
+let cmakeModule;
+let modules;
+export function cmakeModules() {
+  return (modules ??= fetch(new URL('./modules.json', import.meta.url)).then(
+    (r) => r.json(),
+  ));
+}
+export function preloadCmake() {
+  return (cmakeModule ??= WebAssembly.compileStreaming(
+    fetch(new URL('./cm.wasm', import.meta.url)),
+  ));
+}
 export async function cmake(
   args,
   env = {},
@@ -295,11 +345,19 @@ export async function cmake(
   probeRoots,
   python,
 ) {
-  const { default: create } = await import('./cm.mjs');
+  const [{ default: create }, module] = await Promise.all([
+    import('./cm.mjs'),
+    preloadCmake(),
+  ]);
   let stdout = '',
     stderr = '';
   const m = await create({
     noInitialRun: true,
+    instantiateWasm(imports, receive) {
+      const instance = new WebAssembly.Instance(module, imports);
+      receive(instance, module);
+      return instance.exports;
+    },
     thisProgram: '/usr/bin/cmake',
     dispatch: (request, fs) => dispatch(request, fs, probeRoots, python),
     print: (s) => {
@@ -317,9 +375,8 @@ export async function cmake(
     fs.writeFile('/usr/bin/' + name, '');
     fs.chmod('/usr/bin/' + name, 0o755);
   }
-  if (args[0] !== '-E') {
-    const modules = await (await fetch('./modules.json')).json();
-    for (const [path, text] of Object.entries(modules)) {
+  if (args[0] !== '-E' && args[0] !== '--version') {
+    for (const [path, text] of Object.entries(await cmakeModules())) {
       fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));
       fs.writeFile(path, text);
     }

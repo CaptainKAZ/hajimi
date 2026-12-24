@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { splitArgs, splitCommands } from './args.js';
-import { llvmTools } from './process-host.js';
+import { cmake, llvmTools } from './process-host.js';
 import {
   WASI,
   WASIProcExit,
@@ -11,6 +11,7 @@ import {
   PreopenDirectory,
 } from './wasi.js';
 import { arm, llvmModule } from './arm.js';
+import { packFiles } from './compile-files.js';
 import { flatMapToFileTree } from './llvm.js';
 let ninjaModule;
 export async function ninja(
@@ -22,6 +23,7 @@ export async function ninja(
   python,
   scopedProbe = false,
   cache,
+  imageJobs,
 ) {
   let stdout = '',
     stderr = '';
@@ -31,6 +33,7 @@ export async function ninja(
     argv.splice(1, 2);
   }
   const pool = [];
+  let packed, sincePack;
   const entries = new Map();
   function dir(path) {
     let map = entries;
@@ -51,6 +54,7 @@ export async function ninja(
       for (const part of parts) node = node[part] ??= {};
       node[name] = b;
     }
+    if (sincePack) sincePack[p] = b;
     for (const slot of pool) slot.updates[p] = b;
     const i = p.lastIndexOf('/');
     // The bundled WASI shim clones a Uint8Array. Immutable source files
@@ -117,11 +121,20 @@ export async function ninja(
     if (!slot) {
       if (pool.length >= workers) throw Error('Ninja exceeded worker limit');
       slot = {
-        worker: new Worker('./compile-worker.js', { type: 'module' }),
+        worker: new Worker(new URL('./compile-worker.js', import.meta.url), {
+          type: 'module',
+        }),
         updates: {},
       };
       pool.push(slot);
-      snapshot = files;
+      if (cache) {
+        if (!packed) {
+          packed = packFiles(files);
+          sincePack = {};
+        }
+        snapshot = packed;
+        slot.updates = { ...sincePack };
+      } else snapshot = files;
     }
     slot.busy = true;
     return new Promise((resolve, reject) => {
@@ -137,6 +150,7 @@ export async function ninja(
       slot.worker.postMessage({
         snapshot,
         wasmModule: snapshot ? wasmModule : undefined,
+        quiet: !!cache,
         updates: slot.updates,
         words,
         cwd,
@@ -145,7 +159,7 @@ export async function ninja(
     });
   }
   async function run(cmd) {
-    console.log('LAB action', cmd);
+    if (!cache) console.log('LAB action', cmd);
     let directory = cwd;
     let output = '';
     let code = 0;
@@ -190,8 +204,136 @@ export async function ninja(
       for (const dir of r.dirs) if (!dirs.includes(dir)) dirs.push(dir);
       return r;
     }
+    if (
+      imageJobs &&
+      tool === 'cmake' &&
+      words[0] === '--build' &&
+      words[1] === '.' &&
+      words.length === 2
+    ) {
+      if (!cwd.startsWith('/work/build/') || !files[cwd + '/build.ninja'])
+        throw Error('Missing domain graph ' + cwd);
+      const inner = await ninja(
+        ['ninja', '-j' + imageJobs],
+        env,
+        cwd,
+        files,
+        dirs,
+        python,
+        false,
+        cache,
+      );
+      for (const [p, b] of Object.entries(inner.files))
+        if (p.startsWith(cwd + '/')) put(p, b);
+      return inner;
+    }
+    if (
+      imageJobs &&
+      tool === 'cmake' &&
+      words[1] === '-P' &&
+      words[2]?.endsWith('-mkdirs.cmake')
+    ) {
+      const r = await cmake(words, {}, cwd, { [words[2]]: files[words[2]] }, [
+        cwd,
+      ]);
+      for (const p of r.dirs)
+        if (typeof p === 'string') {
+          dir(p);
+          if (!dirs.includes(p)) dirs.push(p);
+        }
+      return r;
+    }
+    if (tool === 'cmake' && words[0] === '-E') {
+      if (words[1] === 'echo_append' && words.length === 2)
+        return { code: 0, stdout: '', stderr: '' };
+      if (
+        ['touch', 'make_directory'].includes(words[1]) &&
+        words
+          .slice(2)
+          .every(
+            (p) => p.startsWith('/work/build/') && !p.split('/').includes('..'),
+          )
+      ) {
+        for (const p of words.slice(2)) {
+          if (words[1] === 'touch') {
+            files[p] ??= new Uint8Array();
+            put(p, files[p]);
+          } else {
+            dir(p);
+            if (!dirs.includes(p)) dirs.push(p);
+          }
+        }
+        return { code: 0, stdout: '', stderr: '' };
+      }
+      const op = words[1];
+      if (op === 'true' && words.length === 2)
+        return { code: 0, stdout: '', stderr: '' };
+      if (op === 'echo')
+        return { code: 0, stdout: words.slice(2).join(' ') + '\n', stderr: '' };
+      const path = (p) => new URL(p, 'file://' + cwd + '/').pathname;
+      if (
+        ['copy', 'copy_if_different', 'cmake_transform_depfile'].includes(op) &&
+        (words.length === 4 || op === 'cmake_transform_depfile')
+      ) {
+        const input = path(words.at(-2));
+        const output = path(words.at(-1));
+        if (files[input] && output.startsWith('/work/build/')) {
+          const vars = Object.fromEntries(
+            env.map((s) => [
+              s.slice(0, s.indexOf('=')),
+              s.slice(s.indexOf('=') + 1),
+            ]),
+          );
+          const r = await cmake(words, vars, cwd, { [input]: files[input] }, [
+            cwd,
+            output.slice(0, output.lastIndexOf('/')),
+          ]);
+          if (r.code) return r;
+          if (!r.files[output])
+            throw Error('Missing ' + op + ' result ' + output);
+          files[output] = r.files[output];
+          put(output, files[output]);
+          return r;
+        }
+      }
+    }
+    if (
+      tool === 'cmake' &&
+      words.at(-2) === '-P' &&
+      words.at(-1) === '/work/zephyr/cmake/gen_version_h.cmake'
+    ) {
+      const version = words
+        .find((a) => a.startsWith('-DVERSION_FILE='))
+        ?.split('=')[1];
+      const out = words.find((a) => a.startsWith('-DOUT_FILE='))?.split('=')[1];
+      if (out?.startsWith('/work/build/') && files[version]) {
+        const inputs = Object.fromEntries(
+          Object.entries(files).filter(
+            ([p]) =>
+              p === version ||
+              p.startsWith('/work/zephyr/cmake/') ||
+              p === '/work/zephyr/version.h.in' ||
+              p === '/work/zephyr/VERSION',
+          ),
+        );
+        const r = await cmake(
+          words,
+          { ZEPHYR_BASE: '/work/zephyr' },
+          cwd,
+          inputs,
+          [cwd, out.slice(0, out.lastIndexOf('/'))],
+        );
+        if (r.code) return r;
+        if (!r.files[out]) throw Error('Missing version header');
+        put(out, r.files[out]);
+        files[out] = r.files[out];
+        return r;
+      }
+    }
     if (['cmake', 'python', 'python3'].includes(tool)) {
-      const child = new Worker('./process-child.js', { type: 'module' });
+      const child = new Worker(new URL('./process-child.js', import.meta.url), {
+        type: 'module',
+      });
       try {
         const echo =
           tool === 'cmake' && words[0] === '-E' && words[1] === 'echo';
@@ -346,7 +488,9 @@ export async function ninja(
     return r;
   }
   const instance = await WebAssembly.instantiate(
-    await (ninjaModule ??= WebAssembly.compileStreaming(fetch('./ninja.wasm'))),
+    await (ninjaModule ??= WebAssembly.compileStreaming(
+      fetch(new URL('./ninja.wasm', import.meta.url)),
+    )),
     {
       wasi_snapshot_preview1: w.wasiImport,
       lab: { start, next: new WebAssembly.Suspending(next) },

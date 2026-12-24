@@ -7,8 +7,8 @@ import sys
 
 source = Path(__file__).resolve().parent
 assets = Path(sys.argv[1]) / "west-wasm"
-scripts = """args.js arm.js board-c.js compile-worker.js hot-objects.js ide-worker.js
-ninja.js process-child.js process-host.js python-session.js""".split()
+scripts = """args.js arm.js board-c.js compile-files.js compile-worker.js hot-objects.js ide-worker.js
+ninja.js process-child.js process-host.js python-session.js west-entry.js""".split()
 runtime = """llvm.js llvm.wasm ninja.wasm cm.mjs cm.wasm modules.json boards.json
 west.zip wasi.js py/pyodide.mjs py/pyodide.asm.js py/pyodide.asm.wasm
 py/python_stdlib.zip py/pyodide-lock.json

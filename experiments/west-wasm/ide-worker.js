@@ -74,6 +74,7 @@ async function run(project) {
     project.app,
     project.revision,
     project.family,
+    project.sysbuild,
     project.flags,
     project.overrides,
   ]);
@@ -101,7 +102,8 @@ async function run(project) {
   const cache = hotObjects(base?.entries);
   llvmModule().catch(() => {});
   try {
-    const { outputs, configured } = await build(true, 8, python, false, {
+    const jobs = navigator.hardwareConcurrency >= 16 ? 16 : 8;
+    const { outputs, configured } = await build(true, jobs, python, false, {
       ...project,
       previous: base?.configured,
       snapshot: base?.snapshot,

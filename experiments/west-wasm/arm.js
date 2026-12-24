@@ -6,7 +6,9 @@ import {
 } from './llvm.js';
 let modulePromise;
 export function llvmModule() {
-  return (modulePromise ??= WebAssembly.compileStreaming(fetch('./llvm.wasm')));
+  return (modulePromise ??= WebAssembly.compileStreaming(
+    fetch(new URL('./llvm.wasm', import.meta.url)),
+  ));
 }
 export async function arm(tool, args, cwd, files, mount) {
   const wasmModule = mount?.wasmModule ?? (await llvmModule());
@@ -101,13 +103,14 @@ export async function arm(tool, args, cwd, files, mount) {
       if (!path.startsWith('work/')) outputs[cwd + '/' + path] = b;
       else if (outputPaths || !files['/' + path]) outputs['/' + path] = b;
     }
-    console.log(
-      'LAB llvm',
-      tool,
-      stdout.slice(0, 160),
-      stderr.slice(0, 300),
-      Object.keys(outputs).slice(-3).join(),
-    );
+    if (!mount?.quiet)
+      console.log(
+        'LAB llvm',
+        tool,
+        stdout.slice(0, 160),
+        stderr.slice(0, 300),
+        Object.keys(outputs).slice(-3).join(),
+      );
     return { code: 0, stdout, stderr, files: outputs };
   } catch (e) {
     console.log('LAB fail', String(e), stderr.slice(0, 400));

@@ -26,6 +26,17 @@ ninja -C cb -j${JOBS:-12} cmake >cc.log 2>&1
 python3 "$SRC/link-cmake.py"
 node "$SRC/args.test.mjs"
 cp "$SRC"/*.js www/
+if [ "${1:-}" = --stage-sdk ]; then
+  mkdir resources
+  echo "fc2ef6bae7758f381e894670f0fa07bf3b7fff4e4b326d91f650aa4490c469af  node_modules/microbit-clang-wasm/gen/llvm-resources.tar" | sha256sum -c -
+  tar xf node_modules/microbit-clang-wasm/gen/llvm-resources.tar -C resources
+  export CLANG_RESOURCE_DIR=$PWD/resources/lib/clang/21
+  python3 "$SRC/pack-board-c.py"
+  python3 "$SRC/pack-family.py"
+  python3 "$SRC/stage-sdk.py" "$2"
+  python3 "$SRC/notices.py" "$2/west-wasm"
+  exit 0
+fi
 mkdir -p nativeproc
 cp "$SRC/process-test.cmake" nativeproc/CMakeLists.txt
 cmake -S nativeproc -B nativeproc/out -G Ninja >native-process.log

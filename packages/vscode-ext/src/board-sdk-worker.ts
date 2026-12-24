@@ -9,6 +9,7 @@ export type BoardRequest = {
   flags: string[];
   pristine: boolean;
   family: boolean;
+  sysbuild: boolean;
   compressed: boolean;
   revision: string;
 };
@@ -57,6 +58,7 @@ export function boardRequest(
     flags,
     files,
     family: true,
+    sysbuild: Boolean(options.sysbuild),
     compressed: true,
     pristine: Boolean(options.pristine),
     revision,

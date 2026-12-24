@@ -46,9 +46,15 @@ self.onmessage = async ({
         await py.loadPackage('pyyaml');
         py.runPython('from yaml import CSafeLoader');
       }
-      py.unpackArchive(await (await fetch('./west.zip')).arrayBuffer(), 'zip', {
-        extractDir: '/runtime',
-      });
+      py.unpackArchive(
+        await (
+          await fetch(new URL('./west.zip', import.meta.url))
+        ).arrayBuffer(),
+        'zip',
+        {
+          extractDir: '/runtime',
+        },
+      );
       py.runPython("import sys; sys.path.insert(0,'/runtime/pylibs')");
       py.FS.mkdirTree('/work');
       py.runPython(
@@ -80,6 +86,9 @@ os.environ.update(req['vars'])
 os.environ.setdefault("WEST_CONFIG_SYSTEM","/etc/westconfig")
 os.chdir(req['cwd'])
 args=req['args']
+# kconfigfunctions binds the devicetree at import time, once per image.
+if args and args[0].endswith('/kconfig.py'):
+ sys.modules.pop(os.environ.get('KCONFIG_FUNCTIONS','kconfigfunctions'),None)
 out,err=io.StringIO(),io.StringIO()
 code=0
 with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):

@@ -1791,7 +1791,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           extraOverlay,
           revision
         );
-        options.onLog?.('[sdk] CMake / Ninja Wasm · ' + options.board);
+        options.onLog?.('[sdk] Python West / CMake / Ninja Wasm · ' + options.board);
         const built = await this.boardWorker.build(
           joinUrl(this.assetsBaseUrl, 'west-wasm/ide-worker.js'),
           request
@@ -1805,7 +1805,9 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           Object.entries(built.outputs).map(([path, data]) => {
             if (
               (!path.startsWith('build/zephyr/') &&
-                !['build/compile_commands.json', 'build/build.log'].includes(path)) ||
+                !['build/compile_commands.json', 'build/build.log'].includes(path) &&
+                !(options.sysbuild && (path === 'build/domains.yaml' ||
+                  /^build\/[\w.-]+\/(?:compile_commands\.json|zephyr\/[\w.-]+)$/.test(path)))) ||
               path.includes('..')
             )
               throw Error('Invalid build output');
@@ -1843,6 +1845,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           stdout,
         };
       }
+      if (options.sysbuild) throw Error('--sysbuild requires the Python West SDK and standard build options');
       // 递归解析 CMakeLists.txt（支持 add_subdirectory / include / compile_definitions / compile_options）
       const cmakeResult = appFiles['CMakeLists.txt']
         ? parseCMakeLists(appFiles['CMakeLists.txt'], {

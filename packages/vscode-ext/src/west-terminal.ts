@@ -1780,7 +1780,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
         '\x1b[36mHAJIMI Web Shell (just-bash POSIX Sandbox + Wasm LLVM/binutils + On-Demand Pyodide)\x1b[0m',
         '',
         '1. Embedded Build, Inspection & Multi-Repo:',
-        '   west build [-b <board>] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
+        '   west build [-b <board>] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
         '   west trace [--mode swd|ring|sysview] [--duration <3|3s|3000ms>] [--app <app>] [--watch <sym1,sym2>]',
         '   west inspect [--json] [build|cmake|kconfig|dts|linker|sdk|python|env]',
         '   west which <subcommand>                              Locate Python source for a west command',
@@ -1814,7 +1814,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       '\x1b[36mHAJIMI Web Shell (just-bash POSIX 沙盒 + Wasm LLVM/binutils + 按需 Pyodide)\x1b[0m',
       '',
       '1. 嵌入式构建、全透明检视与分仓协作:',
-      '   west build [-b <board>] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
+      '   west build [-b <board>] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
       '   west trace [--mode swd|ring|sysview] [--duration <3|3s|3000ms>] [--app <app>] [--watch <sym1,sym2>]',
       '   west inspect [--json] [build|cmake|kconfig|dts|linker|sdk|python|env]',
       '   west which <subcommand>                              定位 west 子命令对应的 Python 源码',
@@ -2658,7 +2658,7 @@ except BaseException:
 
     if (sub === 'build') {
       const buildUsage =
-        'usage: west build [-b <board>] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]\n';
+        'usage: west build [-b <board>] [--sysbuild] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]\n';
       if (args.includes('-h') || args.includes('--help')) {
         return { stdout: buildUsage, stderr: '', exitCode: 0 };
       }
@@ -2672,6 +2672,7 @@ except BaseException:
       let verbose = false;
       let tracing = false;
       let tracingSpecified = false;
+      let sysbuild = false;
       let dryRun = false;
       let extraOverlay = '';
       let extraConf = '';
@@ -2709,6 +2710,8 @@ except BaseException:
           tracingSpecified = true;
         } else if (a === '-v' || a === '--verbose') {
           verbose = true;
+        } else if (a === '--sysbuild' || a === '--no-sysbuild') {
+          sysbuild = a === '--sysbuild';
         } else if (a === '--dry-run' || a === '-n') {
           dryRun = true;
         } else if (a === '--extra-dtc-overlay' && args[i + 1]) {
@@ -2749,6 +2752,7 @@ except BaseException:
           verbose,
           tracing,
           dryRun,
+          sysbuild,
           extraOverlay,
           extraConf,
           externalRepoInfo: mountedRepo
