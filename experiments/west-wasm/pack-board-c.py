@@ -46,7 +46,8 @@ for folder in [
     "zephyr/kernel", "zephyr/arch/arm", "zephyr/arch/common", "zephyr/lib",
     "zephyr/soc/st/stm32", "zephyr/subsys/logging", "zephyr/subsys/debug",
     "zephyr/subsys/tracing", "zephyr/subsys/portability", "mambo/lib", "mambo/include",
-    "modules/lib/picolibc/newlib", "modules/hal/cmsis_6/CMSIS/Core/Include",
+    "modules/lib/picolibc/cmake", "modules/lib/picolibc/newlib",
+    "modules/hal/cmsis_6/CMSIS/Core/Include",
     "modules/hal/cmsis/CMSIS/Core/Include", "modules/hal/stm32/stm32cube/stm32f4xx",
     *("zephyr/drivers/" + name for name in
       "clock_control console dma gpio interrupt_controller pinctrl pwm reset serial spi timer".split()),

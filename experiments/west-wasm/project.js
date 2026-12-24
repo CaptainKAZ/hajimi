@@ -10,9 +10,13 @@ set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_C_COMPILER /usr/bin/clang)
 set(CMAKE_C_COMPILER_TARGET thumbv7em-none-eabi)
 set(CMAKE_C_FLAGS_INIT "-ffreestanding")
-set(CMAKE_C_CREATE_STATIC_LIBRARY "/usr/bin/llvm-ar rcs <TARGET> <OBJECTS>")
+set(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)
 set(CMAKE_C_LINK_EXECUTABLE "<CMAKE_C_COMPILER> -nostdlib -fuse-ld=lld -Wl,-e,main -Wl,--gc-sections <OBJECTS> <LINK_LIBRARIES> -o <TARGET>")
 `),
+    '/work/archives.cmake': text.encode(
+      'set(CMAKE_C_CREATE_STATIC_LIBRARY "/usr/bin/llvm-ar rcs <TARGET> <OBJECTS>")',
+    ),
+    '/work/simple-main.c': text.encode('int main(void) { return 0; }'),
     '/work/CMakeLists.txt': text.encode(`cmake_minimum_required(VERSION 3.20)
 project(arm C)
 set(CMAKE_SUPPRESS_REGENERATION ON)
@@ -23,6 +27,11 @@ endif()
 try_compile(BAD SOURCE_FROM_CONTENT broken.c "#error expected_failure" OUTPUT_VARIABLE LOG)
 if(BAD OR NOT LOG MATCHES "expected_failure")
   message(FATAL_ERROR "missing negative probe diagnostic")
+endif()
+set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+try_compile(ARCHIVE_OK "/work/build/libtest" "/work/simple-main.c" COMPILE_DEFINITIONS "-Werror=attributes" OUTPUT_VARIABLE ARCHIVE_LOG)
+if(NOT ARCHIVE_OK)
+  message(FATAL_ERROR "static library probe failed: \${ARCHIVE_LOG}")
 endif()
 add_library(other STATIC other.c)
 target_include_directories(other PRIVATE "headers with spaces")

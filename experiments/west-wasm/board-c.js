@@ -3,7 +3,9 @@ import { cmake } from './process-host.js';
 export async function test() {
   let src = await (await fetch('zeph.json')).json();
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
-    'set(TOOLCHAIN_HOME /usr/bin)';
+    'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)';
+  src['/work/archives.cmake'] =
+    'set(CMAKE_C_CREATE_STATIC_LIBRARY "/usr/bin/llvm-ar rcs <TARGET> <OBJECTS>")';
   const encoder = new TextEncoder();
   const input = Object.fromEntries(
     Object.entries(src).map(([p, s]) => [
