@@ -55,7 +55,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     new PreopenDirectory('/usr', dir('/usr')),
   ]);
   const pending = new Map();
-  const workers = argv.includes('-j8') ? 8 : argv.includes('-j4') ? 4 : 0;
+  const workers = [4, 8, 16].find((n) => argv.includes('-j' + n)) ?? 0;
   function start(id, ptr, len) {
     const cmd = d.decode(
       new Uint8Array(w.inst.exports.memory.buffer, ptr, len),

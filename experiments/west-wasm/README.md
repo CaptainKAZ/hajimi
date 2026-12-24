@@ -38,8 +38,9 @@ python3 "$SRC/pack-board-c.py"
 "$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full plain
 # 用 4 路 Ninja 调度完整构建。切换版本后需重新构建 ninja.wasm。
 "$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-4 plain
-# 8 路版本需要更多可用内存。
+# 8 路和 16 路版本需要更多可用内存。
 "$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-8 plain
+"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-16 plain
 ```
 
 此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。此项需要额外源码和头文件，不包含在默认回归中。
@@ -51,8 +52,8 @@ python3 "$SRC/pack-board-c.py"
 ## 实现与限制
 
 - CMake 3.31.12 用 Emscripten 5.0.7 编译，启用 JSPI 和 Wasm 异常。对 cmExecuteProcessCommand 与 cmSystemTools::RunSingleCommand 增加浏览器分派。平台适配参考 [GameGuild 的 CMake 构建脚本](https://github.com/gameguild-gg/gameguild/blob/b160dcd771ae5103ac6d4898d69f93f750870834/tools/emception/scripts/build-cmake.ts)。未强制设置编译器可用或跳过 ABI 探测。
-- 移植 Ninja 1.12.1 的进程入口，保留原生图解析与依赖调度。通过 JSPI 等待已提交任务中最先完成的一项。`board-full-4` 和 `board-full-8` 分别使用 `-j4` 和 `-j8`，最多启动对应数量的独立 Clang Worker 编译 C 文件。每个 Worker 首次接收源码快照，后续接收新增或修改的文件。并行会增加内存占用。默认用例保留单路执行。
-- 两个并行用例都针对固定的 hello_world 工程缩小了 CMake 试编译的输入范围。Ninja 的 cmTC 目标可见临时目录、Clang 资源目录、GCC 运行库和 Picolibc 的 cmake 目录。若工具链或探针需要其他头文件，缺失输入会影响检测结果。修改工程时应先用单路完整挂载验证。
+- 移植 Ninja 1.12.1 的进程入口，保留原生图解析与依赖调度。通过 JSPI 等待已提交任务中最先完成的一项。`board-full-4`、`board-full-8` 和 `board-full-16` 分别使用 `-j4`、`-j8` 和 `-j16`，最多启动对应数量的独立 Clang Worker 编译 C 文件。每个 Worker 首次接收源码快照，后续接收新增或修改的文件。并行会增加内存占用。默认用例保留单路执行。
+- 并行用例都针对固定的 hello_world 工程缩小了 CMake 试编译的输入范围。Ninja 的 cmTC 目标可见临时目录、Clang 资源目录、GCC 运行库和 Picolibc 的 cmake 目录。若工具链或探针需要其他头文件，缺失输入会影响检测结果。修改工程时应先用单路完整挂载验证。
 - 仅支持用例内的命令、受限工作目录切换、命令串联和 readelf 文本重定向。编译用仓库 WASI 宿主及锁定的 microbit-clang-wasm。project 用例使用裸机入口 main，board-full 用例编译 Zephyr 启动代码。
 - Python 子进程使用独立 Pyodide 0.26.4，west 1.5.0 使用实验 manifest。命令、输入及构建目录由用例控制。没有通用 shell、管道、二进制流、完整的进程树取消和多窗口恢复。合并输出按 stdout 再 stderr 拼接，Ninja 诊断缓冲限 4095 字节。
 - CMake 试编译中无显式超时的 Ninja 探针在当前 Worker 实例化独立的 Wasm 模块。读取 MEMFS 时直接遍历目录节点，依赖当前 Emscripten 和 Pyodide 的内部表示。子进程仅回传改变的文件及目录信息，未实现删除、权限与时间戳同步。仅验证全新工作目录，不能用作增量缓存。CMake 模块按文本子集打包。尚未验证任意源码树、sysbuild、硬件及离线 PWA。
@@ -79,8 +80,11 @@ WSL2，Ryzen 7 9800X3D，Zephyr 4.4.99，GCC 12.2.0，Board C。以下单位均�
 | 四路完整挂载 | 144.2 | 230.731 |
 | 四路精简试编译挂载 | 92.2 | 179.952 |
 | 八路精简试编译挂载 | 95.8 | 163.389 |
+| 十六路精简试编译挂载 | 79.0 | 150.851 |
 
-八路测试中，从配置后段起每两秒采样一次 Chromium 渲染进程，观察到的最高 RSS 为 5,334 MiB。只统计单个进程，未覆盖完整构建周期。
+八路和十六路的总耗时分别减去 CMake 报告的配置时间后，余下约 67.6 秒和 71.9 秒，包含启动、生成、编译和链接等。并行参数只在执行 Ninja 默认目标时生效，不能将配置时间差归因于并行度。
+
+每两秒采样一次 Chromium 渲染进程，八路从配置后段开始，十六路从启动开始。观测到的最高 RSS 分别为 5,334 和 7,315 MiB，仅统计单个进程。
 
 对照初版日志，移除随机临时目录和目标名后，配置阶段的编译、链接命令与失败诊断一致。构建阶段按命令及其出现次数比较，1,129 步一致。产物检查覆盖上文列出的格式与大小，未比较二进制逐字节一致性。
 
