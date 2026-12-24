@@ -53,6 +53,14 @@ export async function test() {
   }
   console.log('LAB generated', JSON.stringify(generated));
   console.log('LAB configure', r.stdout.slice(-950));
+  if (r.code)
+    console.log(
+      'LAB error',
+      r.stderr.slice(
+        r.stderr.indexOf('CMake Error'),
+        r.stderr.indexOf('CMake Error') + 1050,
+      ),
+    );
   if (
     r.code ||
     Object.values(generated).includes(0) ||

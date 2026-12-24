@@ -56,6 +56,10 @@ for folder in [
     collect(root, folder, (f for f in root.rglob("*")
             if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in"}
             and (not f.name.startswith("stm32f4") or f.name.startswith(("stm32f4xx", "stm32f407")))))
+resource = Path(os.environ["CLANG_RESOURCE_DIR"]).resolve()
+if not (resource / "include/stddef.h").is_file():
+    raise FileNotFoundError(resource / "include/stddef.h")
+collect(resource, "clang-res", (resource / "include").rglob("*.h"))
 picolibc = ws / "modules/lib/picolibc"
 collect(picolibc, "modules/lib/picolibc", picolibc.glob("*.in"))
 pin = "dts/st/f4/stm32f407i(e-g)tx-pinctrl.dtsi"

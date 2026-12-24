@@ -10,6 +10,13 @@ export async function arm(tool, args, cwd, files) {
     fetch('./llvm.wasm'),
   ));
   const llvm = createWasiLlvmApplication({ wasmModule });
+  if (
+    (tool === 'clang' || tool === 'clang++') &&
+    files['/work/clang-res/include/stddef.h'] &&
+    !args.some((a) => a === '-resource-dir' || a.startsWith('-resource-dir='))
+  ) {
+    args = ['-resource-dir=/work/clang-res', ...args];
+  }
   let stdout = '',
     stderr = '';
   const d = new TextDecoder();

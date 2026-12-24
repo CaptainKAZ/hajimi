@@ -25,12 +25,17 @@
 在上述脚本产出的实验目录里运行。需要同一工作区的 Zephyr、Mambo 和七个模块，设置 SRC 为本目录的绝对路径。仅对可信本地源码运行。
 
 ```bash
+# CLANG_RESOURCE_DIR 指向匹配 LLVM 21 的资源目录，需要包含 include/stddef.h。
+test -f "$CLANG_RESOURCE_DIR/include/stddef.h"
+export CLANG_RESOURCE_DIR
 cp "$SRC"/*.js www/
 python3 "$SRC/pack-board-c.py"
 "$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-c plain
 ```
 
-此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。输入包只包含配置所需的部分源文件，缺少完整编译输入。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。未验证 Zephyr 最终链接脚本。此项尚未通过，不包含在默认回归中。
+此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。此项需要额外源码和头文件，不包含在默认回归中。
+
+普通页面 Chromium 147 的一次实测中，探针耗时 371.521 秒，生成的 build.ninja 为 3,209,742 字节，DTS、EDT、.config、设备树头文件与 autoconf.h 均非空。仅验证配置和生成，未验证构建图与原生等价、Zephyr 最终链接和 BIN 输出。此结果不计入全编基准。
 
 ## 实现与限制
 
