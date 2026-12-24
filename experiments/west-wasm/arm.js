@@ -5,10 +5,11 @@ import {
   fileTreeToFlatMap,
 } from './llvm.js';
 let modulePromise;
+export function llvmModule() {
+  return (modulePromise ??= WebAssembly.compileStreaming(fetch('./llvm.wasm')));
+}
 export async function arm(tool, args, cwd, files, mount) {
-  const wasmModule = await (modulePromise ??= WebAssembly.compileStreaming(
-    fetch('./llvm.wasm'),
-  ));
+  const wasmModule = mount?.wasmModule ?? (await llvmModule());
   const relativeOutput = (flag) => {
     const i = args.indexOf(flag);
     return i >= 0 && args[i + 1] && !args[i + 1].startsWith('/');
@@ -19,11 +20,48 @@ export async function arm(tool, args, cwd, files, mount) {
     relativeOutput('-o') &&
     relativeOutput('-MF') &&
     !args.includes('-###');
+  // In the fixed parallel fixture, these commands declare all their outputs.
+  // The lazy tree provides both absolute and working-directory-relative paths.
+  let outputPaths = mount?.outputs;
+  if (mount?.root && compile) {
+    outputPaths = ['-o', '-MF'].map((flag) => args[args.indexOf(flag) + 1]);
+  } else if (mount?.board) {
+    if (
+      args.includes('-###') ||
+      tool === 'llvm-readelf' ||
+      args.some(
+        (a) =>
+          a.startsWith('--print-file-name=') ||
+          a.startsWith('-print-file-name='),
+      )
+    )
+      outputPaths = [];
+    else if (tool === 'llvm-objcopy') outputPaths = [args.at(-1)];
+    else if (
+      (tool === 'ld.lld' || (tool === 'clang' && args.includes('-E'))) &&
+      args.includes('-o')
+    ) {
+      outputPaths = [args[args.indexOf('-o') + 1]];
+      if (args.includes('-MF')) outputPaths.push(args[args.indexOf('-MF') + 1]);
+      for (const arg of args)
+        if (arg.startsWith('-Map=')) outputPaths.push(arg.slice(5));
+    }
+  }
+  const root = outputPaths && (mount.root ?? flatMapToFileTree(files));
+  const localTree =
+    root &&
+    cwd
+      .split('/')
+      .filter(Boolean)
+      .reduce((node, part) => node?.[part], root);
   const llvm = createWasiLlvmApplication({
     wasmModule,
-    baseFilesystem: compile
-      ? (mount?.root ?? flatMapToFileTree(files))
-      : undefined,
+    lazyBaseDirectories: true,
+    baseFilesystem: root
+      ? { ...localTree, ...root }
+      : compile
+        ? flatMapToFileTree(files)
+        : undefined,
   });
   if (
     (tool === 'clang' || tool === 'clang++') &&
@@ -37,15 +75,17 @@ export async function arm(tool, args, cwd, files, mount) {
     stderr = '';
   const d = new TextDecoder();
   const local = {};
-  for (const [p, b] of Object.entries(files))
-    if (p.startsWith(cwd + '/')) local[p.slice(cwd.length + 1)] = b;
+  if (!root)
+    for (const [p, b] of Object.entries(files))
+      if (p.startsWith(cwd + '/')) local[p.slice(cwd.length + 1)] = b;
   try {
     const result = await llvm.run(
       tool === 'clang++'
         ? ['clang', '--driver-mode=g++', ...args]
         : [tool, ...args],
-      flatMapToFileTree(compile ? local : { ...files, ...local }),
+      root ? {} : flatMapToFileTree(compile ? local : { ...files, ...local }),
       {
+        outputPaths,
         stdout: (b) => {
           if (b) stdout += d.decode(b);
         },

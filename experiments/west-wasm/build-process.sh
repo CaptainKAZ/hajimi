@@ -20,7 +20,7 @@ if [ ! -f cb/build.ninja ] || [ "$SRC/process.inc" -nt cb/build.ninja ] || [ "$S
  tar xf cm.tgz
  python3 "$SRC/patch-cmake.py" platform
  python3 "$SRC/patch-cmake.py"
- emcmake cmake -G Ninja -S CMake-3.31.12 -B cb -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O0 -DNDEBUG -fwasm-exceptions" -DCMAKE_C_FLAGS_RELEASE="-O0 -DNDEBUG" -DBUILD_TESTING=OFF -DCMAKE_USE_OPENSSL=OFF -DCMAKE_USE_SYSTEM_ZLIB=OFF -DCMAKE_USE_SYSTEM_CURL=OFF >cfg.log 2>&1
+ emcmake cmake -G Ninja -S CMake-3.31.12 -B cb -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG -fwasm-exceptions" -DCMAKE_C_FLAGS_RELEASE="-O2 -DNDEBUG" -DBUILD_TESTING=OFF -DCMAKE_USE_OPENSSL=OFF -DCMAKE_USE_SYSTEM_ZLIB=OFF -DCMAKE_USE_SYSTEM_CURL=OFF >cfg.log 2>&1
 fi
 ninja -C cb -j${JOBS:-12} cmake >cc.log 2>&1
 python3 "$SRC/link-cmake.py"

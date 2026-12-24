@@ -10,8 +10,17 @@ import {
   OpenFile,
   PreopenDirectory,
 } from './wasi.js';
-import { arm } from './arm.js';
-export async function ninja(argv, env, cwd, files, dirs = []) {
+import { arm, llvmModule } from './arm.js';
+let ninjaModule;
+export async function ninja(
+  argv,
+  env,
+  cwd,
+  files,
+  dirs = [],
+  python,
+  scopedProbe = false,
+) {
   let stdout = '',
     stderr = '';
   const d = new TextDecoder();
@@ -32,7 +41,13 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
   function put(p, b) {
     for (const slot of pool) slot.updates[p] = b;
     const i = p.lastIndexOf('/');
-    dir(p.slice(0, i)).set(p.slice(i + 1), new File(b));
+    // The bundled WASI shim clones a Uint8Array. Immutable source files
+    // already owning their entire buffer can be mounted directly.
+    const immutable =
+      !p.startsWith('/work/build/') &&
+      b.byteOffset === 0 &&
+      b.byteLength === b.buffer.byteLength;
+    dir(p.slice(0, i)).set(p.slice(i + 1), new File(immutable ? b.buffer : b));
   }
   for (const [p, b] of Object.entries(files)) put(p, b);
   for (const entry of dirs) {
@@ -64,7 +79,10 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
       id,
       run(cmd).then(
         (r) => ({ ...r, id }),
-        (e) => ({ id, code: 1, output: String(e) }),
+        (e) => {
+          console.error('LAB command failed', cmd, String(e));
+          return { id, code: 1, output: String(e) };
+        },
       ),
     );
   }
@@ -79,7 +97,8 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     );
     return result.id;
   }
-  function compile(words, cwd) {
+  async function compile(words, cwd) {
+    const wasmModule = await llvmModule();
     let slot = pool.find((s) => !s.busy);
     let snapshot;
     if (!slot) {
@@ -102,7 +121,13 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
         slot.worker.terminate();
         reject(Error(e.message));
       };
-      slot.worker.postMessage({ snapshot, updates: slot.updates, words, cwd });
+      slot.worker.postMessage({
+        snapshot,
+        wasmModule: snapshot ? wasmModule : undefined,
+        updates: slot.updates,
+        words,
+        cwd,
+      });
       slot.updates = {};
     });
   }
@@ -140,12 +165,28 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
   }
   async function execute(words, cwd) {
     const tool = words.shift().replace(/^\/usr\/bin\//, '');
+    if (python && (tool === 'python3' || tool === 'python')) {
+      const r = await python.run({ argv: [tool, ...words], cwd, env }, files, [
+        ...dirs,
+        cwd,
+      ]);
+      for (const [p, b] of Object.entries(r.files)) {
+        put(p, b);
+        files[p] = b;
+      }
+      for (const dir of r.dirs) if (!dirs.includes(dir)) dirs.push(dir);
+      return r;
+    }
     if (['cmake', 'python', 'python3'].includes(tool)) {
       const child = new Worker('./process-child.js', { type: 'module' });
       try {
-        const inputs = Object.fromEntries(
-          Object.entries(files).filter(([p]) => p.startsWith('/work/')),
-        );
+        const echo =
+          tool === 'cmake' && words[0] === '-E' && words[1] === 'echo';
+        const inputs = echo
+          ? {}
+          : Object.fromEntries(
+              Object.entries(files).filter(([p]) => p.startsWith('/work/')),
+            );
         const r = await new Promise((resolve, reject) => {
           child.onmessage = (event) => resolve(event.data);
           child.onerror = (event) => reject(Error(event.message));
@@ -155,7 +196,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
             cwd,
             env,
             files: inputs,
-            dirs: [...dirs, cwd],
+            dirs: echo ? [cwd] : [...dirs, cwd],
           });
         });
         if (r.error) throw Error(r.error);
@@ -163,7 +204,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
           put(p, b);
           files[p] = b;
         }
-        if (r.dirs) dirs = r.dirs;
+        if (!echo && r.dirs) dirs = r.dirs;
         return r;
       } finally {
         child.terminate();
@@ -172,6 +213,22 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     if (!llvmTools.includes(tool)) throw Error('unsupported ' + tool);
     let r;
     if (
+      tool === 'llvm-ar' &&
+      words[0] === 'rcs' &&
+      words.length >= 3 &&
+      !files[cwd + '/' + words[1]] &&
+      words
+        .slice(2)
+        .every(
+          (p) =>
+            !p.startsWith('-') && !p.startsWith('@') && files[cwd + '/' + p],
+        )
+    ) {
+      const inputs = {};
+      for (const p of words.slice(2))
+        inputs[cwd + '/' + p] = files[cwd + '/' + p];
+      r = await arm(tool, words, cwd, inputs);
+    } else if (
       workers &&
       tool === 'clang' &&
       words.includes('-c') &&
@@ -183,7 +240,9 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
       words.includes('-c') &&
       words.includes('-xassembler-with-cpp')
     ) {
-      const plan = await arm(tool, ['-###', ...words], cwd, files);
+      const plan = await arm(tool, ['-###', ...words], cwd, files, {
+        board: !!workers,
+      });
       const jobs = plan.stderr
         .split('\n')
         .filter((s) => /^\s*"/.test(s))
@@ -207,12 +266,29 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
       const temporary = first[index + 1].split('/').pop();
       first[index + 1] = temporary;
       second[second.length - 1] = temporary;
-      const pre = await arm(tool, first, cwd, files);
+      const outputs = [temporary];
+      if (first.includes('-dependency-file'))
+        outputs.push(first[first.indexOf('-dependency-file') + 1]);
+      const pre = await arm(
+        tool,
+        first,
+        cwd,
+        files,
+        workers ? { outputs } : undefined,
+      );
       if (pre.code) return pre;
       const tmp = cwd + '/' + temporary;
       if (!pre.files[tmp] || files[tmp])
         throw Error('Invalid temporary assembly file ' + tmp);
-      r = await arm(tool, second, cwd, { ...files, [tmp]: pre.files[tmp] });
+      // The assembler consumes only the preprocessed source in this fixture.
+      r = await arm(
+        tool,
+        second,
+        cwd,
+        workers
+          ? { [tmp]: pre.files[tmp] }
+          : { ...files, [tmp]: pre.files[tmp] },
+      );
       delete pre.files[tmp];
       r.files = { ...pre.files, ...r.files };
     } else if (
@@ -223,7 +299,9 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
       // WASI cannot spawn ld. Ask Clang to expand the link flags and
       // accept only a single link job with no compiler or shell steps.
       const args = words.filter((a) => a !== '-fuse-ld=lld');
-      const plan = await arm(tool, ['-###', ...args], cwd, files);
+      const plan = await arm(tool, ['-###', ...args], cwd, files, {
+        board: !!workers || scopedProbe,
+      });
       const jobs = plan.stderr.split('\n').filter((s) => /^\s*"/.test(s));
       if (plan.code || plan.stderr.includes('error:') || jobs.length !== 1)
         throw Error('unsupported link plan ' + plan.stderr);
@@ -231,9 +309,11 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
       if (!['ld', 'ld.lld'].includes(driver))
         throw Error('unexpected linker ' + driver);
       console.log('LAB link', JSON.stringify(flags));
-      r = await arm('ld.lld', flags, cwd, files);
+      r = await arm('ld.lld', flags, cwd, files, {
+        board: !!workers || scopedProbe,
+      });
     } else {
-      r = await arm(tool, words, cwd, files);
+      r = await arm(tool, words, cwd, files, { board: !!workers });
     }
     for (const [p, b] of Object.entries(r.files || {})) {
       put(p, b);
@@ -241,8 +321,8 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     }
     return r;
   }
-  const { instance } = await WebAssembly.instantiateStreaming(
-    fetch('./ninja.wasm'),
+  const instance = await WebAssembly.instantiate(
+    await (ninjaModule ??= WebAssembly.compileStreaming(fetch('./ninja.wasm'))),
     {
       wasi_snapshot_preview1: w.wasiImport,
       lab: { start, next: new WebAssembly.Suspending(next) },

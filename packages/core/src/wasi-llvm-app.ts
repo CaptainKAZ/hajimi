@@ -74,6 +74,8 @@ export class WasiExitError extends Error {
 export interface WasiRunOptions {
   stdout?: (bytes: Uint8Array | null) => void;
   stderr?: (bytes: Uint8Array | null) => void;
+  /** Collect only these explicit file paths, including outputs under base directories. */
+  outputPaths?: readonly string[];
 }
 
 export interface WasiApplication {
@@ -85,6 +87,8 @@ export interface WasiLlvmAppOptions {
   wasmModule: WebAssembly.Module;
   /** 只读基础文件树（如 clang-res/include），每次 run() 不会篡改原缓冲 */
   baseFilesystem?: VirtualFileTree;
+  /** Defer constructing base directories until lookup. Keep the tree stable during run(). */
+  lazyBaseDirectories?: boolean;
   /** 传递给 WASI 的环境变量 */
   env?: Record<string, string>;
 }
@@ -220,6 +224,19 @@ export function createWasiLlvmApplication(options: WasiLlvmAppOptions): WasiAppl
             if (!sub || sub.kind !== 'dir') {
               sub = makeDir();
               dir.entries.set(name, sub);
+              if (!cloneBytes && options.lazyBaseDirectories) {
+                const node = sub;
+                const entries = node.entries;
+                Object.defineProperty(node, 'entries', {
+                  configurable: true,
+                  get() {
+                    Object.defineProperty(node, 'entries', { value: entries });
+                    populateDir(node, val, false);
+                    return entries;
+                  },
+                });
+                continue;
+              }
             }
             populateDir(sub, val, cloneBytes);
           }
@@ -808,7 +825,19 @@ export function createWasiLlvmApplication(options: WasiLlvmAppOptions): WasiAppl
       }
 
       rootDir.entries.delete('tmp');
-      const exported = exportDir(rootDir, baseTopKeys);
+      let exported: VirtualFileTree;
+      if (runOptions.outputPaths) {
+        const outputs: Record<string, Uint8Array> = Object.create(null);
+        for (const path of runOptions.outputPaths) {
+          const node = resolveNode(rootDir, path);
+          if (typeof node !== 'number' && node.kind === 'file') {
+            outputs[path] = node.data.subarray(0, node.len);
+          }
+        }
+        exported = flatMapToFileTree(outputs);
+      } else {
+        exported = exportDir(rootDir, baseTopKeys);
+      }
       if (exitCode !== 0) {
         const exitErr = new WasiExitError(exitCode);
         exitErr.files = exported;

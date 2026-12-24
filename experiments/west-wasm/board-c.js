@@ -1,7 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cmake, llvmTools } from './process-host.js';
 import { ninja } from './ninja.js';
+import { pythonSession } from './python-session.js';
+import { llvmModule } from './arm.js';
 export async function test(full = false, jobs = 1) {
+  const python = jobs > 1 ? pythonSession() : undefined;
+  // Fetch and compile alongside source loading. arm() awaits the same promise.
+  if (python) llvmModule().catch(() => {});
+  try {
+    return await build(full, jobs, python);
+  } finally {
+    python?.close();
+  }
+}
+async function build(full, jobs, python) {
   let src = await (await fetch('zeph.json')).json();
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
     'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)\nlist(APPEND TOOLCHAIN_C_FLAGS --rtlib=libgcc -B/work/gcc/)';
@@ -45,6 +57,7 @@ export async function test(full = false, jobs = 1) {
     jobs > 1
       ? ['/work/clang-res', '/work/gcc', '/work/modules/lib/picolibc/cmake']
       : undefined,
+    python,
   );
 
   const generated = {};
@@ -106,6 +119,7 @@ export async function test(full = false, jobs = 1) {
     '/work/build',
     r.files,
     r.dirs,
+    python,
   );
   if (built.code) throw Error(built.stderr + built.stdout.slice(-700));
   const objects = targets.map((target) => {
@@ -131,6 +145,13 @@ export async function test(full = false, jobs = 1) {
     const bytes = built.files[prefix + 'elf'];
     const elf = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const image = built.files[prefix + 'bin'];
+    const digest = await crypto.subtle.digest('SHA-256', image);
+    console.log(
+      'LAB bin-sha256',
+      Array.from(new Uint8Array(digest), (b) =>
+        b.toString(16).padStart(2, '0'),
+      ).join(''),
+    );
     const vectors = new DataView(
       image.buffer,
       image.byteOffset,

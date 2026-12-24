@@ -7,7 +7,10 @@ function equalBytes(a, b) {
   return true;
 }
 
-self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
+let interpreter;
+self.onmessage = async ({
+  data: { tool, argv, cwd, env, files, dirs, persistent },
+}) => {
   // Return only changed files from the isolated filesystem. Keep all directory
   // metadata so empty folders and syscall links remain observable.
   function reply(result) {
@@ -34,12 +37,31 @@ self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
         ).ninja(argv, env, cwd, { ...files }, dirs),
       );
     const { loadPyodide } = await import('./py/pyodide.mjs');
-    const py = await loadPyodide({ indexURL: '/py/' });
-    py.unpackArchive(await (await fetch('./west.zip')).arrayBuffer(), 'zip', {
-      extractDir: '/runtime',
-    });
-    py.runPython("import sys; sys.path.insert(0,'/runtime/pylibs')");
-    py.FS.mkdirTree('/work');
+    if (!interpreter) {
+      const py = (interpreter = await loadPyodide({ indexURL: '/py/' }));
+      if (persistent) {
+        // Load Pyodide's matching libyaml extension before the pure-Python fallback.
+        await py.loadPackage('pyyaml');
+        py.runPython('from yaml import CSafeLoader');
+      }
+      py.unpackArchive(await (await fetch('./west.zip')).arrayBuffer(), 'zip', {
+        extractDir: '/runtime',
+      });
+      py.runPython("import sys; sys.path.insert(0,'/runtime/pylibs')");
+      py.FS.mkdirTree('/work');
+      py.runPython(
+        'import os; base_env=dict(os.environ); base_path=sys.path[:]; sys.dont_write_bytecode=True',
+      );
+    }
+    const py = interpreter;
+    if (tool === 'preload') return postMessage({ ready: true });
+    // CMake renames and removes temporary files between requests. Recreate
+    // just the writable tree so an old file cannot leak into the next script.
+    if (persistent && py.FS.analyzePath('/work/build').exists) {
+      py.runPython(
+        "import os,shutil; os.chdir('/work'); shutil.rmtree('/work/build')",
+      );
+    }
     install(py.FS, files, dirs);
     py.globals.set(
       'request',
@@ -47,6 +69,9 @@ self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
     );
     const r = py.runPython(`
 import os,sys,io,runpy,json,contextlib,traceback
+os.environ.clear()
+os.environ.update(base_env)
+sys.path[:]=base_path
 req=json.loads(request)
 os.environ.update(req['vars'])
 # west has no default system configuration path on Emscripten.
@@ -80,7 +105,11 @@ json.dumps(dict(stdout=out.getvalue(),stderr=err.getvalue(),code=code))
     const outputDirs = [];
     reply({
       ...JSON.parse(r),
-      files: tree(py.FS, '/work', {}, outputDirs),
+      files: persistent
+        ? py.FS.analyzePath('/work/build').exists
+          ? tree(py.FS, '/work/build', {}, outputDirs)
+          : {}
+        : tree(py.FS, '/work', {}, outputDirs),
       dirs: outputDirs,
     });
   } catch (e) {

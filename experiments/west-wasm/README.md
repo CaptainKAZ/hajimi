@@ -41,6 +41,8 @@ python3 "$SRC/pack-board-c.py"
 # 8 路和 16 路版本需要更多可用内存。
 "$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-8 plain
 "$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-16 plain
+# 八路连续三轮，每次启动新的 Chromium 并比较日志和 BIN 摘要。
+"$BROWSER_PYTHON" -u "$SRC/bench-browser.py"
 ```
 
 此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。此项需要额外源码和头文件，不包含在默认回归中。
@@ -55,7 +57,9 @@ python3 "$SRC/pack-board-c.py"
 - 移植 Ninja 1.12.1 的进程入口，保留原生图解析与依赖调度。通过 JSPI 等待已提交任务中最先完成的一项。`board-full-4`、`board-full-8` 和 `board-full-16` 分别使用 `-j4`、`-j8` 和 `-j16`，最多启动对应数量的独立 Clang Worker 编译 C 文件。每个 Worker 首次接收源码快照，后续接收新增或修改的文件。并行会增加内存占用。默认用例保留单路执行。
 - 并行用例都针对固定的 hello_world 工程缩小了 CMake 试编译的输入范围。Ninja 的 cmTC 目标可见临时目录、Clang 资源目录、GCC 运行库和 Picolibc 的 cmake 目录。若工具链或探针需要其他头文件，缺失输入会影响检测结果。修改工程时应先用单路完整挂载验证。
 - 仅支持用例内的命令、受限工作目录切换、命令串联和 readelf 文本重定向。编译用仓库 WASI 宿主及锁定的 microbit-clang-wasm。project 用例使用裸机入口 main，board-full 用例编译 Zephyr 启动代码。
-- Python 子进程使用独立 Pyodide 0.26.4，west 1.5.0 使用实验 manifest。命令、输入及构建目录由用例控制。没有通用 shell、管道、二进制流、完整的进程树取消和多窗口恢复。合并输出按 stdout 再 stderr 拼接，Ninja 诊断缓冲限 4095 字节。
+- 并行用例从任务开始时启动一个 Pyodide 0.26.4 Worker，加载与其锁文件匹配的 PyYAML 6.0.1 和 LibYAML 扩展。每次脚本运行前恢复环境变量、搜索路径和构建目录，源码按只读处理。解释器会保留导入模块的状态，仅适用于本组脚本。构建结束即终止该 Worker。其余用例保留独立 Python 子进程。
+- CMake 及依赖以 `-O2` 构建。并行用例在同一次配置内复用打包的 Clang 版本查询结果。Clang Worker 共享已编译的 WebAssembly.Module，各自实例化执行命令。WASI 宿主可按需加载基础目录，并按显式输出路径取回文件。使用新版本前请重新运行 build-process.sh，更新工具、JS 和 Python 依赖。
+- west 1.5.0 使用实验 manifest。命令、输入及构建目录由用例控制。没有通用 shell、管道、二进制流、完整的进程树取消和多窗口恢复。合并输出按 stdout 再 stderr 拼接，Ninja 诊断缓冲限 4095 字节。
 - CMake 试编译中无显式超时的 Ninja 探针在当前 Worker 实例化独立的 Wasm 模块。读取 MEMFS 时直接遍历目录节点，依赖当前 Emscripten 和 Pyodide 的内部表示。子进程仅回传改变的文件及目录信息，未实现删除、权限与时间戳同步。仅验证全新工作目录，不能用作增量缓存。CMake 模块按文本子集打包。尚未验证任意源码树、sysbuild、硬件及离线 PWA。
 - 上游归档和 ARM Wasm 校验 SHA-256。npm 和 pip 的传递依赖尚未纳入发布锁，Zephyr 使用调用者的本地源码。发布前须纳入统一来源锁、许可证审计和清洁环境重建。
 
@@ -70,7 +74,7 @@ WSL2，Ryzen 7 9800X3D，Zephyr 4.4.99，GCC 12.2.0，Board C。以下单位均�
 | hello_world | 23.136 | 20.500 | 18.634 | 20.500 | 61.500 |
 | Mambo template | 20.562 | 18.253 | 20.048 | 20.048 | 60.144 |
 
-## 优化实验
+## 早期优化实验
 
 下表记录同一 hello_world 普通页面从空构建目录开始的单次观测，单位为秒。部分运行与其他实验重叠，不能据此直接计算并行效率。初版数据来自提交 `f94e8c8`。四路完整挂载是开发中的中间版本。
 
@@ -90,6 +94,16 @@ WSL2，Ryzen 7 9800X3D，Zephyr 4.4.99，GCC 12.2.0，Board C。以下单位均�
 
 ## 性能验收
 
+Ryzen 7 9800X3D，WSL2，Chromium 147，普通页面，无跨源隔离，`board-full-8`。在同一台机器上依次运行三次，没有并行启动其他构建。使用本地打包的 Zephyr 4.4.99 和已下载的工具链。
+
+| 冷构建 | CMake 报告的配置时间（秒） | 端到端（秒） |
+| --- | ---: | ---: |
+| 第一次 | 12.2 | 37.880 |
+| 第二次 | 12.0 | 35.375 |
+| 第三次 | 11.2 | 34.131 |
+
+中位数 **35.375 秒**，约为原生八核中位数的 **1.73 倍**。三轮均执行 1,129 步。三轮的产物检查结果一致，51,332 字节 BIN 的 SHA-256 均为 `fd5ea9720a4628493c998679ea8681a4edf4fd3a091b741d7552df6b137baf19`。摘要只用于比较这三轮，未与原生固件做等价性验证。`bench-browser.py` 比较三轮的命令日志、检查结果和 BIN 摘要，输出日志目录。浏览器测试器对每条控制台消息最多保留 1,100 个字符。
+
 同一工程以浏览器全编中位数除以本机八核全编中位数，要求不超过 3。原生用 GCC，浏览器用 Clang，结果衡量两套构建流程的端到端差异。
 
-目标为浏览器 **60 秒内完成全编**。工具及源码已下载，使用空构建目录，清除对象缓存和预生成配置。从发起构建到 ELF 和 BIN 都完成计时，包含 Worker 启动、配置、生成、编译、链接及后处理。首次下载另计，记录机器、浏览器、并发、峰值内存、至少三次独立运行的每次耗时。先在 Board C 的 hello_world 和 Mambo template 验证，分别报告。当前单次测试未达标。
+Board C 的 hello_world 目标为浏览器 **冷构建中位数低于 40 秒**。每轮启动新 Chromium，从空构建目录开始。计时从入口 Worker 收到请求开始，到验证 ELF、BIN、HEX 和 stat 并计算 BIN 摘要结束。包含从回环服务加载源码和工具、启动子 Worker、配置、生成、预演、编译、链接和后处理。浏览器启动、入口 Worker 创建及首次准备工具包另计。没有使用预生成配置或编译对象。Mambo template 尚未在浏览器上验证。

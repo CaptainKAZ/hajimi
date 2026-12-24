@@ -89,7 +89,10 @@ export function install(fs, files, dirs = []) {
       throw Error('conflicting link: ' + path);
   }
 }
-export function dispatch(request, fs, probeRoots) {
+// Repeated compiler identification queries are independent of cwd for the
+// bundled Clang. Cache only successful output in this CMake instance.
+const clangVersions = new WeakMap();
+export function dispatch(request, fs, probeRoots, python) {
   const { argv, cwd, timeout } = request;
   console.log('LAB spawn', JSON.stringify(argv), cwd);
   const tool = argv[0].replace(/^\/usr\/bin\//, '');
@@ -120,25 +123,119 @@ export function dispatch(request, fs, probeRoots) {
     /^cmTC_[a-zA-Z0-9]+$/.test(argv[2]);
   // Only the fixed Board C fixture declares a closed set of probe inputs.
   const scoped = probe && probeRoots?.length;
+  const clangVersion =
+    probeRoots &&
+    tool === 'clang' &&
+    argv.length === 2 &&
+    argv[1] === '--version';
+  if (clangVersion && clangVersions.has(fs)) return clangVersions.get(fs);
+  if (probeRoots && llvmTools.includes(tool) && !(timeout > 0)) {
+    const query =
+      argv.includes('--print-libgcc-file-name') ||
+      (argv.length === 2 &&
+        [
+          '--version',
+          '-?',
+          '-print-resource-dir',
+          '--print-file-name=include/stddef.h',
+          '--print-prog-name=ld.lld',
+        ].includes(argv[1]));
+    const id = /\/CMakeFiles\/[\d.]+\/CompilerId(C|CXX)$/.test(cwd);
+    const inputs = tree(fs, query || id ? '/work/clang-res' : '/work');
+    if (id) tree(fs, cwd, inputs);
+    if (argv.includes('--print-libgcc-file-name'))
+      tree(fs, '/work/gcc', inputs);
+    if (!query && !id) tree(fs, '/usr/share', inputs);
+    return import('./arm.js').then(async ({ arm }) => {
+      const result = await arm(tool, argv.slice(1), cwd, inputs, {
+        board: true,
+      });
+      if (clangVersion && result.code === 0) clangVersions.set(fs, result);
+      if (result.files) install(fs, result.files);
+      return result;
+    });
+  }
+  if (python && !(timeout > 0) && (tool === 'python3' || tool === 'python')) {
+    const files = python.started
+      ? fs.analyzePath('/work/build').exists
+        ? tree(fs, '/work/build', {}, dirs)
+        : {}
+      : tree(fs, '/work', {}, dirs);
+    return python.run(request, files, dirs).then((r) => {
+      install(fs, r.files, r.dirs);
+      return r;
+    });
+  }
+  if (
+    python?.started &&
+    tool === 'cmake' &&
+    argv[1] === '-E' &&
+    argv[2] === 'env' &&
+    !(timeout > 0) &&
+    argv.includes('/work/zephyr/scripts/kconfig/kconfig.py')
+  ) {
+    // Run the real -E env adapter in its own CMake instance. Its Python
+    // subprocess already has the immutable source tree in this build session.
+    const inputs = tree(fs, '/work/build', {}, dirs);
+    const vars = Object.fromEntries(
+      request.env.map((s) => [
+        s.slice(0, s.indexOf('=')),
+        s.slice(s.indexOf('=') + 1),
+      ]),
+    );
+    return cmake(
+      argv.slice(1),
+      vars,
+      cwd,
+      inputs,
+      [...dirs, cwd],
+      undefined,
+      python,
+    ).then((r) => {
+      install(fs, r.files, r.dirs);
+      return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+    });
+  }
+  const restat =
+    probeRoots &&
+    tool === 'ninja' &&
+    argv[1] === '-C' &&
+    argv[2] === '/work/build' &&
+    argv[3] === '-t' &&
+    argv[4] === 'restat';
   const files = version
     ? {}
-    : tree(fs, maintenance || scoped ? cwd : '/work', {}, dirs);
+    : tree(
+        fs,
+        restat ? argv[2] : maintenance || scoped ? cwd : '/work',
+        {},
+        dirs,
+      );
   if (scoped) {
     for (const root of probeRoots) tree(fs, root, files, dirs);
   }
   if (
     !version &&
     !maintenance &&
+    !restat &&
     !scoped &&
     (tool === 'ninja' || tool === 'clang' || tool === 'clang++')
   )
     Object.assign(files, tree(fs, '/usr/share'));
   // Compiler tests are synchronous dependencies of this CMake worker.
   // Use a fresh Ninja WASI instance locally; keep cancellable requests isolated.
-  if (!(timeout > 0) && (probe || version || maintenance)) {
+  if (!(timeout > 0) && (probe || version || maintenance || restat)) {
     return import('./ninja.js').then(async ({ ninja }) => {
       const input = { ...files };
-      const result = await ninja([...argv], request.env, cwd, input, dirs);
+      const result = await ninja(
+        [...argv],
+        request.env,
+        cwd,
+        input,
+        dirs,
+        undefined,
+        !!scoped,
+      );
       const changes = {};
       for (const [p, bytes] of Object.entries(result.files)) {
         if (files[p] !== bytes) changes[p] = bytes;
@@ -180,6 +277,7 @@ export async function cmake(
   files = {},
   dirs = [],
   probeRoots,
+  python,
 ) {
   const { default: create } = await import('./cm.mjs');
   let stdout = '',
@@ -187,7 +285,7 @@ export async function cmake(
   const m = await create({
     noInitialRun: true,
     thisProgram: '/usr/bin/cmake',
-    dispatch: (request, fs) => dispatch(request, fs, probeRoots),
+    dispatch: (request, fs) => dispatch(request, fs, probeRoots, python),
     print: (s) => {
       stdout += s + '\n';
     },
@@ -203,7 +301,7 @@ export async function cmake(
     fs.writeFile('/usr/bin/' + name, '');
     fs.chmod('/usr/bin/' + name, 0o755);
   }
-  {
+  if (args[0] !== '-E') {
     const modules = await (await fetch('./modules.json')).json();
     for (const [path, text] of Object.entries(modules)) {
       fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));

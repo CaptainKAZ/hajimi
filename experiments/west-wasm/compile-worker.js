@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 import { arm } from './arm.js';
 import { flatMapToFileTree } from './llvm.js';
-let files, root;
-self.onmessage = async ({ data: { snapshot, updates, words, cwd } }) => {
+let files, root, wasmModule;
+self.onmessage = async ({
+  data: { snapshot, wasmModule: shared, updates, words, cwd },
+}) => {
   try {
     if (snapshot) {
+      wasmModule = shared;
       files = snapshot;
       root = flatMapToFileTree(files);
     }
@@ -28,7 +31,7 @@ self.onmessage = async ({ data: { snapshot, updates, words, cwd } }) => {
         configurable: true,
       });
     }
-    postMessage(await arm('clang', words, cwd, files, { root }));
+    postMessage(await arm('clang', words, cwd, files, { root, wasmModule }));
   } catch (e) {
     postMessage({ code: 1, stdout: '', stderr: String(e) });
   }
