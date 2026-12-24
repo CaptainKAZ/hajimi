@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
 // Isolated workers, argv only. Only exchange files under /work for this lab.
-export function tree(fs, dir = '/work', files = {}) {
-  for (const entry of fs.readdir(dir)) {
+export function tree(fs, dir = '/work', files = {}, dirs = []) {
+  const entries = fs.readdir(dir);
+  if (entries.length === 2 && dir !== '/work') dirs.push(dir);
+  for (const entry of entries) {
     if (entry === '.' || entry === '..') continue;
     const p = dir + '/' + entry,
       mode = fs.lstat(p).mode;
-    if (fs.isDir(mode)) tree(fs, p, files);
+    if (fs.isDir(mode)) tree(fs, p, files, dirs);
     else if (fs.isFile(mode)) files[p] = fs.readFile(p);
     else throw Error('Unsupported node ' + p);
   }
   return files;
 }
-export function install(fs, files) {
+export function install(fs, files, dirs = []) {
+  for (const p of dirs) {
+    if (!p.startsWith('/work/') || p.split('/').some((x) => x === '..' || x === '.'))
+      throw Error('outside work tree');
+    fs.mkdirTree(p);
+  }
   for (const [p, b] of Object.entries(files)) {
     if (
       !p.startsWith('/work/') ||
@@ -30,7 +37,8 @@ export function dispatch(request, fs) {
     !['cmake', 'python', 'python3', 'clang', 'ld.lld', 'ninja'].includes(tool)
   )
     return { code: -1, error: 'No such file or directory' };
-  const files = tree(fs);
+  const dirs = [];
+  const files = tree(fs, '/work', {}, dirs);
   if (tool === 'ninja' || tool === 'clang')
     Object.assign(files, tree(fs, '/usr/share'));
   const child = new Worker('./process-child.js', { type: 'module' });
@@ -51,7 +59,7 @@ export function dispatch(request, fs) {
             if (!a || a.length !== b.length || !a.every((x, i) => x === b[i]))
               diff[p] = b;
           }
-          install(fs, diff);
+          install(fs, diff, result.dirs);
         }
         resolve(result);
       } catch (e) {
@@ -61,10 +69,10 @@ export function dispatch(request, fs) {
     child.onmessage = (e) => finish(e.data);
     child.onerror = (e) =>
       finish({ code: -1, error: e.message || 'Worker failed' });
-    child.postMessage({ ...request, tool, files });
+    child.postMessage({ ...request, tool, files, dirs });
   });
 }
-export async function cmake(args, env = {}, cwd = '/work', files = {}) {
+export async function cmake(args, env = {}, cwd = '/work', files = {}, dirs = []) {
   const { default: create } = await import('./cm.mjs');
   let stdout = '',
     stderr = '';
@@ -101,8 +109,9 @@ export async function cmake(args, env = {}, cwd = '/work', files = {}) {
       fs.writeFile(path, text);
     }
   }
-  install(fs, files);
+  install(fs, files, dirs);
   fs.chdir(cwd);
   const code = await m.callMain([...args]);
-  return { stdout, stderr, code, files: tree(fs) };
+  const outputDirs = [];
+  return { stdout, stderr, code, files: tree(fs, '/work', {}, outputDirs), dirs: outputDirs };
 }

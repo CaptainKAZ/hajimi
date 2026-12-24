@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cmake, install, tree } from './process-host.js';
-self.onmessage = async ({ data: { tool, argv, cwd, env, files } }) => {
+self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
   try {
     const vars = Object.fromEntries(
       env.map((s) => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]),
     );
     if (tool === 'cmake')
-      return postMessage(await cmake(argv.slice(1), vars, cwd, files));
+      return postMessage(await cmake(argv.slice(1), vars, cwd, files, dirs));
     if (tool === 'clang' || tool === 'ld.lld')
       return postMessage(
         await (await import('./arm.js')).arm(tool, argv.slice(1), cwd, files),
@@ -22,7 +22,7 @@ self.onmessage = async ({ data: { tool, argv, cwd, env, files } }) => {
     });
     py.runPython("import sys; sys.path.insert(0,'/runtime/pylibs')");
     py.FS.mkdirTree('/work');
-    install(py.FS, files);
+    install(py.FS, files, dirs);
     py.globals.set(
       'request',
       JSON.stringify({ args: argv.slice(1), cwd, vars }),
@@ -31,6 +31,8 @@ self.onmessage = async ({ data: { tool, argv, cwd, env, files } }) => {
 import os,sys,io,runpy,json,contextlib,traceback
 req=json.loads(request)
 os.environ.update(req['vars'])
+# west has no default system configuration path on Emscripten.
+os.environ.setdefault("WEST_CONFIG_SYSTEM","/etc/westconfig")
 os.chdir(req['cwd'])
 args=req['args']
 out,err=io.StringIO(),io.StringIO()
@@ -57,7 +59,8 @@ with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
   code=1
 json.dumps(dict(stdout=out.getvalue(),stderr=err.getvalue(),code=code))
 `);
-    postMessage({ ...JSON.parse(r), files: tree(py.FS) });
+    const outputDirs = [];
+    postMessage({ ...JSON.parse(r), files: tree(py.FS, '/work', {}, outputDirs), dirs: outputDirs });
   } catch (e) {
     postMessage({ code: -1, error: String(e) });
   }

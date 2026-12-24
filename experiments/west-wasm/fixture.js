@@ -3,8 +3,15 @@ self.onmessage = async ({ data }) => {
   try {
     if (!['project', 'process-test', 'boards'].includes(data))
       throw Error('unexpected fixture');
+    const start = performance.now();
     const { test } = await import('./' + data + '.js');
-    self.postMessage({ isolated: crossOriginIsolated, result: await test() });
+    const result = await test();
+    self.postMessage({
+      isolated: crossOriginIsolated,
+      fixture: data,
+      elapsedMs: Math.round(performance.now() - start),
+      result,
+    });
   } catch (e) {
     self.postMessage({ error: String(e) + ' ' + e.stack });
   }
