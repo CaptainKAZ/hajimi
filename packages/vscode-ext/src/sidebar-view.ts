@@ -101,6 +101,12 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
+    webviewView.onDidDispose?.(() => {
+      if (this.view === webviewView) this.view = undefined;
+    });
+    webviewView.onDidChangeVisibility?.(() => {
+      if (webviewView.visible) this.pushState();
+    });
     webviewView.webview.options = { enableScripts: true };
     webviewView.webview.html = this.renderHtml(webviewView.webview);
 
@@ -161,12 +167,14 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
   }
 
   pushState(): void {
-    if (!this.view) return;
+    if (!this.view || this.view.visible === false) return;
     void this.view.webview.postMessage({ type: 'state', state: this.handlers.getState() });
   }
 
   private renderHtml(webview: vscode.Webview): string {
     const nonce = makeNonce();
+    // App 路径和用户输入可能包含 HTML 结束标签。
+    const initialState = JSON.stringify(this.handlers.getState()).replace(/</g, '\\u003c');
     return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
@@ -811,10 +819,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       });
     });
 
-    window.addEventListener('message', (event) => {
-      const msg = event.data;
-      if (msg.type !== 'state') return;
-      const st = msg.state;
+    function renderState(st) {
       const apps = Array.isArray(st.apps) ? st.apps : [];
       if (els.app.options.length !== apps.length || Array.from(els.app.options).some((o, i) => o.value !== apps[i])) {
         els.app.textContent = '';
@@ -956,8 +961,12 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
           els.githubAuthBtn.title = '登录 GitHub（桌面端支持原生 OAuth，网页端一键打开预填权限的 PAT 创建页并加密存入本地 SecretStorage）';
         }
       }
-    });
+    }
 
+    window.addEventListener('message', (event) => {
+      if (event.data.type === 'state') renderState(event.data.state);
+    });
+    renderState(${initialState});
     vscode.postMessage({ type: 'ready' });
   </script>
 </body>

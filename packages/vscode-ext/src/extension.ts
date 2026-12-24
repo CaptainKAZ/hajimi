@@ -754,7 +754,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         overlayMountedBoard = board;
         // 必须包含根目录 ''，确保 VS Code Explorer 立即刷新覆盖层声明的全部顶层命名空间
         fs.fireOverlayChanged();
-        indexer.rebuildIndex();
+        indexer.refreshAfterSdkMount();
         refreshSdkOverlayContextKeys();
       } catch {
         // 离线或无预打包 SDK 时静默降级，不阻塞 IDE 启动
@@ -3999,7 +3999,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   });
   sidebarRef = sidebar;
   context.subscriptions.push(
-    vscode.window.registerWebviewViewProvider(MamboSidebarViewProvider.viewType, sidebar)
+    vscode.window.registerWebviewViewProvider(MamboSidebarViewProvider.viewType, sidebar, {
+      webviewOptions: { retainContextWhenHidden: true },
+    })
   );
 
   // 6. 注册全部命令（38 个命令全量覆盖 package.json#contributes.commands）
