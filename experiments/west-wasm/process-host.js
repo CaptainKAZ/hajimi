@@ -21,12 +21,18 @@ export function tree(fs, dir = '/work', files = {}, dirs = []) {
       mode = fs.lstat(p).mode;
     if (fs.isDir(mode)) tree(fs, p, files, dirs);
     else if (fs.isFile(mode)) files[p] = fs.readFile(p);
+    else if (fs.isLink(mode)) dirs.push({ path: p, target: fs.readlink(p) });
     else throw Error('Unsupported node ' + p);
   }
   return files;
 }
 export function install(fs, files, dirs = []) {
+  const links = [];
   for (const p of dirs) {
+    if (typeof p !== 'string') {
+      links.push(p);
+      continue;
+    }
     if (
       !p.startsWith('/work/') ||
       p.split('/').some((x) => x === '..' || x === '.')
@@ -42,6 +48,23 @@ export function install(fs, files, dirs = []) {
       throw Error('outside work tree');
     fs.mkdirTree(p.slice(0, p.lastIndexOf('/')));
     fs.writeFile(p, b);
+  }
+  // Zephyr's syscall dependency scanner creates directory symlinks.
+  for (const { path, target } of links) {
+    for (const p of [path, target]) {
+      if (
+        !p.startsWith('/work/') ||
+        p.split('/').some((x) => x === '..' || x === '.')
+      )
+        throw Error('outside work tree');
+    }
+    if (!fs.isDir(fs.stat(target).mode))
+      throw Error('not a directory: ' + target);
+    fs.mkdirTree(path.slice(0, path.lastIndexOf('/')));
+    const existing = fs.analyzePath(path, true);
+    if (!existing.exists) fs.symlink(target, path);
+    else if (!fs.isLink(fs.lstat(path).mode) || fs.readlink(path) !== target)
+      throw Error('conflicting link: ' + path);
   }
 }
 export function dispatch(request, fs) {

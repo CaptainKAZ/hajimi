@@ -35,7 +35,7 @@ for folder in ["cmake", "share", "scripts", "dts", "include", "misc/generated",
                "samples/hello_world", "snippets", "boards/shields"]:
     collect(zephyr, "zephyr", (f for f in (zephyr / folder).rglob("*")
             if f.suffix in {".cmake", ".in", ".py", ".c", ".h", ".yml", ".yaml",
-                            ".json", ".dts", ".dtsi", ".conf", ".overlay", ".txt"}))
+                            ".json", ".dts", ".dtsi", ".conf", ".overlay", ".txt", ".ld", ".inc"}))
 collect(zephyr, "zephyr", [zephyr / "VERSION", zephyr / "misc/empty_file.c"])
 for folder in ["boards", "dts"]:
     root = ws / "mambo"
@@ -56,6 +56,8 @@ for folder in [
     collect(root, folder, (f for f in root.rglob("*")
             if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in"}
             and (not f.name.startswith("stm32f4") or f.name.startswith(("stm32f4xx", "stm32f407")))))
+picolibc = ws / "modules/lib/picolibc"
+collect(picolibc, "modules/lib/picolibc", picolibc.glob("*.in"))
 pin = "dts/st/f4/stm32f407i(e-g)tx-pinctrl.dtsi"
 files["/work/hal/" + pin] = (ws / "modules/hal/stm32" / pin).read_text()
 files["/work/zephyr/cmake/toolchain/hajimi/generic.cmake"] = """set(COMPILER clang)
