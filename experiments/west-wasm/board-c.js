@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cmake, llvmTools } from './process-host.js';
 import { ninja } from './ninja.js';
-export async function test(full = false) {
+export async function test(full = false, jobs = 1) {
   let src = await (await fetch('zeph.json')).json();
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
     'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)\nlist(APPEND TOOLCHAIN_C_FLAGS --rtlib=libgcc -B/work/gcc/)';
@@ -41,6 +41,10 @@ export async function test(full = false) {
     { ZEPHYR_BASE: '/work/zephyr' },
     '/work',
     input,
+    [],
+    jobs > 1
+      ? ['/work/clang-res', '/work/gcc', '/work/modules/lib/picolibc/cmake']
+      : undefined,
   );
 
   const generated = {};
@@ -97,7 +101,7 @@ export async function test(full = false) {
     (name) => objectRoot + name,
   );
   const built = await ninja(
-    ['ninja', '-j1', ...(full ? [] : targets)],
+    ['ninja', '-j' + jobs, ...(full ? [] : targets)],
     [],
     '/work/build',
     r.files,

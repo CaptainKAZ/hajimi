@@ -2,15 +2,22 @@
 self.onmessage = async ({ data }) => {
   try {
     if (
-      !['project', 'process-test', 'boards', 'board-c', 'board-full'].includes(
-        data,
-      )
+      ![
+        'project',
+        'process-test',
+        'boards',
+        'board-c',
+        'board-full',
+        'board-full-4',
+        'board-full-8',
+      ].includes(data)
     )
       throw Error('unexpected fixture');
     const start = performance.now();
-    const full = data === 'board-full';
+    const jobs = data === 'board-full-8' ? 8 : data === 'board-full-4' ? 4 : 1;
+    const full = jobs > 1 || data === 'board-full';
     const { test } = await import('./' + (full ? 'board-c' : data) + '.js');
-    const result = await test(full);
+    const result = await test(full, jobs);
     self.postMessage({
       isolated: crossOriginIsolated,
       fixture: data,

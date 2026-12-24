@@ -5,7 +5,7 @@ import {
   fileTreeToFlatMap,
 } from './llvm.js';
 let modulePromise;
-export async function arm(tool, args, cwd, files) {
+export async function arm(tool, args, cwd, files, mount) {
   const wasmModule = await (modulePromise ??= WebAssembly.compileStreaming(
     fetch('./llvm.wasm'),
   ));
@@ -21,7 +21,9 @@ export async function arm(tool, args, cwd, files) {
     !args.includes('-###');
   const llvm = createWasiLlvmApplication({
     wasmModule,
-    baseFilesystem: compile ? flatMapToFileTree(files) : undefined,
+    baseFilesystem: compile
+      ? (mount?.root ?? flatMapToFileTree(files))
+      : undefined,
   });
   if (
     (tool === 'clang' || tool === 'clang++') &&

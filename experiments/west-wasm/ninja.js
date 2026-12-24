@@ -19,6 +19,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     cwd = argv[2];
     argv.splice(1, 2);
   }
+  const pool = [];
   const entries = new Map();
   function dir(path) {
     let map = entries;
@@ -29,6 +30,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     return map;
   }
   function put(p, b) {
+    for (const slot of pool) slot.updates[p] = b;
     const i = p.lastIndexOf('/');
     dir(p.slice(0, i)).set(p.slice(i + 1), new File(b));
   }
@@ -52,9 +54,59 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     new PreopenDirectory('/work', dir('/work')),
     new PreopenDirectory('/usr', dir('/usr')),
   ]);
-  async function run(ptr, len, q, cap) {
-    const mem = new Uint8Array(w.inst.exports.memory.buffer);
-    const cmd = d.decode(mem.subarray(ptr, ptr + len));
+  const pending = new Map();
+  const workers = argv.includes('-j8') ? 8 : argv.includes('-j4') ? 4 : 0;
+  function start(id, ptr, len) {
+    const cmd = d.decode(
+      new Uint8Array(w.inst.exports.memory.buffer, ptr, len),
+    );
+    pending.set(
+      id,
+      run(cmd).then(
+        (r) => ({ ...r, id }),
+        (e) => ({ id, code: 1, output: String(e) }),
+      ),
+    );
+  }
+  async function next(status, q, cap) {
+    const result = await Promise.race(pending.values());
+    pending.delete(result.id);
+    const memory = w.inst.exports.memory.buffer;
+    new DataView(memory).setInt32(status, result.code, true);
+    new Uint8Array(memory).set(
+      new TextEncoder().encode(result.output).subarray(0, cap),
+      q,
+    );
+    return result.id;
+  }
+  function compile(words, cwd) {
+    let slot = pool.find((s) => !s.busy);
+    let snapshot;
+    if (!slot) {
+      if (pool.length >= workers) throw Error('Ninja exceeded worker limit');
+      slot = {
+        worker: new Worker('./compile-worker.js', { type: 'module' }),
+        updates: {},
+      };
+      pool.push(slot);
+      snapshot = files;
+    }
+    slot.busy = true;
+    return new Promise((resolve, reject) => {
+      slot.worker.onmessage = (e) => {
+        slot.busy = false;
+        resolve(e.data);
+      };
+      slot.worker.onerror = (e) => {
+        pool.splice(pool.indexOf(slot), 1);
+        slot.worker.terminate();
+        reject(Error(e.message));
+      };
+      slot.worker.postMessage({ snapshot, updates: slot.updates, words, cwd });
+      slot.updates = {};
+    });
+  }
+  async function run(cmd) {
     console.log('LAB action', cmd);
     let directory = cwd;
     let output = '';
@@ -84,8 +136,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
       code = r.code;
       if (code) break;
     }
-    mem.set(new TextEncoder().encode(output).subarray(0, cap), q);
-    return code;
+    return { code, output };
   }
   async function execute(words, cwd) {
     const tool = words.shift().replace(/^\/usr\/bin\//, '');
@@ -109,15 +160,8 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
         });
         if (r.error) throw Error(r.error);
         for (const [p, b] of Object.entries(r.files || {})) {
-          const before = files[p];
-          if (
-            !before ||
-            before.length !== b.length ||
-            !before.every((x, i) => x === b[i])
-          ) {
-            put(p, b);
-            files[p] = b;
-          }
+          put(p, b);
+          files[p] = b;
         }
         if (r.dirs) dirs = r.dirs;
         return r;
@@ -128,6 +172,13 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     if (!llvmTools.includes(tool)) throw Error('unsupported ' + tool);
     let r;
     if (
+      workers &&
+      tool === 'clang' &&
+      words.includes('-c') &&
+      words.at(-1).endsWith('.c')
+    ) {
+      r = await compile(words, cwd);
+    } else if (
       tool === 'clang' &&
       words.includes('-c') &&
       words.includes('-xassembler-with-cpp')
@@ -194,7 +245,7 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
     fetch('./ninja.wasm'),
     {
       wasi_snapshot_preview1: w.wasiImport,
-      lab: { run: new WebAssembly.Suspending(run) },
+      lab: { start, next: new WebAssembly.Suspending(next) },
     },
   );
   w.inst = instance;
@@ -204,6 +255,9 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
   } catch (e) {
     if (e instanceof WASIProcExit) code = e.code;
     else throw e;
+  } finally {
+    for (const slot of pool) slot.worker.terminate();
+    console.log('LAB pool', pool.length);
   }
   return {
     stdout,

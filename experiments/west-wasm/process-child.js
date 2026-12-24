@@ -1,19 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cmake, install, tree, llvmTools } from './process-host.js';
+function equalBytes(a, b) {
+  if (a === b) return true;
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < b.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+
 self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
+  // Return only changed files from the isolated filesystem. Keep all directory
+  // metadata so empty folders and syscall links remain observable.
+  function reply(result) {
+    const changed = {};
+    for (const [p, b] of Object.entries(result.files)) {
+      if (p.startsWith('/work/') && !equalBytes(files[p], b)) changed[p] = b;
+    }
+    postMessage({ ...result, files: changed });
+  }
   try {
     const vars = Object.fromEntries(
       env.map((s) => [s.slice(0, s.indexOf('=')), s.slice(s.indexOf('=') + 1)]),
     );
     if (tool === 'cmake')
-      return postMessage(await cmake(argv.slice(1), vars, cwd, files, dirs));
+      return reply(await cmake(argv.slice(1), vars, cwd, files, dirs));
     if (llvmTools.includes(tool))
       return postMessage(
         await (await import('./arm.js')).arm(tool, argv.slice(1), cwd, files),
       );
     if (tool === 'ninja')
-      return postMessage(
-        await (await import('./ninja.js')).ninja(argv, env, cwd, files, dirs),
+      return reply(
+        await (
+          await import('./ninja.js')
+        ).ninja(argv, env, cwd, { ...files }, dirs),
       );
     const { loadPyodide } = await import('./py/pyodide.mjs');
     const py = await loadPyodide({ indexURL: '/py/' });
@@ -60,7 +78,7 @@ with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
 json.dumps(dict(stdout=out.getvalue(),stderr=err.getvalue(),code=code))
 `);
     const outputDirs = [];
-    postMessage({
+    reply({
       ...JSON.parse(r),
       files: tree(py.FS, '/work', {}, outputDirs),
       dirs: outputDirs,
