@@ -8,7 +8,7 @@ mkdir -p www
 printf '{"private":true}\n' >package.json
 npm install --no-audit --no-fund --ignore-scripts --registry=https://registry.npmjs.org \
   @bjorn3/browser_wasi_shim@0.4.2 esbuild@0.28.2 pyodide@0.26.4 microbit-clang-wasm@21.11.0-alpha.1
-python3 -m pip install --disable-pip-version-check --target pylibs west==1.5.0 jsonschema==4.17.3
+python3 -m pip install --disable-pip-version-check --target pylibs west==1.5.0 jsonschema==4.17.3 pyelftools==0.33
 python3 - <<'PY'
 import os,zipfile,pathlib
 with zipfile.ZipFile('www/west.zip','w',zipfile.ZIP_DEFLATED) as z:

@@ -13,7 +13,7 @@ self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
       );
     if (tool === 'ninja')
       return postMessage(
-        await (await import('./ninja.js')).ninja(argv, env, cwd, files),
+        await (await import('./ninja.js')).ninja(argv, env, cwd, files, dirs),
       );
     const { loadPyodide } = await import('./py/pyodide.mjs');
     const py = await loadPyodide({ indexURL: '/py/' });

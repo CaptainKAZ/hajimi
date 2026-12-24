@@ -35,7 +35,7 @@ python3 "$SRC/pack-board-c.py"
 
 此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。此项需要额外源码和头文件，不包含在默认回归中。
 
-普通页面 Chromium 147 的一次实测中，探针耗时 371.521 秒，生成的 build.ninja 为 3,209,742 字节，DTS、EDT、.config、设备树头文件与 autoconf.h 均非空。仅验证配置和生成，未验证构建图与原生等价、Zephyr 最终链接和 BIN 输出。此结果不计入全编基准。
+普通页面 Chromium 147 的一次实测中，CMake 配置耗时 373.8 秒，生成耗时 2.5 秒。build.ninja 为 3,209,846 字节，DTS、EDT、.config、设备树头文件与 autoconf.h 均非空。Ninja 预演列出 1,129 步，最后一步链接 zephyr.elf。另在浏览器生成的同一份图上实编 Picolibc 的 setjmp.S 和 aeabi_memset.c，检查了 ARM 可重定位对象。尚未全量执行默认目标、验证与原生等价或导出 Board C 固件。此结果不计入全编基准。
 
 ## 实现与限制
 

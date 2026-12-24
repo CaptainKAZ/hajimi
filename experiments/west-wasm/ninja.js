@@ -11,7 +11,7 @@ import {
   PreopenDirectory,
 } from './wasi.js';
 import { arm } from './arm.js';
-export async function ninja(argv, env, cwd, files) {
+export async function ninja(argv, env, cwd, files, dirs = []) {
   let stdout = '',
     stderr = '';
   const d = new TextDecoder();
@@ -33,6 +33,17 @@ export async function ninja(argv, env, cwd, files) {
     dir(p.slice(0, i)).set(p.slice(i + 1), new File(b));
   }
   for (const [p, b] of Object.entries(files)) put(p, b);
+  for (const entry of dirs) {
+    if (typeof entry === 'string') dir(entry);
+    else {
+      const i = entry.path.lastIndexOf('/');
+      const target = dir(entry.target);
+      dir(entry.path.slice(0, i)).set(
+        entry.path.slice(i + 1),
+        new Directory(target),
+      );
+    }
+  }
   const w = new WASI(argv, env, [
     new OpenFile(new File([])),
     new ConsoleStdout((b) => (stdout += d.decode(b))),
@@ -73,9 +84,82 @@ export async function ninja(argv, env, cwd, files) {
   }
   async function execute(words, cwd) {
     const tool = words.shift().replace(/^\/usr\/bin\//, '');
+    if (['cmake', 'python', 'python3'].includes(tool)) {
+      const child = new Worker('./process-child.js', { type: 'module' });
+      try {
+        const inputs = Object.fromEntries(
+          Object.entries(files).filter(([p]) => p.startsWith('/work/')),
+        );
+        const r = await new Promise((resolve, reject) => {
+          child.onmessage = (event) => resolve(event.data);
+          child.onerror = (event) => reject(Error(event.message));
+          child.postMessage({
+            tool,
+            argv: [tool, ...words],
+            cwd,
+            env,
+            files: inputs,
+            dirs: [...dirs, cwd],
+          });
+        });
+        if (r.error) throw Error(r.error);
+        for (const [p, b] of Object.entries(r.files || {})) {
+          const before = files[p];
+          if (
+            !before ||
+            before.length !== b.length ||
+            !before.every((x, i) => x === b[i])
+          ) {
+            put(p, b);
+            files[p] = b;
+          }
+        }
+        if (r.dirs) dirs = r.dirs;
+        return r;
+      } finally {
+        child.terminate();
+      }
+    }
     if (!llvmTools.includes(tool)) throw Error('unsupported ' + tool);
     let r;
     if (
+      tool === 'clang' &&
+      words.includes('-c') &&
+      words.includes('-xassembler-with-cpp')
+    ) {
+      const plan = await arm(tool, ['-###', ...words], cwd, files);
+      const jobs = plan.stderr
+        .split('\n')
+        .filter((s) => /^\s*"/.test(s))
+        .map(splitArgs);
+      if (
+        plan.code ||
+        jobs.length !== 2 ||
+        jobs[0][2] !== '-cc1' ||
+        jobs[1][2] !== '-cc1as'
+      )
+        throw Error('Unsupported assembly plan: ' + plan.stderr);
+      const first = jobs[0].slice(2);
+      const second = jobs[1].slice(2);
+      const output = words[words.indexOf('-o') + 1];
+      if (!words.includes('-o') || !output || !second.includes('-o'))
+        throw Error('Missing assembly output');
+      second[second.indexOf('-o') + 1] = output;
+      const index = first.indexOf('-o');
+      if (index < 0 || first[index + 1] !== second.at(-1))
+        throw Error('Missing assembly input');
+      const temporary = first[index + 1].split('/').pop();
+      first[index + 1] = temporary;
+      second[second.length - 1] = temporary;
+      const pre = await arm(tool, first, cwd, files);
+      if (pre.code) return pre;
+      const tmp = cwd + '/' + temporary;
+      if (!pre.files[tmp] || files[tmp])
+        throw Error('Invalid temporary assembly file ' + tmp);
+      r = await arm(tool, second, cwd, { ...files, [tmp]: pre.files[tmp] });
+      delete pre.files[tmp];
+      r.files = { ...pre.files, ...r.files };
+    } else if (
       (tool === 'clang' || tool === 'clang++') &&
       words.includes('-fuse-ld=lld') &&
       !words.some((a) => ['-c', '-E', '-S'].includes(a))

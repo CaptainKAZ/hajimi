@@ -12,6 +12,7 @@ export async function arm(tool, args, cwd, files) {
   const llvm = createWasiLlvmApplication({ wasmModule });
   if (
     (tool === 'clang' || tool === 'clang++') &&
+    !['-cc1', '-cc1as'].includes(args[0]) &&
     files['/work/clang-res/include/stddef.h'] &&
     !args.some((a) => a === '-resource-dir' || a.startsWith('-resource-dir='))
   ) {
