@@ -34,6 +34,7 @@ curl -fsSL --retry 2 "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/$wheel" -o "
 sha256sum -c <<< "7e2c1229550f6e6c64398b551fd70d641709a02df9ae08449c6625451ab68c2a  www/py/$wheel"
 cp node_modules/microbit-clang-wasm/gen/llvm.core.wasm www/llvm.wasm
 sha256sum -c <<< "21ae6e9371064766efadd978ddc81cb9573669072583b7d9f4fc49c1c810b7ec  www/llvm.wasm"
+gzip -6 -n -c www/llvm.wasm >www/llvm.wasm.gz
 bash "$SRC/ninja.sh"
 cp ninja.wasm www/
 touch www/index.html

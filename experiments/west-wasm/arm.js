@@ -4,11 +4,17 @@ import {
   flatMapToFileTree,
   fileTreeToFlatMap,
 } from './llvm.js';
+async function fetchLlvm() {
+  const response = await fetch(new URL('./llvm.wasm.gz', import.meta.url));
+  if (!response.ok) throw Error('Cannot load LLVM: ' + response.status);
+  return new Response(
+    response.body.pipeThrough(new DecompressionStream('gzip')),
+    { headers: { 'Content-Type': 'application/wasm' } },
+  );
+}
 let modulePromise;
 export function llvmModule() {
-  return (modulePromise ??= WebAssembly.compileStreaming(
-    fetch(new URL('./llvm.wasm', import.meta.url)),
-  ));
+  return (modulePromise ??= WebAssembly.compileStreaming(fetchLlvm()));
 }
 export async function arm(tool, args, cwd, files, mount) {
   const wasmModule = mount?.wasmModule ?? (await llvmModule());
