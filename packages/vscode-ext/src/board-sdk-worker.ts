@@ -91,12 +91,13 @@ export class BoardSdkWorker {
     const job = this.queue.then(
       () =>
         new Promise<Result>((resolve, reject) => {
-          if (!this.worker || this.url !== url) {
+          const starting = !this.worker || this.url !== url;
+          if (starting) {
             this.worker?.terminate();
-            this.worker = new Worker(url, { type: 'module' });
+            this.worker = new Worker(new URL('./bootstrap.js', url).href);
             this.url = url;
           }
-          const worker = this.worker;
+          const worker = this.worker!;
           const fail = (message: string) => {
             worker.terminate();
             this.worker = undefined;
@@ -108,7 +109,7 @@ export class BoardSdkWorker {
             fail(e.message || 'Failed to load Board SDK Worker');
           worker.onmessageerror = () =>
             fail('Invalid Board SDK Worker message');
-          worker.postMessage(project);
+          worker.postMessage(starting ? { url, project } : project);
         }),
     );
     this.queue = job.then(
