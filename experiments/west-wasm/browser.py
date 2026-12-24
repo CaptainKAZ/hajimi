@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-import sys, threading, http.server
+import base64, sys, threading, http.server
+from pathlib import Path
 from playwright.sync_api import sync_playwright
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self,*a,**kw): super().__init__(*a,directory='www',**kw)
@@ -24,5 +25,14 @@ with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as server, sync_pl
     page.goto(url+('?' + sys.argv[2] if len(sys.argv)>2 and sys.argv[2]!='coi' else ''))
     result=page.evaluate('async name=>{let m=await import("./"+name+".js");return await m.test()}',sys.argv[1])
     assert result["isolated"] == ("coi" in sys.argv)
+    if sys.argv[2:3] == ['board-full-8-export']:
+        artifacts = result['result'].pop('artifacts')
+        output = Path('firmware')
+        output.mkdir(exist_ok=False)
+        for ext in ('elf', 'bin', 'hex', 'stat'):
+            data = base64.b64decode(artifacts[ext], validate=True)
+            if len(data) != result['result']['firmware'][ext]:
+                raise ValueError(f'Incomplete {ext} output')
+            (output / f'zephyr.{ext}').write_bytes(data)
     print(result)
     browser.close()

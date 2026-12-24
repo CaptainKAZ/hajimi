@@ -51,6 +51,19 @@ python3 "$SRC/pack-board-c.py"
 
 只使用工具链中的 ARM GCC 运行库。Picolibc、内核和应用都从源码编译。没有加载预制 Board SDK、构建目录或本机编译服务。只验证这个板卡和用例，尚未验证完整 west build 入口、其他板卡或与原生固件行为等价。
 
+## 导出与启动验证
+
+在上述实验目录运行，使用最新的 JS 和工具包。导出用例在当前目录创建 `firmware`，已有同名目录时拒绝覆盖。请先保存之前的输出。需要支持 Uint8Array.toBase64 的 Chromium。仿真脚本另需 GNU readelf 和 [Renode](https://renode.readthedocs.io/en/latest/basic/running.html)，可通过 RENODE 指定可执行文件路径。
+
+```bash
+"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-8-export plain
+python3 "$SRC/boot-elf.py"
+```
+
+浏览器直接导出 `zephyr.elf`、`zephyr.bin`、`zephyr.hex` 和 `zephyr.stat`。只有仿真步骤使用 Renode。实测 Renode 1.16.0 的 STM32F4 模型从 ELF 初始化向量表，PC 为 `0x080013ed`，SP 为 `0x20002ca8`。测试通过 ELF 符号定位 main、z_arm_fault 和 z_fatal_error，运行 6 秒模拟时间，覆盖板级初始化休眠。要求命中 main、没有命中这两个异常入口，并且 USART1 同时输出 Zephyr 启动横幅与 `Hello World! robomaster_board_c/stm32f407xx`。日志保存在 `firmware/renode.log` 和 `firmware/usart1.log`。
+
+Renode 首次加载平台时可能下载 SVD。通用模型的 SysTick 频率与板卡配置有差异，部分 GPIO 寄存器未实现。此项只验证固件启动与示例输出，未验证实板时序、外设或电气行为。
+
 ## 实现与限制
 
 - CMake 3.31.12 用 Emscripten 5.0.7 编译，启用 JSPI 和 Wasm 异常。对 cmExecuteProcessCommand 与 cmSystemTools::RunSingleCommand 增加浏览器分派。平台适配参考 [GameGuild 的 CMake 构建脚本](https://github.com/gameguild-gg/gameguild/blob/b160dcd771ae5103ac6d4898d69f93f750870834/tools/emception/scripts/build-cmake.ts)。未强制设置编译器可用或跳过 ABI 探测。

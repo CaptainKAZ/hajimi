@@ -3,17 +3,17 @@ import { cmake, llvmTools } from './process-host.js';
 import { ninja } from './ninja.js';
 import { pythonSession } from './python-session.js';
 import { llvmModule } from './arm.js';
-export async function test(full = false, jobs = 1) {
+export async function test(full = false, jobs = 1, exporting = false) {
   const python = jobs > 1 ? pythonSession() : undefined;
   // Fetch and compile alongside source loading. arm() awaits the same promise.
   if (python) llvmModule().catch(() => {});
   try {
-    return await build(full, jobs, python);
+    return await build(full, jobs, python, exporting);
   } finally {
     python?.close();
   }
 }
-async function build(full, jobs, python) {
+async function build(full, jobs, python, exporting) {
   let src = await (await fetch('zeph.json')).json();
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
     'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)\nlist(APPEND TOOLCHAIN_C_FLAGS --rtlib=libgcc -B/work/gcc/)';
@@ -135,12 +135,14 @@ async function build(full, jobs, python) {
     return bytes.length;
   });
   const firmware = {};
+  const artifacts = {};
   if (full) {
     const prefix = '/work/build/zephyr/zephyr.';
     for (const ext of ['elf', 'bin', 'hex', 'stat']) {
       const data = built.files[prefix + ext];
       if (!data?.length) throw Error('Missing firmware output: ' + ext);
       firmware[ext] = data.length;
+      if (exporting) artifacts[ext] = data.toBase64();
     }
     const bytes = built.files[prefix + 'elf'];
     const elf = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -167,6 +169,7 @@ async function build(full, jobs, python) {
       throw Error('Invalid ARM firmware or reset vector');
   }
   return {
+    ...(exporting ? { artifacts } : {}),
     firmware,
     generated,
     graphBytes: graph.length,
