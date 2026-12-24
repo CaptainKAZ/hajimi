@@ -18,7 +18,9 @@ export async function arm(tool, args, cwd, files) {
     if (p.startsWith(cwd + '/')) local[p.slice(cwd.length + 1)] = b;
   try {
     const result = await llvm.run(
-      [tool, ...args],
+      tool === 'clang++'
+        ? ['clang', '--driver-mode=g++', ...args]
+        : [tool, ...args],
       flatMapToFileTree({ ...files, ...local }),
       {
         stdout: (b) => {

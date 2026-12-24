@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { configure } from './west.js';
 import { ninja } from './ninja.js';
+
 export async function test() {
   const text = new TextEncoder();
   const input = {
@@ -9,7 +10,8 @@ set(CMAKE_SYSTEM_NAME Generic)
 set(CMAKE_C_COMPILER /usr/bin/clang)
 set(CMAKE_C_COMPILER_TARGET thumbv7em-none-eabi)
 set(CMAKE_C_FLAGS_INIT "-ffreestanding")
-set(CMAKE_C_LINK_EXECUTABLE "/usr/bin/ld.lld -e main <OBJECTS> -o <TARGET>")
+set(CMAKE_C_CREATE_STATIC_LIBRARY "/usr/bin/llvm-ar rcs <TARGET> <OBJECTS>")
+set(CMAKE_C_LINK_EXECUTABLE "<CMAKE_C_COMPILER> -nostdlib -fuse-ld=lld -Wl,-e,main -Wl,--gc-sections <OBJECTS> <LINK_LIBRARIES> -o <TARGET>")
 `),
     '/work/CMakeLists.txt': text.encode(`cmake_minimum_required(VERSION 3.20)
 project(arm C)
@@ -22,12 +24,19 @@ try_compile(BAD SOURCE_FROM_CONTENT broken.c "#error expected_failure" OUTPUT_VA
 if(BAD OR NOT LOG MATCHES "expected_failure")
   message(FATAL_ERROR "missing negative probe diagnostic")
 endif()
-add_executable(app main.c other.c)
+add_library(other STATIC other.c)
+target_include_directories(other PRIVATE "headers with spaces")
+add_executable(app main.c)
+target_link_libraries(app PRIVATE other)
+add_custom_command(TARGET app POST_BUILD COMMAND /usr/bin/llvm-objcopy -O binary app app.bin VERBATIM)
 `),
     '/work/main.c': text.encode(
       'int other(void); int main(void){return other();}',
     ),
-    '/work/other.c': text.encode('int other(void){return 33;}'),
+    '/work/other.c': text.encode(
+      '#include "value.h"\nint other(void){return VALUE;}',
+    ),
+    '/work/headers with spaces/value.h': text.encode('#define VALUE 33\n'),
   };
   const r = await configure(input);
   console.log('LAB project', r.code, r.stdout, r.stderr.slice(-900));
@@ -50,6 +59,11 @@ add_executable(app main.c other.c)
     !(view.getUint32(24, true) & 1)
   )
     throw Error('invalid ARM ELF');
+  const archive = ok.files['/work/build/libother.a'];
+  if (!archive || new TextDecoder().decode(archive.slice(0, 8)) !== '!<arch>\n')
+    throw Error('invalid archive');
+  const bin = ok.files['/work/build/app.bin'];
+  if (!bin?.length) throw Error('missing binary');
   const bad = await run({
     ...r.files,
     '/work/other.c': text.encode('int wrong(void){return 33;}'),
@@ -57,6 +71,8 @@ add_executable(app main.c other.c)
   if (!bad.code || !bad.stdout.includes('undefined symbol: other'))
     throw Error('link failure not propagated ' + bad.stdout);
   return {
+    archive: archive.length,
+    bin: bin.length,
     elf: elf.length,
     entry: view.getUint32(24, true),
     negativeLink: bad.code,

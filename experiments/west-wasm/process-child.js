@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { cmake, install, tree } from './process-host.js';
+import { cmake, install, tree, llvmTools } from './process-host.js';
 self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
   try {
     const vars = Object.fromEntries(
@@ -7,7 +7,7 @@ self.onmessage = async ({ data: { tool, argv, cwd, env, files, dirs } }) => {
     );
     if (tool === 'cmake')
       return postMessage(await cmake(argv.slice(1), vars, cwd, files, dirs));
-    if (tool === 'clang' || tool === 'ld.lld')
+    if (llvmTools.includes(tool))
       return postMessage(
         await (await import('./arm.js')).arm(tool, argv.slice(1), cwd, files),
       );
@@ -60,7 +60,11 @@ with contextlib.redirect_stdout(out),contextlib.redirect_stderr(err):
 json.dumps(dict(stdout=out.getvalue(),stderr=err.getvalue(),code=code))
 `);
     const outputDirs = [];
-    postMessage({ ...JSON.parse(r), files: tree(py.FS, '/work', {}, outputDirs), dirs: outputDirs });
+    postMessage({
+      ...JSON.parse(r),
+      files: tree(py.FS, '/work', {}, outputDirs),
+      dirs: outputDirs,
+    });
   } catch (e) {
     postMessage({ code: -1, error: String(e) });
   }

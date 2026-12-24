@@ -1,5 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Isolated workers, argv only. Only exchange files under /work for this lab.
+export const llvmTools = [
+  'clang',
+  'clang++',
+  'ld.lld',
+  'llvm-ar',
+  'llvm-ranlib',
+  'llvm-objcopy',
+  'llvm-objdump',
+  'llvm-nm',
+  'llvm-readelf',
+];
+const tools = ['cmake', 'python', 'python3', 'ninja', ...llvmTools];
 export function tree(fs, dir = '/work', files = {}, dirs = []) {
   const entries = fs.readdir(dir);
   if (entries.length === 2 && dir !== '/work') dirs.push(dir);
@@ -15,7 +27,10 @@ export function tree(fs, dir = '/work', files = {}, dirs = []) {
 }
 export function install(fs, files, dirs = []) {
   for (const p of dirs) {
-    if (!p.startsWith('/work/') || p.split('/').some((x) => x === '..' || x === '.'))
+    if (
+      !p.startsWith('/work/') ||
+      p.split('/').some((x) => x === '..' || x === '.')
+    )
       throw Error('outside work tree');
     fs.mkdirTree(p);
   }
@@ -33,13 +48,26 @@ export function dispatch(request, fs) {
   const { argv, cwd, timeout } = request;
   console.log('LAB spawn', JSON.stringify(argv), cwd);
   const tool = argv[0].replace(/^\/usr\/bin\//, '');
-  if (
-    !['cmake', 'python', 'python3', 'clang', 'ld.lld', 'ninja'].includes(tool)
-  )
+  if (!tools.includes(tool))
     return { code: -1, error: 'No such file or directory' };
   const dirs = [];
-  const files = tree(fs, '/work', {}, dirs);
-  if (tool === 'ninja' || tool === 'clang')
+  // Ninja's version query reads no project files. Scratch bookkeeping
+  // only needs the private directory of a CMake compiler probe.
+  const version =
+    tool === 'ninja' && argv.length === 2 && argv[1] === '--version';
+  const maintenance =
+    tool === 'ninja' &&
+    argv[1] === '-C' &&
+    argv[2] === cwd &&
+    cwd.includes('/CMakeFiles/CMakeScratch/TryCompile-') &&
+    argv[3] === '-t' &&
+    ['recompact', 'restat'].includes(argv[4]);
+  const files = version ? {} : tree(fs, maintenance ? cwd : '/work', {}, dirs);
+  if (
+    !version &&
+    !maintenance &&
+    (tool === 'ninja' || tool === 'clang' || tool === 'clang++')
+  )
     Object.assign(files, tree(fs, '/usr/share'));
   const child = new Worker('./process-child.js', { type: 'module' });
   return new Promise((resolve, reject) => {
@@ -72,7 +100,13 @@ export function dispatch(request, fs) {
     child.postMessage({ ...request, tool, files, dirs });
   });
 }
-export async function cmake(args, env = {}, cwd = '/work', files = {}, dirs = []) {
+export async function cmake(
+  args,
+  env = {},
+  cwd = '/work',
+  files = {},
+  dirs = [],
+) {
   const { default: create } = await import('./cm.mjs');
   let stdout = '',
     stderr = '';
@@ -91,14 +125,7 @@ export async function cmake(args, env = {}, cwd = '/work', files = {}, dirs = []
   const fs = m.FS;
   fs.mkdirTree('/usr/bin');
   fs.mkdirTree('/work');
-  for (const name of [
-    'cmake',
-    'ninja',
-    'python',
-    'python3',
-    'clang',
-    'ld.lld',
-  ]) {
+  for (const name of tools) {
     fs.writeFile('/usr/bin/' + name, '');
     fs.chmod('/usr/bin/' + name, 0o755);
   }
@@ -113,5 +140,11 @@ export async function cmake(args, env = {}, cwd = '/work', files = {}, dirs = []
   fs.chdir(cwd);
   const code = await m.callMain([...args]);
   const outputDirs = [];
-  return { stdout, stderr, code, files: tree(fs, '/work', {}, outputDirs), dirs: outputDirs };
+  return {
+    stdout,
+    stderr,
+    code,
+    files: tree(fs, '/work', {}, outputDirs),
+    dirs: outputDirs,
+  };
 }

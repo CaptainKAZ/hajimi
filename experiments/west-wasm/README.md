@@ -17,8 +17,20 @@
 | 用例 | 验收条件 |
 | --- | --- |
 | process-test | CMake 启动自身和 Python，分离 stdout / stderr、退出码 7、无法启动、工作目录、环境、含空格参数、文件写回、超时恢复及 fatal 错误 |
-| project | Pyodide 执行 west build --cmake-only，真实 project(C) 识别 Clang、检测 ABI、执行正反 try_compile，宿主用 Ninja 构建两个 C 文件并检查 ARM ELF 头及 Thumb 入口，再验证未定义符号导致链接失败 |
+| project | Pyodide 执行 west build --cmake-only，真实 project(C) 识别 Clang、检测 ABI、执行正反 try_compile。Ninja 编译含空格头文件路径的工程，打包静态库，链接 ARM ELF，执行 POST_BUILD 导出 BIN。检查归档、ELF 头、Thumb 入口和 BIN，再验证未定义符号导致链接失败 |
 | boards | 用上游 find_package(Zephyr REQUIRED COMPONENTS zephyr_default:boards) 加载板卡发现模块，检查源码给出的 nucleo_f401re/stm32f401xe |
+
+## Board C 配置探针（开发中）
+
+在上述脚本产出的实验目录里运行。需要同一工作区的 Zephyr、Mambo 和七个模块，设置 SRC 为本目录的绝对路径。仅对可信本地源码运行。
+
+```bash
+cp "$SRC"/*.js www/
+python3 "$SRC/pack-board-c.py"
+"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-c plain
+```
+
+此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。输入包只包含配置所需的部分源文件，缺少完整编译输入。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。未验证 Zephyr 最终链接脚本。此项尚未通过，不包含在默认回归中。
 
 ## 实现与限制
 

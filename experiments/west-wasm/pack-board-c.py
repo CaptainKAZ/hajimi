@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Optional Board C configure probe. Run inside the prepared experiment directory."""
+import base64
+import json
+import os
+from pathlib import Path
+from zipfile import ZipFile
+
+zephyr = Path(os.environ["ZEPHYR_BASE"]).resolve()
+ws = zephyr.parent
+modules = "hal/cmsis hal/cmsis_6 lib/cmsis-dsp hal/st hal/stm32 debug/segger lib/picolibc".split()
+with ZipFile("www/west.zip") as archive:
+    files = {"/work/" + key: archive.read(key).decode()
+             for key in [".west/config", "project/west.yml"]}
+
+def collect(root, prefix, paths):
+    for path in paths:
+        if path.is_file() and not path.is_symlink():
+            raw = path.read_bytes()
+            try:
+                content = raw.decode()
+            except UnicodeDecodeError:
+                content = {"base64": base64.b64encode(raw).decode()}
+            files["/work/" + prefix + "/" + path.relative_to(root).as_posix()] = content
+
+for name in ["zephyr", "mambo", *("modules/" + m for m in modules)]:
+    root = ws / name
+    if not root.is_dir():
+        raise FileNotFoundError(root)
+    collect(root, name, (f for f in root.rglob("*") if
+            f.name.startswith("Kconfig") or f.name.endswith(("defconfig", ".cmake"))
+            or f.name in {"module.yml", "CMakeLists.txt", "soc.yml", "archs.yml"}))
+
+for folder in ["cmake", "share", "scripts", "dts", "include", "misc/generated",
+               "samples/hello_world", "snippets", "boards/shields"]:
+    collect(zephyr, "zephyr", (f for f in (zephyr / folder).rglob("*")
+            if f.suffix in {".cmake", ".in", ".py", ".c", ".h", ".yml", ".yaml",
+                            ".json", ".dts", ".dtsi", ".conf", ".overlay", ".txt"}))
+collect(zephyr, "zephyr", [zephyr / "VERSION", zephyr / "misc/empty_file.c"])
+for folder in ["boards", "dts"]:
+    root = ws / "mambo"
+    collect(root, "mambo", (f for f in (root / folder).rglob("*")
+            if f.suffix in {".yaml", ".yml", ".dts", ".dtsi", ".h", ".txt"}))
+# Collect sources by subtree, without importing a native build graph.
+for folder in [
+    "zephyr/kernel", "zephyr/arch/arm", "zephyr/arch/common", "zephyr/lib",
+    "zephyr/soc/st/stm32", "zephyr/subsys/logging", "zephyr/subsys/debug",
+    "zephyr/subsys/tracing", "zephyr/subsys/portability", "mambo/lib", "mambo/include",
+    "modules/lib/picolibc/newlib", "modules/hal/cmsis_6/CMSIS/Core/Include",
+    "modules/hal/cmsis/CMSIS/Core/Include", "modules/hal/stm32/stm32cube/stm32f4xx",
+    *("zephyr/drivers/" + name for name in
+      "clock_control console dma gpio interrupt_controller pinctrl pwm reset serial spi timer".split()),
+]:
+    root = ws / folder
+    collect(root, folder, (f for f in root.rglob("*")
+            if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in"}
+            and (not f.name.startswith("stm32f4") or f.name.startswith(("stm32f4xx", "stm32f407")))))
+pin = "dts/st/f4/stm32f407i(e-g)tx-pinctrl.dtsi"
+files["/work/hal/" + pin] = (ws / "modules/hal/stm32" / pin).read_text()
+files["/work/zephyr/cmake/toolchain/hajimi/generic.cmake"] = """set(COMPILER clang)
+set(LINKER lld)
+set(BINTOOLS llvm)
+set(CMAKE_C_COMPILER /usr/bin/clang)
+"""
+Path("www/zeph.json").write_text(json.dumps(files))

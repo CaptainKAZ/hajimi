@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+import { splitArgs, splitCommands } from './args.js';
+import { llvmTools } from './process-host.js';
 import {
   WASI,
   WASIProcExit,
@@ -43,24 +45,61 @@ export async function ninja(argv, env, cwd, files) {
     const mem = new Uint8Array(w.inst.exports.memory.buffer);
     const cmd = d.decode(mem.subarray(ptr, ptr + len));
     console.log('LAB action', cmd);
-    const words = cmd
-      .replace(/^: && /, '')
-      .replace(/ && :$/, '')
-      .trim()
-      .split(/\s+/);
+    let directory = cwd;
+    let output = '';
+    let code = 0;
+    for (const words of splitCommands(cmd)) {
+      if (words.length === 1 && words[0] === ':') continue;
+      if (words[0] === 'cd') {
+        if (
+          words.length !== 2 ||
+          !words[1].startsWith('/work/') ||
+          words[1]
+            .slice(1)
+            .split('/')
+            .some((p) => !p || p === '.' || p === '..')
+        )
+          throw Error('unsupported directory ' + words[1]);
+        directory = words[1];
+        continue;
+      }
+      const r = await execute(words, directory);
+      output += r.stdout + r.stderr;
+      code = r.code;
+      if (code) break;
+    }
+    mem.set(new TextEncoder().encode(output).subarray(0, cap), q);
+    return code;
+  }
+  async function execute(words, cwd) {
     const tool = words.shift().replace(/^\/usr\/bin\//, '');
+    if (!llvmTools.includes(tool)) throw Error('unsupported ' + tool);
+    let r;
     if (
-      !['clang', 'ld.lld'].includes(tool) ||
-      /[;&|<>"'$`\\]/.test(words.join(' '))
-    )
-      throw Error('unsupported ' + cmd);
-    const r = await arm(tool, words, cwd, files);
+      (tool === 'clang' || tool === 'clang++') &&
+      words.includes('-fuse-ld=lld') &&
+      !words.some((a) => ['-c', '-E', '-S'].includes(a))
+    ) {
+      // WASI cannot spawn ld. Ask Clang to expand the link flags and
+      // accept only a single link job with no compiler or shell steps.
+      const args = words.filter((a) => a !== '-fuse-ld=lld');
+      const plan = await arm(tool, ['-###', ...args], cwd, files);
+      const jobs = plan.stderr.split('\n').filter((s) => /^\s*"/.test(s));
+      if (plan.code || plan.stderr.includes('error:') || jobs.length !== 1)
+        throw Error('unsupported link plan ' + plan.stderr);
+      const [driver, ...flags] = splitArgs(jobs[0]);
+      if (!['ld', 'ld.lld'].includes(driver))
+        throw Error('unexpected linker ' + driver);
+      console.log('LAB link', JSON.stringify(flags));
+      r = await arm('ld.lld', flags, cwd, files);
+    } else {
+      r = await arm(tool, words, cwd, files);
+    }
     for (const [p, b] of Object.entries(r.files || {})) {
       put(p, b);
       files[p] = b;
     }
-    mem.set(new TextEncoder().encode(r.stdout + r.stderr).subarray(0, cap), q);
-    return r.code;
+    return r;
   }
   const { instance } = await WebAssembly.instantiateStreaming(
     fetch('./ninja.wasm'),

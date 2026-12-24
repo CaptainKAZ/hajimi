@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: Apache-2.0
+import { cmake } from './process-host.js';
+export async function test() {
+  let src = await (await fetch('zeph.json')).json();
+  src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
+    'set(TOOLCHAIN_HOME /usr/bin)';
+  const encoder = new TextEncoder();
+  const input = Object.fromEntries(
+    Object.entries(src).map(([p, s]) => [
+      p,
+      typeof s === 'string'
+        ? encoder.encode(s)
+        : Uint8Array.from(atob(s.base64), (c) => c.charCodeAt(0)),
+    ]),
+  );
+  let r = await cmake(
+    [
+      '-S',
+      '/work/zephyr/samples/hello_world',
+      '-B',
+      '/work/build',
+      '-G',
+      'Ninja',
+      '-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja',
+      '-DBOARD=robomaster_board_c',
+      '-DZEPHYR_TOOLCHAIN_VARIANT=hajimi',
+      '-DZEPHYR_MODULES=/work/modules/hal/cmsis;/work/modules/hal/cmsis_6;/work/modules/lib/cmsis-dsp;/work/modules/hal/st;/work/modules/hal/stm32;/work/modules/debug/segger;/work/modules/lib/picolibc',
+      '-DEXTRA_ZEPHYR_MODULES=/work/mambo',
+      '-DDTS_ROOT=/work/hal',
+      '-DBOARD_ROOT=/work/mambo',
+      '-DSOC_ROOT=/work/zephyr',
+      '-DZEPHYR_BASE=/work/zephyr',
+      '-DZephyr_DIR=/work/zephyr/share/zephyr-package/cmake',
+      '-DWEST_PYTHON=/usr/bin/python3',
+      '-DWEST_PYTHON_PROPERTIES=Python;3;12;1;32;;cpython-312-wasm32-emscripten.so;abi3;//lib/python3.12;//lib/python3.12;//lib/python3.12/site-packages;//lib/python3.12/site-packages',
+    ],
+    { ZEPHYR_BASE: '/work/zephyr' },
+    '/work',
+    input,
+  );
+
+  const generated = {};
+  for (const path of [
+    'zephyr.dts',
+    'edt.pickle',
+    '.config',
+    'include/generated/zephyr/devicetree_generated.h',
+    'include/generated/zephyr/autoconf.h',
+  ]) {
+    generated[path] = r.files['/work/build/zephyr/' + path]?.length ?? 0;
+  }
+  console.log('LAB generated', JSON.stringify(generated));
+  console.log('LAB configure', r.stdout.slice(-950));
+  if (
+    r.code ||
+    Object.values(generated).includes(0) ||
+    !r.files['/work/build/build.ninja']?.length
+  ) {
+    throw Error('Board C configure failed: ' + r.stderr.slice(-3500));
+  }
+  return { generated, graphBytes: r.files['/work/build/build.ninja'].length };
+}

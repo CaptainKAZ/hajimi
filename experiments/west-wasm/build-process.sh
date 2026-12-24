@@ -24,6 +24,7 @@ if [ ! -f cb/build.ninja ] || [ "$SRC/process.inc" -nt cb/build.ninja ] || [ "$S
 fi
 ninja -C cb -j${JOBS:-12} cmake >cc.log 2>&1
 python3 "$SRC/link-cmake.py"
+node "$SRC/args.test.mjs"
 cp "$SRC"/*.js www/
 mkdir -p nativeproc
 cp "$SRC/process-test.cmake" nativeproc/CMakeLists.txt
