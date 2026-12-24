@@ -9,7 +9,20 @@ export async function arm(tool, args, cwd, files) {
   const wasmModule = await (modulePromise ??= WebAssembly.compileStreaming(
     fetch('./llvm.wasm'),
   ));
-  const llvm = createWasiLlvmApplication({ wasmModule });
+  const relativeOutput = (flag) => {
+    const i = args.indexOf(flag);
+    return i >= 0 && args[i + 1] && !args[i + 1].startsWith('/');
+  };
+  const compile =
+    tool === 'clang' &&
+    args.includes('-c') &&
+    relativeOutput('-o') &&
+    relativeOutput('-MF') &&
+    !args.includes('-###');
+  const llvm = createWasiLlvmApplication({
+    wasmModule,
+    baseFilesystem: compile ? flatMapToFileTree(files) : undefined,
+  });
   if (
     (tool === 'clang' || tool === 'clang++') &&
     !['-cc1', '-cc1as'].includes(args[0]) &&
@@ -29,7 +42,7 @@ export async function arm(tool, args, cwd, files) {
       tool === 'clang++'
         ? ['clang', '--driver-mode=g++', ...args]
         : [tool, ...args],
-      flatMapToFileTree({ ...files, ...local }),
+      flatMapToFileTree(compile ? local : { ...files, ...local }),
       {
         stdout: (b) => {
           if (b) stdout += d.decode(b);

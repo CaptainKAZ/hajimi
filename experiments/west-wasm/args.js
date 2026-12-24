@@ -18,6 +18,21 @@ export function splitCommands(cmd) {
       started = false;
       continue;
     }
+    // Support only Ninja's text report from llvm-readelf, in the current directory.
+    if (
+      !quote &&
+      !started &&
+      c === '>' &&
+      /^(?:\/usr\/bin\/)?llvm-readelf$/.test(result[0])
+    ) {
+      const match = /^>\s+([A-Za-z0-9_][A-Za-z0-9_.-]*)\s*(?=&&|$)/.exec(
+        cmd.slice(i),
+      );
+      if (!match) throw Error('unsupported report path');
+      result.report = match[1];
+      i += match[0].length - 1;
+      continue;
+    }
     if (!quote && c === '&' && cmd[i + 1] === '&') {
       if (started) result.push(word);
       if (!result.length) throw Error('empty command');

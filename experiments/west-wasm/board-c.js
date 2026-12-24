@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 import { cmake, llvmTools } from './process-host.js';
 import { ninja } from './ninja.js';
-export async function test() {
+export async function test(full = false) {
   let src = await (await fetch('zeph.json')).json();
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
-    'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)';
+    'set(TOOLCHAIN_HOME /usr/bin)\nset(CMAKE_USER_MAKE_RULES_OVERRIDE_C /work/archives.cmake)\nlist(APPEND TOOLCHAIN_C_FLAGS --rtlib=libgcc -B/work/gcc/)';
   src['/work/archives.cmake'] =
     'set(CMAKE_C_CREATE_STATIC_LIBRARY "/usr/bin/llvm-ar rcs <TARGET> <OBJECTS>")';
   const encoder = new TextEncoder();
@@ -97,7 +97,7 @@ export async function test() {
     (name) => objectRoot + name,
   );
   const built = await ninja(
-    ['ninja', '-j1', ...targets],
+    ['ninja', '-j1', ...(full ? [] : targets)],
     [],
     '/work/build',
     r.files,
@@ -116,7 +116,33 @@ export async function test() {
       throw Error('Not an ARM relocatable ' + target);
     return bytes.length;
   });
+  const firmware = {};
+  if (full) {
+    const prefix = '/work/build/zephyr/zephyr.';
+    for (const ext of ['elf', 'bin', 'hex', 'stat']) {
+      const data = built.files[prefix + ext];
+      if (!data?.length) throw Error('Missing firmware output: ' + ext);
+      firmware[ext] = data.length;
+    }
+    const bytes = built.files[prefix + 'elf'];
+    const elf = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    const image = built.files[prefix + 'bin'];
+    const vectors = new DataView(
+      image.buffer,
+      image.byteOffset,
+      image.byteLength,
+    );
+    if (
+      elf.getUint32(0) !== 0x7f454c46 ||
+      elf.getUint16(16, true) !== 2 ||
+      elf.getUint16(18, true) !== 40 ||
+      !(elf.getUint32(24, true) & 1) ||
+      !(vectors.getUint32(4, true) & 1)
+    )
+      throw Error('Invalid ARM firmware or reset vector');
+  }
   return {
+    firmware,
     generated,
     graphBytes: graph.length,
     objects,

@@ -75,7 +75,12 @@ export async function ninja(argv, env, cwd, files, dirs = []) {
         continue;
       }
       const r = await execute(words, directory);
-      output += r.stdout + r.stderr;
+      if (words.report) {
+        const path = directory + '/' + words.report;
+        files[path] = new TextEncoder().encode(r.stdout);
+        put(path, files[path]);
+        output += r.stderr;
+      } else output += r.stdout + r.stderr;
       code = r.code;
       if (code) break;
     }

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Optional Board C configure probe. Run inside the prepared experiment directory."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,7 @@ for folder in ["cmake", "share", "scripts", "dts", "include", "misc/generated",
             if f.suffix in {".cmake", ".in", ".py", ".c", ".h", ".yml", ".yaml",
                             ".json", ".dts", ".dtsi", ".conf", ".overlay", ".txt", ".ld", ".inc"}))
 collect(zephyr, "zephyr", [zephyr / "VERSION", zephyr / "misc/empty_file.c"])
+collect(zephyr, "zephyr", zephyr.glob("*.in"))
 for folder in ["boards", "dts"]:
     root = ws / "mambo"
     collect(root, "mambo", (f for f in (root / folder).rglob("*")
@@ -44,9 +46,10 @@ for folder in ["boards", "dts"]:
 # Collect sources by subtree, without importing a native build graph.
 for folder in [
     "zephyr/kernel", "zephyr/arch/arm", "zephyr/arch/common", "zephyr/lib",
+    "zephyr/modules/cmsis_6", "modules/hal/stm32/stm32cube/common_ll/include",
     "zephyr/soc/st/stm32", "zephyr/subsys/logging", "zephyr/subsys/debug",
     "zephyr/subsys/tracing", "zephyr/subsys/portability", "mambo/lib", "mambo/include",
-    "modules/lib/picolibc/cmake", "modules/lib/picolibc/newlib",
+    "modules/lib/picolibc/cmake",
     "modules/hal/cmsis_6/CMSIS/Core/Include",
     "modules/hal/cmsis/CMSIS/Core/Include", "modules/hal/stm32/stm32cube/stm32f4xx",
     *("zephyr/drivers/" + name for name in
@@ -56,12 +59,16 @@ for folder in [
     collect(root, folder, (f for f in root.rglob("*")
             if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in"}
             and (not f.name.startswith("stm32f4") or f.name.startswith(("stm32f4xx", "stm32f407")))))
+# The syscall scanner visits headers outside the enabled driver source set.
+for folder in ["drivers", "subsys/net"]:
+    collect(zephyr, "zephyr", (zephyr / folder).rglob("*.h"))
 resource = Path(os.environ["CLANG_RESOURCE_DIR"]).resolve()
 if not (resource / "include/stddef.h").is_file():
     raise FileNotFoundError(resource / "include/stddef.h")
 collect(resource, "clang-res", (resource / "include").rglob("*.h"))
 picolibc = ws / "modules/lib/picolibc"
 collect(picolibc, "modules/lib/picolibc", picolibc.glob("*.in"))
+collect(picolibc, "modules/lib/picolibc", (picolibc / "newlib").rglob("*"))
 pin = "dts/st/f4/stm32f407i(e-g)tx-pinctrl.dtsi"
 files["/work/hal/" + pin] = (ws / "modules/hal/stm32" / pin).read_text()
 files["/work/zephyr/cmake/toolchain/hajimi/generic.cmake"] = """set(COMPILER clang)
@@ -69,4 +76,9 @@ set(LINKER lld)
 set(BINTOOLS llvm)
 set(CMAKE_C_COMPILER /usr/bin/clang)
 """
+# Cortex-M4, Thumb, hard-float runtime from the ARM Zephyr GCC 12.2.0 multilib.
+runtime = Path(os.environ["ARM_LIBGCC"]).read_bytes()
+if hashlib.sha256(runtime).hexdigest() != "02c95f1f665a40aed8e83dc2d8a2888388661794c2ac2a484f7437dd410b3bbb":
+    raise ValueError("Expected the Board C arm-zephyr-eabi GCC 12.2.0 thumb/v7e-m+fp/hard runtime")
+files["/work/gcc/libgcc.a"] = {"base64": base64.b64encode(runtime).decode()}
 Path("www/zeph.json").write_text(json.dumps(files))

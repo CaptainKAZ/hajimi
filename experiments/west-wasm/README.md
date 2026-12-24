@@ -20,7 +20,7 @@
 | project | Pyodide 执行 west build --cmake-only，真实 project(C) 识别 Clang、检测 ABI、执行正反 try_compile。Ninja 编译含空格头文件路径的工程，打包静态库，链接 ARM ELF，执行 POST_BUILD 导出 BIN。检查归档、ELF 头、Thumb 入口和 BIN，再验证未定义符号导致链接失败 |
 | boards | 用上游 find_package(Zephyr REQUIRED COMPONENTS zephyr_default:boards) 加载板卡发现模块，检查源码给出的 nucleo_f401re/stm32f401xe |
 
-## Board C 配置探针（开发中）
+## Board C 配置和全编实验
 
 在上述脚本产出的实验目录里运行。需要同一工作区的 Zephyr、Mambo 和七个模块，设置 SRC 为本目录的绝对路径。仅对可信本地源码运行。
 
@@ -28,21 +28,28 @@
 # CLANG_RESOURCE_DIR 指向匹配 LLVM 21 的资源目录，需要包含 include/stddef.h。
 test -f "$CLANG_RESOURCE_DIR/include/stddef.h"
 export CLANG_RESOURCE_DIR
+# 使用 arm-zephyr-eabi GCC 12.2.0 的 Cortex-M4 硬浮点运行库。
+# 打包器核对 SHA-256。仅打包运行库，浏览器运行时不调用此编译器。
+ARM_LIBGCC=$(arm-zephyr-eabi-gcc -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -print-libgcc-file-name)
+export ARM_LIBGCC
 cp "$SRC"/*.js www/
 python3 "$SRC/pack-board-c.py"
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-c plain
+# 选择 board-c 仅检查图和两个对象，或 board-full 完整执行默认目标。
+"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full plain
 ```
 
 此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。此项需要额外源码和头文件，不包含在默认回归中。
 
-普通页面 Chromium 147 的一次实测中，CMake 配置耗时 373.8 秒，生成耗时 2.5 秒。build.ninja 为 3,209,846 字节，DTS、EDT、.config、设备树头文件与 autoconf.h 均非空。Ninja 预演列出 1,129 步，最后一步链接 zephyr.elf。另在浏览器生成的同一份图上实编 Picolibc 的 setjmp.S 和 aeabi_memset.c，检查了 ARM 可重定位对象。尚未全量执行默认目标、验证与原生等价或导出 Board C 固件。此结果不计入全编基准。
+普通页面 Chromium 147、JSPI、无跨源隔离，从空目录单路构建 Board C 的 hello_world。一次实测从 Worker 收到任务到返回结果用时 558.901 秒，包含回环服务读取源码包、配置、预演及执行 Ninja 默认目标。CMake 报告配置 383.2 秒、生成 2.6 秒。Ninja 实际执行 1,129 步，生成 ELF（1,010,732 字节）、BIN（51,332 字节）、HEX 和 readelf 报告。检查 ARM 对象类型、ELF 头、入口与复位向量的 Thumb 位。产物仅在内存中验证，未上板。当前 Clang 对部分编译动作报告未使用的运行库选择参数，LLD 对符号表等节报告放置警告。
+
+只使用工具链中的 ARM GCC 运行库。Picolibc、内核和应用都从源码编译。没有加载预制 Board SDK、构建目录或本机编译服务。只验证这个板卡和用例，尚未验证完整 west build 入口、其他板卡或与原生固件行为等价。
 
 ## 实现与限制
 
 - CMake 3.31.12 用 Emscripten 5.0.7 编译，启用 JSPI 和 Wasm 异常。对 cmExecuteProcessCommand 与 cmSystemTools::RunSingleCommand 增加浏览器分派。平台适配参考 [GameGuild 的 CMake 构建脚本](https://github.com/gameguild-gg/gameguild/blob/b160dcd771ae5103ac6d4898d69f93f750870834/tools/emception/scripts/build-cmake.ts)。未强制设置编译器可用或跳过 ABI 探测。
-- 移植 Ninja 1.12.1 的进程入口，保留原生图解析。仅支持本组用例的串行、简单命令。编译用仓库 WASI 宿主及锁定的 microbit-clang-wasm，工具链显式调用 ld.lld，避免 WASI Clang 驱动尝试启动外部进程。裸机入口 main，不含板级启动代码或可烧录的 Zephyr 系统。
+- 移植 Ninja 1.12.1 的进程入口，保留原生图解析。仅支持本组用例的串行命令、受限工作目录切换、命令串联和 readelf 文本重定向。编译用仓库 WASI 宿主及锁定的 microbit-clang-wasm。project 用例使用裸机入口 main，board-full 用例编译 Zephyr 启动代码。
 - Python 子进程使用独立 Pyodide 0.26.4，west 1.5.0 使用实验 manifest。命令、输入及构建目录由用例控制。没有通用 shell、管道、二进制流、完整的进程树取消和多窗口恢复。合并输出按 stdout 再 stderr 拼接，Ninja 诊断缓冲限 4095 字节。
-- 文件系统按调用复制，未实现删除、权限与时间戳同步。仅验证全新工作目录，不能用作增量缓存。CMake 模块按文本子集打包。尚未验证任意源码树、完整 Zephyr 构建、sysbuild、硬件及离线 PWA。
+- 文件系统按调用复制，未实现删除、权限与时间戳同步。仅验证全新工作目录，不能用作增量缓存。CMake 模块按文本子集打包。尚未验证任意源码树、sysbuild、硬件及离线 PWA。
 - 上游归档和 ARM Wasm 校验 SHA-256。npm 和 pip 的传递依赖尚未纳入发布锁，Zephyr 使用调用者的本地源码。发布前须纳入统一来源锁、许可证审计和清洁环境重建。
 
 ## 八核原生基准
@@ -60,4 +67,4 @@ WSL2，Ryzen 7 9800X3D，Zephyr 4.4.99，GCC 12.2.0，Board C。以下单位均�
 
 同一工程以浏览器全编中位数除以本机八核全编中位数，要求不超过 3。原生用 GCC，浏览器用 Clang，结果衡量两套构建流程的端到端差异。
 
-目标为浏览器 **60 秒内完成全编**。工具及源码已下载，使用空构建目录，清除对象缓存和预生成配置。从发起构建到 ELF 和 BIN 都完成计时，包含 Worker 启动、配置、生成、编译、链接及后处理。首次下载另计，记录机器、浏览器、并发、峰值内存、至少三次独立运行的每次耗时。先在 Board C 的 hello_world 和 Mambo template 验证，分别报告。当前没有完整固件全编成绩，不能使用小图时间外推。
+目标为浏览器 **60 秒内完成全编**。工具及源码已下载，使用空构建目录，清除对象缓存和预生成配置。从发起构建到 ELF 和 BIN 都完成计时，包含 Worker 启动、配置、生成、编译、链接及后处理。首次下载另计，记录机器、浏览器、并发、峰值内存、至少三次独立运行的每次耗时。先在 Board C 的 hello_world 和 Mambo template 验证，分别报告。当前单次测试未达标。
