@@ -218,7 +218,7 @@ Webview 规范：
 - `hajimi-pwa-cache-jobs`：PWA 预缓存任务诊断记录。
 - 通道/锁：`hajimi-hw-bridge`、`hajimi-mcp` 及由通道名派生的 `:hardware-owner` 等。
 
-`scripts/prepare_web_channel.mjs` 会把部分 `hajimi-` 名字改成 `hajimi-preview-`，让 `/preview/` alpha/beta 与生产隔离。新增会被预览页面访问的 DB/通道/缓存名时必须评估并更新这个脚本及 `packages/core/tests/web-channel.test.ts`；不要只靠改注释。
+Pages 只发布 main 的正式站，使用 `scripts/prepare_web_channel.mjs` 校验提交并生成 `channel.json`。历史 Alpha/Beta 包保留在 Releases，不再部署 `/preview/`。
 
 ---
 
