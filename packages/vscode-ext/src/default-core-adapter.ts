@@ -6,6 +6,7 @@
  */
 
 import * as vscode from 'vscode';
+import { BoardSdkWorker, boardRequest } from './board-sdk-worker.ts';
 import {
   BOARD_SPECS,
   CortexMRspServer,
@@ -593,6 +594,7 @@ function normalizeManifest(raw: RawManifest, board: SupportedBoardId): PipelineB
 
 export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   private readonly assetsBaseUrl: string;
+  private readonly boardWorker = new BoardSdkWorker();
   private readonly fs: MamboFsProvider;
   private readonly objectCaches = new Map<SdkVariant, ObjectCache>();
   private readonly codegenByVariant = new Map<SdkVariant, PyodideConfigScheduler>();
@@ -1702,27 +1704,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   ): Promise<BuildArtifactResult> {
     const startMs = Date.now();
     try {
-      const [wasmModule, clangRes, sdkBundle] = await Promise.all([
-        this.ensureWasmModule(options.onLog),
-        this.ensureClangRes(options.onLog),
-        this.ensureBoardSdk(options.board, {
-          tracing: Boolean(options.tracing),
-          onLog: options.onLog,
-        }),
-      ]);
-
-      // 按 SDK 变体使用隔离的 ObjectCache 与 Codegen，防止 standard / tracing 构建产物互相污染
-      const objectCache = this.getObjectCache(sdkBundle.variant);
-      const codegen = this.getCodegen(sdkBundle.variant);
-
-      // 若跨会话或手动清理导致 IndexedDB 缺失预热基线，幂等重导 prewarmed-objs
-      const sampleKey = objectCache.getSamplePrewarmKey();
-      if (
-        sdkBundle.prewarmRawBytes &&
-        (!sampleKey || !(await objectCache.has(sampleKey)))
-      ) {
-        await objectCache.importPrewarmedBundle(sdkBundle.prewarmRawBytes);
-      }
+      // Resolve the project before loading a backend. A graph build needs no legacy SDK.
 
       const rawApp = options.app.trim().replace(/^\/+|\/+$/g, '');
       const isRootApp = rawApp === '' || rawApp === '.';
@@ -1739,18 +1721,6 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           appFiles[rel.slice(appPrefix.length + 1)] = content;
         }
       }
-
-      // 递归解析 CMakeLists.txt（支持 add_subdirectory / include / compile_definitions / compile_options）
-      const cmakeResult = appFiles['CMakeLists.txt']
-        ? parseCMakeLists(appFiles['CMakeLists.txt'], {
-            baseDir: '',
-            availableFiles: Object.keys(appFiles),
-            readFile: (posixPath) => {
-              const norm = posixPath.replace(/^\/+/, '');
-              return appFiles[norm] ?? fsFiles.get(norm);
-            },
-          })
-        : undefined;
 
       // 自动读取板卡级应用 overlay 与 conf
       const boardOverlay = appFiles[`boards/${options.board}.overlay`];
@@ -1794,6 +1764,120 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         for (const [k, v] of Object.entries(overlayOverrides)) {
           sdkOverrides[k] = v;
         }
+      }
+
+      const supported =
+        hasWasmJspi() &&
+        !options.tracing &&
+        !options.dryRun &&
+        !options.externalRepoInfo &&
+        !options.optAll &&
+        !options.debug &&
+        (!options.optLevel || options.optLevel === 'default') &&
+        typeof Worker !== 'undefined';
+      const assets = supported ? (await this.getAssetsManifest())?.fileHashes : undefined;
+      if (assets?.['west-wasm/ide-worker.js']) {
+        const revision = await sha256Hex(
+          Object.keys(assets)
+            .filter((p) => p.startsWith('west-wasm/'))
+            .sort()
+            .map((p) => p + '=' + assets[p].sha256 + '\n')
+        );
+        const request = boardRequest(
+          options,
+          appFiles,
+          sdkOverrides,
+          rawExtraConf,
+          extraOverlay,
+          revision
+        );
+        options.onLog?.('[sdk] Python West / CMake / Ninja Wasm · ' + options.board);
+        const built = await this.boardWorker.build(
+          joinUrl(this.assetsBaseUrl, 'west-wasm/ide-worker.js'),
+          request
+        );
+        const elfPath = 'build/zephyr/zephyr.elf',
+          binPath = 'build/zephyr/zephyr.bin';
+        const elfBytes = built.outputs[elfPath],
+          binBytes = built.outputs[binPath];
+        if (!elfBytes?.length || !binBytes?.length) throw Error('Missing Ninja firmware');
+        await Promise.all(
+          Object.entries(built.outputs).map(([path, data]) => {
+            if (
+              (!path.startsWith('build/zephyr/') &&
+                !['build/compile_commands.json', 'build/build.log'].includes(path) &&
+                !(options.sysbuild && (path === 'build/domains.yaml' ||
+                  /^build\/[\w.-]+\/(?:compile_commands\.json|zephyr\/[\w.-]+)$/.test(path)))) ||
+              path.includes('..')
+            )
+              throw Error('Invalid build output');
+            return this.fs.writeFile(
+              { scheme: 'hajimi-fs', path: '/mambo/' + path } as never,
+              data,
+              { create: true, overwrite: true }
+            );
+          })
+        );
+        const stdout =
+          '[sdk] ' +
+          built.mode +
+          ' · compiled ' +
+          built.compiled +
+          ' · reused ' +
+          built.hits +
+          ' · ' +
+          Math.round(built.ms) +
+          ' ms';
+        options.onLog?.(stdout);
+        return {
+          success: true,
+          board: options.board,
+          app: options.app,
+          elfBytes,
+          binBytes,
+          elfPath,
+          binPath,
+          flashUsedBytes: binBytes.length,
+          flashTotalBytes: BOARD_SPECS[options.board].flashSizeBytes,
+          sramTotalBytes: BOARD_SPECS[options.board].sramSizeBytes,
+          durationMs: Date.now() - startMs,
+          diagnostics: [],
+          stdout,
+        };
+      }
+      if (options.sysbuild) throw Error('--sysbuild requires the Python West SDK and standard build options');
+      // 递归解析 CMakeLists.txt（支持 add_subdirectory / include / compile_definitions / compile_options）
+      const cmakeResult = appFiles['CMakeLists.txt']
+        ? parseCMakeLists(appFiles['CMakeLists.txt'], {
+            baseDir: '',
+            availableFiles: Object.keys(appFiles),
+            readFile: (posixPath) => {
+              const norm = posixPath.replace(/^\/+/, '');
+              return appFiles[norm] ?? fsFiles.get(norm);
+            },
+          })
+        : undefined;
+
+      const [wasmModule, clangRes, sdkBundle] = await Promise.all([
+        this.ensureWasmModule(options.onLog),
+        this.ensureClangRes(options.onLog),
+        this.ensureBoardSdk(options.board, {
+          tracing: Boolean(options.tracing),
+          onLog: options.onLog,
+        }),
+      ]);
+
+      // 按 SDK 变体使用隔离的 ObjectCache 与 Codegen，防止 standard / tracing 构建产物互相污染
+      const objectCache = this.getObjectCache(sdkBundle.variant);
+      const codegen = this.getCodegen(sdkBundle.variant);
+
+      // 若跨会话或手动清理导致 IndexedDB 缺失预热基线，幂等重导 prewarmed-objs
+      const sampleKey = objectCache.getSamplePrewarmKey();
+      if (
+        sdkBundle.prewarmRawBytes &&
+        (!sampleKey || !(await objectCache.has(sampleKey)))
+      ) {
+        await objectCache.importPrewarmedBundle(sdkBundle.prewarmRawBytes);
       }
 
       // 收集工作区 lib/、drivers/、include/ 与 Kconfig 文件，供条件库扫描与 Kconfig select/default 展开使用
@@ -2931,6 +3015,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
 
   async clearAssetCache(): Promise<{ cacheDeleted: boolean; idbDeleted: boolean }> {
     const res = await clearPersistentAssetCache();
+    await this.boardWorker.clear();
     this.wasmModulePromise = undefined;
     this.clangResPromise = undefined;
     this.gdbAssetsPromise = undefined;

@@ -243,6 +243,22 @@ jobs:
             tar -xzf "${tb}" -C "${{ runner.temp }}/assets/sdk"
           done
 
+      - name: Reuse the matching tested browser SDK for Alpha
+        if: env.CHANNEL == 'alpha'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ ! -f hajimi/sdk/wasm/version.py ]]; then exit 0; fi
+          tag=$(python3 hajimi/sdk/wasm/version.py)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release download "$tag" --dir "$RUNNER_TEMP/browser-sdk" \
+              --pattern hajimi-wasm-sdk.tar.gz --pattern SHA256SUMS.txt
+            bash hajimi/sdk/wasm/install.sh "$RUNNER_TEMP/browser-sdk" "$RUNNER_TEMP/assets"
+          else
+            echo "No release for $tag. Assemble the SDK from pinned sources."
+          fi
+
       - name: Assemble same-origin pages-dist bundle
         run: |
           node hajimi/scripts/build_gh_pages.mjs \

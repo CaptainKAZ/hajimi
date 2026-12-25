@@ -106,7 +106,7 @@ const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
  * 可选「完整 SDK」离线资产目录（位于 assets/ 下）。唯一声明点：
  * 构建期据此生成 assets-manifest.json 的 fullSdkAssetFiles，Service Worker 运行时只消费该清单。
  */
-const FULL_SDK_ASSET_DIRS = ['pyodide', 'zephyr-offline'];
+const FULL_SDK_ASSET_DIRS = ['pyodide', 'zephyr-offline', 'west-wasm'];
 
 const AUXILIARY_TOOLCHAIN_FILES = [
   'web-tree-sitter.js',
@@ -2383,6 +2383,12 @@ function main() {
   const outAssetsDir = path.join(outDir, 'assets');
   fs.mkdirSync(outAssetsDir, { recursive: true });
   const seedMeta = buildWorkspaceSeed(repoRoot, path.join(outAssetsDir, 'workspace-seed.json.gz'), siteCommit);
+  // The trusted publisher selects the channel. Never add the experimental
+  // toolchain to production or beta automatically.
+  if (process.env.CHANNEL === 'alpha' && !fs.existsSync(path.join(assetsDir, 'west-wasm'))) {
+    const prepare = fileURLToPath(new URL('../sdk/wasm/build.sh', import.meta.url));
+    execFileSync('bash', [prepare, assetsDir], { stdio: 'inherit' });
+  }
   copyAssetsTree(assetsDir, outAssetsDir);
   copyAuxiliaryToolchainAssets(toolchainDir, outAssetsDir);
   const sdkIndex = writeSdkIndex(outAssetsDir);

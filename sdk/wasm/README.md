@@ -1,0 +1,42 @@
+# hajimi-wasm-sdk
+
+HAJIMI 浏览器中的 Python West、CMake、Ninja 和 Clang/LLD 构建环境。SDK 是同仓库独立发布的静态资源包。应用运行时仅需支持 JSPI 的浏览器。请只编译可信源码。
+
+## 构建、验证与安装
+
+Linux x86_64 或 WSL2 需要 Node.js 24、npm、Python 3.10+、venv、curl、tar、gzip、xz 和数 GiB 临时空间。在仓库根目录运行以下命令。每次使用新目录，以免把旧 SDK 的文件带入新包。
+
+```bash
+set -e
+out=$(mktemp -d)
+JOBS=4 bash sdk/wasm/build.sh "$out/assets"
+bash sdk/wasm/package.sh "$out/assets" "$out/dist"
+bash sdk/wasm/install.sh "$out/dist" "$out/installed"
+
+npm ci
+npm run build:core
+python3 -m venv "$out/runner"
+source "$out/runner/bin/activate"
+pip install playwright==1.58.0
+python -m playwright install --with-deps chromium
+bash sdk/wasm/tests/check.sh "$out/installed/west-wasm"
+```
+
+将安装目录作为 Pages 组装脚本的 assets 根目录的一部分。发布物为 `hajimi-wasm-sdk.tar.gz` 和 `SHA256SUMS.txt`，解包后保持 `west-wasm/` 资产路径。不要部署测试、补丁或原始工作区。
+
+## 维护边界
+
+- `runtime/` 是浏览器代码。只有这里的 JS 会随 SDK 一起安装。
+- `patches/` 适配 CMake 的进程调用和 Ninja 的任务调度。
+- `tests/` 用真实适配器和临时内存文件系统验证三板空目录全编、编辑与无修改、Python 覆写、双镜像、重启、错误恢复以及强制重编 BIN 一致性。测试禁止浏览器请求外网。CI 记录耗时，性能对比使用相同硬件和已准备好的 SDK。
+- [bench/](bench/README.md) 存放性能记录、原生对照和 Renode 验证工具。
+- [独立工作流](../../.github/workflows/hajimi-wasm-sdk.yml) 在相关 PR、main 变更、每周和手动触发时执行。只有 main 推送或在 main 手动运行且回归通过后，独立写权限任务才发布预发布包。PR 只产生 Actions 构件。
+- `python3 sdk/wasm/version.py` 从运行时、补丁、打包脚本、上游锁和 WASI 宿主源码计算版本。版本标识输入，文件摘要校验实际包。Alpha 优先安装匹配版本，缺少发布包时从源码构建。已有包校验失败会中止。生产站不自动启用该 SDK。
+
+## West 模块与边界
+
+`upstream-pins.json` 固定 Mambo。下载器从 Mambo 的 `west.yml` 取得 Zephyr，再用 West 解析项目导入、名称过滤、分组和 Zephyr 子清单。当前仅接受固定提交的 GitHub 源码归档，支持从 Zephyr 的 west.yml 导入。没有使用主机已安装的 west 工作区配置。浏览器工具链需要从源码编译 libc，因此额外从 Zephyr 清单解析 Picolibc。
+
+`pack-board-c.py` 写出 `module-paths.json`，CMake 直接消费其中的工作区相对路径。源文件按子目录裁剪以控制大小。自动发现模块只保证下载和登记，新增芯片或功能仍需检查源码、依赖、ABI 和固件行为。浏览器里的 West 使用精简工作区，修改上游清单后须重建 SDK。
+
+双镜像示例见 [sysbuild-test.js](tests/sysbuild-test.js)。MCUboot 已纳入模块解析和部分源码打包。尚需板级 Flash 分区、镜像配置、imgtool 及其依赖、签名与产物处理和启动验证。不要把私钥打包进公共 SDK。
