@@ -1,6 +1,6 @@
 {
   "name": "@hajimi/core",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "type": "module",
   "license": "Apache-2.0",
   "description": "HAJIMI Web IDE core: in-memory WASI LLVM runtime, incremental Zephyr build pipeline, WebUSB ST-Link & WebHID CMSIS-DAP flashers, and pre-commit checks.",
