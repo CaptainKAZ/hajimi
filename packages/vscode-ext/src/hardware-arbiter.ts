@@ -25,6 +25,8 @@ type FlashParams = {
   onProgress?: (line: string) => void;
 };
 
+type FlashAttempt = { id: number; driverStarted: boolean; result: FlashResult };
+
 interface ActiveFlash {
   id: number;
   board: SupportedBoardId;
@@ -149,10 +151,10 @@ export class HardwareArbiter {
   private authMode: HardwareAuthMode = 'prompt';
   private activeFlash: ActiveFlash | null = null;
   private flashSequence = 0;
-  private lastFlashId: number | null = null;
+  private lastFlashAttempt: FlashAttempt | null = null;
+  private lastDriverFlash: FlashAttempt | null = null;
   private usbAuthorized = false;
   private scopedPowerConfirmedDepth = 0;
-  private lastFlashResult: FlashResult | null = null;
   private lastLoadedElfName: string | null = null;
   private flashLifecycleListener?: (flashing: boolean, runner: FlashRunnerId) => void;
   private flashCompletedListener?: (
@@ -217,7 +219,7 @@ export class HardwareArbiter {
   }
 
   getLastFlashResult(): FlashResult | null {
-    return this.lastFlashResult;
+    return this.lastDriverFlash?.result ?? null;
   }
 
   /**
@@ -355,8 +357,9 @@ export class HardwareArbiter {
     this.activeFlash = active;
     try {
       const result = await this.runFlash(params, active);
-      this.lastFlashId = active.id;
-      this.lastFlashResult = result;
+      if (this.lastFlashAttempt?.id !== active.id) {
+        this.lastFlashAttempt = { id: active.id, driverStarted: false, result };
+      }
       return result;
     } finally {
       this.activeFlash = null;
@@ -416,6 +419,13 @@ export class HardwareArbiter {
     const start = Date.now();
     let plotter: SerialPlotterExtensionApi | undefined;
     let probeSuspended = false;
+    let driverStarted = false;
+    const recordResult = (result: FlashResult) => {
+      // 兼容尚未实现 onDriverStart 的适配器。
+      const started = driverStarted || result.success || result.bytesWritten > 0 || result.resetIssued;
+      this.lastFlashAttempt = { id: active.id, driverStarted: started, result };
+      if (started) this.lastDriverFlash = this.lastFlashAttempt;
+    };
     try {
       this.flashLifecycleListener?.(true, params.runner);
     } catch {
@@ -448,6 +458,7 @@ export class HardwareArbiter {
 
       active.phase = 'flashing';
       const flashRes = await core.flashFirmware({
+        onDriverStart: () => { driverStarted = true; },
         board: params.board,
         runner: params.runner,
         binBytes: params.binBytes,
@@ -460,6 +471,7 @@ export class HardwareArbiter {
           params.onProgress?.(line);
         },
       });
+      recordResult(flashRes);
       this.usbAuthorized = flashRes.success || this.usbAuthorized;
 
       // Step 3: 烧录成功后立即把新 zephyr.elf 同步给示波器插件，防止地址漂移（非致命）
@@ -497,6 +509,7 @@ export class HardwareArbiter {
         message: classified.headline,
         troubleshooting: classified.suggestions,
       };
+      recordResult(res);
       return res;
     } finally {
       // Step 4: 无论成功或异常，始终恢复示波器硬件探针
@@ -520,6 +533,7 @@ export class HardwareArbiter {
     locked: boolean;
     activeFlash: (ActiveFlash & { elapsedMs: number }) | null;
     lastFlashId: number | null;
+    lastFlashAttempt: FlashAttempt | null;
     authMode: HardwareAuthMode;
     usbAuthorized: boolean;
     plotterAvailable: boolean;
@@ -530,10 +544,18 @@ export class HardwareArbiter {
     const plotter = this.getPlotterApi();
     let plotterStatus: unknown;
     if (plotter?.getStatus) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        plotterStatus = await plotter.getStatus();
+        plotterStatus = await Promise.race([
+          plotter.getStatus(),
+          new Promise((resolve) => {
+            timer = setTimeout(() => resolve({ error: 'Plotter status timed out after 1000ms' }), 1000);
+          }),
+        ]);
       } catch {
         plotterStatus = { error: 'Failed to query plotter status' };
+      } finally {
+        clearTimeout(timer);
       }
     }
     return {
@@ -541,13 +563,14 @@ export class HardwareArbiter {
       activeFlash: this.activeFlash
         ? { ...this.activeFlash, elapsedMs: Math.max(0, Date.now() - this.activeFlash.startedAt) }
         : null,
-      lastFlashId: this.lastFlashId,
+      lastFlashId: this.lastDriverFlash?.id ?? null,
+      lastFlashAttempt: this.lastFlashAttempt,
       authMode: this.authMode,
       usbAuthorized: this.usbAuthorized,
       plotterAvailable: Boolean(plotter),
       plotterStatus,
       lastLoadedElfName: this.lastLoadedElfName,
-      lastFlash: this.lastFlashResult,
+      lastFlash: this.getLastFlashResult(),
     };
   }
 }

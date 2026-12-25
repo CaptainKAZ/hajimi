@@ -1537,6 +1537,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   }
 
   async flashFirmware(options: {
+    onDriverStart?: () => void;
     board: SupportedBoardId;
     runner: FlashRunnerId;
     binBytes?: Uint8Array;
@@ -1614,6 +1615,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       const dap = new WebHidCmsisDapDriver(hidDevice);
       const release = this.trackProbeCloser(() => dap.close());
       try {
+        options.onDriverStart?.();
         await dap.flashBinary(BOARD_SPECS[options.board], options.binBytes, onFlashProgress, {
           swdSpeedKhz: explicitSpeedKhz,
           verify,
@@ -1651,6 +1653,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     const driver = new WebUsbStLinkDriver(device);
     const release = this.trackProbeCloser(() => driver.close());
     try {
+      options.onDriverStart?.();
       await driver.flashBinary(BOARD_SPECS[options.board], options.binBytes, onFlashProgress, {
         swdSpeedKhz: explicitSpeedKhz,
         verify,

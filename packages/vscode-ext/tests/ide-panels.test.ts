@@ -1470,7 +1470,78 @@ test('plotter setup failure releases flash reservation and permits a later reque
   assert.equal(arbiter.isLocked(), false);
   arbiter.ensurePlotterApi = async () => undefined;
   await arbiter.flashAtomic(request);
-  assert.equal((await arbiter.getStatus()).lastFlashId, 2);
+  const status = await arbiter.getStatus();
+  assert.equal(status.lastFlashAttempt?.id, 2);
+  assert.equal(status.lastFlashAttempt?.driverStarted, false);
+  assert.equal(status.lastFlashId, null);
+  assert.equal(status.lastFlash, null);
+});
+
+test('a stalled plotter cannot block flash status or acquire the probe again', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const arbiter = new arbiterMod.HardwareArbiter(() => undefined);
+  const gate = Promise.withResolvers<{ allowed: boolean }>();
+  arbiter.enforceSafetyGate = () => gate.promise;
+  arbiter.getPlotterApi = () => ({
+    async suspendHardwareProbe() {},
+    async resumeHardwareProbe() {},
+    async loadElf() {},
+    getStatus: () => new Promise(() => {}),
+  });
+  const request = { board: 'dm_mc02', runner: 'cmsis-dap', initiator: 'agent' } as const;
+  const first = arbiter.flashAtomic(request);
+  const pending = arbiter.getStatus();
+  t.mock.timers.tick(1000);
+  const status = await pending;
+  assert.match(JSON.stringify(status.plotterStatus), /timed out/);
+  assert.equal(status.activeFlash?.phase, 'confirming');
+  assert.equal((await arbiter.flashAtomic(request)).success, false);
+  gate.resolve({ allowed: false });
+  await first;
+  assert.equal(arbiter.isLocked(), false);
+});
+
+test('publish driver results before ELF and resume, preserve them across cancellation and preflight', async () => {
+  const request = { board: 'dm_mc02', runner: 'cmsis-dap', initiator: 'agent',
+    elfBytes: Uint8Array.of(1) } as const;
+  let mode: 'ok' | 'preflight' | 'fail' = 'ok';
+  const arbiter = new arbiterMod.HardwareArbiter(() => ({
+    flashFirmware: async opts => {
+      if (mode !== 'preflight') opts.onDriverStart?.();
+      if (mode === 'fail') throw new Error('probe disconnected');
+      const success = mode === 'ok';
+      return { board: opts.board, runner: opts.runner, success, verified: success,
+        bytesWritten: success ? 32 : 0, resetIssued: success, durationMs: 5, message: mode };
+    },
+  }));
+  let allowed = true;
+  arbiter.enforceSafetyGate = async () => ({ allowed });
+  const snapshots: Array<Awaited<ReturnType<typeof arbiter.getStatus>>> = [];
+  arbiter.ensurePlotterApi = async () => ({
+    async suspendHardwareProbe() {},
+    async loadElf() { snapshots.push(await arbiter.getStatus()); },
+    async resumeHardwareProbe() { snapshots.push(await arbiter.getStatus()); },
+  });
+  await arbiter.flashAtomic(request);
+  assert.deepEqual(snapshots.map(s => [s.activeFlash?.phase, s.locked, s.lastFlashId, s.lastFlash?.verified]),
+    [['loadingElf', true, 1, true], ['resuming', true, 1, true]]);
+  allowed = false;
+  await arbiter.flashAtomic(request);
+  const cancelled = await arbiter.getStatus();
+  assert.equal(cancelled.lastFlashAttempt?.id, 2);
+  assert.equal(cancelled.lastFlashAttempt?.result.success, false);
+  assert.equal(cancelled.lastFlashId, 1);
+  allowed = true;
+  mode = 'preflight';
+  await arbiter.flashAtomic(request);
+  const skipped = await arbiter.getStatus();
+  assert.equal(skipped.lastFlashAttempt?.driverStarted, false);
+  assert.equal(skipped.lastFlash?.verified, true);
+  mode = 'fail';
+  await arbiter.flashAtomic(request);
+  assert.equal(snapshots.at(-1)?.lastFlashId, 4);
+  assert.equal(snapshots.at(-1)?.lastFlash?.success, false);
+  assert.equal(arbiter.isLocked(), false);
 });
 
 test('Access denied does not diagnose a missing driver from a single error', () => {
