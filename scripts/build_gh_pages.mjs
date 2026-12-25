@@ -1249,14 +1249,16 @@ function parseArgs(argv) {
 
 const EXT_SKIP_DIRS = new Set(['node_modules', 'src', 'tests', 'scripts', '.vscode', '.git']);
 
-function copyDirRecursive(src, dst, skipDirs) {
+function copyDirRecursive(src, dst, skipDirs, omitPaths, relative = '') {
   fs.mkdirSync(dst, { recursive: true });
   for (const ent of fs.readdirSync(src, { withFileTypes: true })) {
     if (skipDirs && ent.isDirectory() && skipDirs.has(ent.name)) continue;
+    const child = relative ? relative + '/' + ent.name : ent.name;
+    if (omitPaths?.has(child)) continue;
     const srcPath = path.join(src, ent.name);
     const dstPath = path.join(dst, ent.name);
     if (ent.isDirectory()) {
-      copyDirRecursive(srcPath, dstPath, skipDirs);
+      copyDirRecursive(srcPath, dstPath, skipDirs, omitPaths, child);
     } else if (ent.isSymbolicLink()) {
       const target = fs.readlinkSync(srcPath);
       fs.symlinkSync(target, dstPath);
@@ -2263,13 +2265,15 @@ function main() {
   fs.mkdirSync(outDir, { recursive: true });
 
   // 1. Copy official vscode-web standalone
-  copyDirRecursive(vscodeWebDir, outDir);
+  // This site boots the workbench, not the separate VS Code Agents window.
+  copyDirRecursive(vscodeWebDir, outDir, undefined, new Set(['out/vs/sessions']));
+  const desktopOnly = new Set(['dist/node']);
 
   // 2. Embed both independent VS Code Web extensions (ensure package.nls.json exists to avoid 404s)
   const mamboOut = path.join(outDir, 'extensions', 'hajimi-vscode');
   const plotterOut = path.join(outDir, 'extensions', 'serial-plotter-vscode');
-  copyDirRecursive(mamboExtDir, mamboOut, EXT_SKIP_DIRS);
-  copyDirRecursive(plotterExtDir, plotterOut, EXT_SKIP_DIRS);
+  copyDirRecursive(mamboExtDir, mamboOut, EXT_SKIP_DIRS, desktopOnly);
+  copyDirRecursive(plotterExtDir, plotterOut, EXT_SKIP_DIRS, desktopOnly);
   for (const extOut of [mamboOut, plotterOut]) {
     const nlsPath = path.join(extOut, 'package.nls.json');
     if (!fs.existsSync(nlsPath)) fs.writeFileSync(nlsPath, '{}\n', 'utf8');

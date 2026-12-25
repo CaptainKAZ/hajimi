@@ -218,6 +218,8 @@ jobs:
               --dir "$RUNNER_TEMP/sdk-tarballs" --pattern "sdk-*.tar.gz" --pattern SHA256SUMS.txt
             (cd "$RUNNER_TEMP/sdk-tarballs" && grep '  sdk-.*\.tar\.gz$' SHA256SUMS.txt | sha256sum -c -)
             for tb in "$RUNNER_TEMP/sdk-tarballs"/sdk-*.tar.gz; do
+              # SystemView now builds from source. Share the standard editor index.
+              [[ "$tb" == *-tracing.tar.gz ]] && continue
               tar --exclude='*prewarmed-objs*' --exclude='*isa-runtime*' -xzf "$tb" -C "$RUNNER_TEMP/assets/sdk"
             done
           fi
@@ -330,7 +332,13 @@ jobs:
               jq -e '.channel == "alpha" or .channel == "beta"' "$site/preview/channel.json"
             fi
           fi
-          test "$(du -sb "$site" | cut -f1)" -lt 1000000000
+          bytes=$(du -sb "$site" | cut -f1)
+          echo "Combined production and preview size: $bytes bytes"
+          if (( bytes >= 1000000000 )); then
+            du -sb "$site"/* | sort -rn
+            echo "::error::Combined Pages site exceeds the 1,000,000,000 byte budget"
+            exit 1
+          fi
           echo "Selected build: $CHANNEL / $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Configure GitHub Pages
