@@ -24,6 +24,7 @@ export async function ninja(
   scopedProbe = false,
   cache,
   imageJobs,
+  report,
 ) {
   let stdout = '',
     stderr = '';
@@ -77,10 +78,18 @@ export async function ninja(
       );
     }
   }
+  const stream = (error) => {
+    const decoder = new TextDecoder();
+    return new ConsoleStdout((bytes) => {
+      const text = decoder.decode(bytes, { stream: true });
+      if (error) stderr += text;
+      else stdout += text;
+      report?.(text, error);
+    });
+  };
   const w = new WASI(argv, env, [
     new OpenFile(new File([])),
-    new ConsoleStdout((b) => (stdout += d.decode(b))),
-    new ConsoleStdout((b) => (stderr += d.decode(b))),
+    stream(false), stream(true),
     new PreopenDirectory('.', dir(cwd)),
     new PreopenDirectory('/work', dir('/work')),
     new PreopenDirectory('/usr', dir('/usr')),
@@ -222,6 +231,8 @@ export async function ninja(
         python,
         false,
         cache,
+        undefined,
+        report,
       );
       for (const [p, b] of Object.entries(inner.files))
         if (p.startsWith(cwd + '/')) put(p, b);

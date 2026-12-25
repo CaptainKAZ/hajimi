@@ -1110,6 +1110,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   private historyIndex = 0;
   private readonly stagedPaths = new Set<string>();
   private readonly commitLog: Array<{ hash: string; message: string; files: number; date: string }> = [];
+  private lineCount = 0;
   private readonly recentLines: string[] = [];
   private activeBuild: BuildArtifactResult | null = null;
   private readonly builtElfByApp = new Map<string, WestBuiltElfEntry>();
@@ -1128,6 +1129,15 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     return this.fallbackGitHubAuth;
   }
   private running = false;
+  private sequenceOwner?: symbol;
+  private westActive = false;
+
+  private liveBuild = false;
+  async firmwareSequence<T>(task: (run: (cmd: string, reveal?: boolean) => Promise<TerminalCommandResult>) => Promise<T>): Promise<T> {
+    if (this.running) throw Error('终端正在执行命令，重复请求未排队。');
+    return this.arbiter.withFirmware((owner) => task((cmd, reveal = true) =>
+      this.runCommand(cmd, reveal, owner)));
+  }
   private atPrompt = false;
   private pyodidePromise?: Promise<unknown>;
   private pyodideWorker?: {
@@ -1269,6 +1279,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
 
   private println(line = ''): void {
     const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
+    this.lineCount++;
     this.recentLines.push(clean);
     if (this.recentLines.length > 500) this.recentLines.shift();
     this.atPrompt = false;
@@ -1696,7 +1707,12 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   /**
    * 程序化执行命令并在底部 `HAJIMI West` 终端同步回显（满足快捷面板按钮契约，并写入 ↑/↓ 历史栈）
    */
-  async runCommand(command: string, reveal = true): Promise<TerminalCommandResult> {
+  async runCommand(command: string, reveal = true, owner?: symbol): Promise<TerminalCommandResult> {
+    if (this.running) {
+      const output = '终端正在执行命令，重复请求未排队。';
+      this.println(output);
+      return { command, output, exitCode: 1 };
+    }
     if (reveal && this.terminal) {
       this.terminal.show(true);
     }
@@ -1710,7 +1726,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       this.prompt();
     }
     this.println(command);
-    const result = await this.executeInternal(command, true);
+    const result = await this.executeInternal(command, true, owner);
     this.prompt();
     return result;
   }
@@ -1732,9 +1748,12 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     }
   }
 
-  private async executeInternal(command: string, capture: boolean): Promise<TerminalCommandResult> {
+  private async executeInternal(command: string, capture: boolean, owner?: symbol): Promise<TerminalCommandResult> {
     this.running = true;
-    const startIdx = this.recentLines.length;
+    this.sequenceOwner = owner;
+    // Compound commands must return stdout to just-bash for pipes and redirections.
+    this.liveBuild = /^\s*west\s+(build|flash)\b[^|&;<>\n`$]*$/.test(command);
+    const startIdx = this.lineCount;
     let exitCode = 0;
 
     try {
@@ -1747,7 +1766,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       if (trimmed === 'help') {
         this.printOutputText(this.buildHelpText(), false);
         exitCode = 0;
-        const output = capture ? this.recentLines.slice(startIdx).join('\n') : '';
+        const output = capture ? this.recentLines.slice(Math.max(0, this.recentLines.length - (this.lineCount - startIdx))).join('\n') : '';
         return { exitCode, output, command };
       }
 
@@ -1765,9 +1784,11 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       exitCode = 1;
     } finally {
       this.running = false;
+      this.sequenceOwner = undefined;
+      this.liveBuild = false;
     }
 
-    const output = capture ? this.recentLines.slice(startIdx).join('\n') : '';
+    const output = capture ? this.recentLines.slice(Math.max(0, this.recentLines.length - (this.lineCount - startIdx))).join('\n') : '';
     return { exitCode, output, command };
   }
 
@@ -2562,6 +2583,10 @@ except BaseException:
   }
 
   async runWestBuild(options: BuildOptions): Promise<BuildArtifactResult> {
+    return this.arbiter.withFirmware(() => this.buildExclusive(options));
+  }
+
+  private async buildExclusive(options: BuildOptions): Promise<BuildArtifactResult> {
     const core = this.getCoreAdapter();
     if (!core?.buildFirmware) {
       const msg =
@@ -2631,9 +2656,22 @@ except BaseException:
     return `${lines.join('\n')}\n`;
   }
 
-  private async execWest(
+  private async execWest(args: string[], ctx: ResolvedCommandContext) {
+    if (!['build', 'flash', 'clean'].includes(args[0])) return this.execWestCommand(args, ctx);
+    if (this.westActive) return { stdout: '', stderr: '固件操作正在进行，重复请求未排队。', exitCode: 1 };
+    this.westActive = true;
+    try {
+      const run = (owner: symbol) => this.execWestCommand(args, ctx, owner);
+      return await (this.sequenceOwner ? run(this.sequenceOwner) : this.arbiter.withFirmware(run));
+    } finally {
+      this.westActive = false;
+    }
+  }
+
+  private async execWestCommand(
     args: string[],
-    _ctx: ResolvedCommandContext
+    _ctx: ResolvedCommandContext,
+    owner?: symbol
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     const sub = args[0];
     const defaults = this.getDefaults();
@@ -2752,7 +2790,8 @@ except BaseException:
         return { stdout: '', stderr: `[west build] ${msg}\n`, exitCode: 1 };
       }
       const mountedRepo = this.repoManager.findRepoForPath(app);
-      let streamed = false;
+      const log: string[] = [];
+      let lastMessage: string | undefined;
       const res = await core.buildFirmware(
         {
           app,
@@ -2772,8 +2811,9 @@ except BaseException:
             ? { repo: mountedRepo.repo, ref: mountedRepo.ref, mountPrefix: mountedRepo.mountPrefix }
             : undefined,
           onLog: (line) => {
-            streamed = true;
-            this.println(line);
+            lastMessage = line;
+            if (this.liveBuild) this.printOutputText(line);
+            else log.push(line);
           },
         },
         this.fs.getAllTextFiles()
@@ -2781,10 +2821,11 @@ except BaseException:
       if (!dryRun) {
         this.recordBuiltArtifact(res);
       }
-      const formatted = this.formatBuildResult(streamed ? { ...res, stdout: '' } : res);
+      const formatted = this.formatBuildResult(lastMessage === res.stdout ? { ...res, stdout: '' } : res);
+      const stdout = this.liveBuild || !log.length ? '' : log.join('\n') + '\n';
       return res.success
-        ? { stdout: formatted, stderr: '', exitCode: 0 }
-        : { stdout: '', stderr: formatted, exitCode: 1 };
+        ? { stdout: stdout + formatted, stderr: '', exitCode: 0 }
+        : { stdout, stderr: formatted, exitCode: 1 };
     }
 
     if (sub === 'flash') {
@@ -2896,7 +2937,7 @@ except BaseException:
         reset,
         initiator: 'user',
         onProgress: (line) => this.println(line),
-      });
+      }, owner);
       if (res.success) {
         return {
           stdout: `[west flash] ${res.message} (${res.durationMs} ms)\n`,

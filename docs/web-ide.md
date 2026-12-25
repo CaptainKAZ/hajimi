@@ -136,7 +136,7 @@ sequenceDiagram
 
 ## 2. 使用方式
 
-Alpha 预览支持[独立浏览器构建 SDK](../sdk/wasm/README.md)。在支持 JSPI 且已装载 SDK 的浏览器中，标准工程可使用 `west build -b robomaster_board_c demo` 和 `west build --sysbuild -b robomaster_board_c demo`。双镜像示例使用两个普通 Zephyr 应用，尚未验收 MCUboot。生产页面不自动启用此路径。
+正式站使用[独立浏览器构建 SDK](../sdk/wasm/README.md)。需要 JSPI 和 Worker。构建、清理、烧录共享互斥锁，重复请求直接拒绝。Build & Flash 会一直持有锁直到烧录结束。支持 Web Locks 时，同源窗口也互斥。
 
 ### 典型角色用户旅程
 
@@ -164,7 +164,7 @@ flowchart LR
 ### 2.1 在线入口与 URL 深链接
 
 - **GitHub Pages 静态入口**：`https://captainkaz.github.io/hajimi/`。
-- **资产流式下载与基于 `assets-manifest.json` SHA-256 的浏览器持久化本地缓存**：首次执行 `west build`（或拉起 Web GDB / SVD）时，浏览器按需从同源静态资产流式拉取 Wasm 工具链（`llvm-arm.wasm.gz` ~20 MB + `clang-res-bundle.json.gz` ~1 MB）、当前板卡三层 SDK 包（合计 ~13 MB，单文件严格 `< 25 MB`）及 GDB / SVD 资源，并在终端实时显示下载进度；加载器（`gzip-loader.ts`）依据站点 `assets/assets-manifest.json` 中的 `fileHashes` SHA-256 摘要，以带哈希键的方式写入浏览器持久化本地缓存（**Cache API `hajimi-assets-v1` 优先，异常或不可用时自动回退 IndexedDB `hajimi-assets-cache-v1`**）。同哈希资源跨会话/刷新零网络直出（命中仍执行魔数硬校验）；新版本发布后自动按新 SHA-256 回源拉取并顺手淘汰同 URL 的旧哈希条目防止磁盘膨胀；也可随时在侧边栏折叠区点击 **「清理本地工具链缓存」** 一键清空。
+- **首轮构建**需要加载 Python、CMake、LLVM 和目标源码，执行配置和代码生成后才能进入 Ninja 编译。终端会显示阶段和耗时。离线使用前请预缓存完整 SDK。
 - 完全同源静态托管，零后端编译服务器依赖；同时兼容 GitHub Pages 子路径与 Cloudflare Pages 根路径部署（单静态资产 `< 25 MB`）。
 - 支持通过 URL 查询参数直达特定工程与板卡（对应扩展层 `DeepLinkParams`）：
 
@@ -212,7 +212,7 @@ flowchart LR
     - **构建与烧录 / 调试与实时观测**：`Build & Flash`、`West Build`、`West Flash`、`Debug (F5)`、`RTT Plotter`、`Perfetto Trace`、`Crash Inspector`，紧接探针状态条（含多探针 **`切换`** 与 **`释放`** 按钮）以及一键 **`连接 LLM Agent（复制接入引导）`** 按钮（复制后弹出原文核对气泡防提示词注入）。
     - **`--pristine`（简写 `-p`）**：忽略上一次构建快照，重新配置并全编。配置、文件集合或板卡改变会自动重新配置。
     - **`--debug`（调试优化级别）**：默认构建已对用户源码附带 `-g`（零 Flash 增量）；勾选 `--debug`（或执行 `west build --debug`）会将用户源码优化等级切换为 `-Og -g`，避免变量被优化折叠（`<optimized out>`），提供精准单步体验。
-    - **`-v`（详细模式）**：打印每个编译单元（`[CACHE HIT]` / `[WASI CLANG]`）及链接步骤的完整命令行。
+    - **`-v`（详细模式）**：显示 Ninja 实际执行的命令。直接运行时实时回显。运行 `west build -v -b robomaster_board_c template > compile.log 2>&1` 保存本次输出和错误，使用 `>>` 追加。管道和重定向在命令结束后交给 shell 处理。成功构建的 Ninja 原始输出也可在 `build/build.log` 查看。
     - **`Tracing (SystemView)`**：通过 `configs/tracing.conf` 配置 Zephyr 并编入 SEGGER SystemView 源码。
   - **折叠区「静态分析与配置（不占探针）」（4 个按钮）**：
     - `Build Analyzer`（固件 Flash/SRAM 分区与 Treemap 体积分析）、`Pinout & DTS`（真实物理封装 UFBGA176 / LQFP100 引脚复用与 DMA 冲突检视）、`Menuconfig`（浏览器可视化 Kconfig 编辑与热重生成）、`构建检视 (Dry-Run)`（预览编译参数与源文件清单而不实际编译）。

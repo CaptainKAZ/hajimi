@@ -1111,7 +1111,7 @@ export class MamboMcpRouter implements vscode.Disposable {
           }
           parts.push(app);
           const termRes = await this.terminal.runCommand(parts.join(' '), true);
-          const rawBuild = this.terminal.getLastBuild();
+          const rawBuild = termRes.exitCode === 0 && !args.dryRun ? this.terminal.getLastBuild() : null;
           const lastBuild = rawBuild
             ? {
                 success: rawBuild.success,
