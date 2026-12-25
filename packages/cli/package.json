@@ -1,6 +1,6 @@
 {
   "name": "@hajimi/cli",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "type": "module",
   "license": "Apache-2.0",
   "description": "Local stdio MCP server and loopback WebSocket bridge (127.0.0.1:17890) for HAJIMI Web IDE.",
