@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-import base64, sys, threading, http.server
+import base64, json, os, sys, threading, http.server
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 class Handler(http.server.SimpleHTTPRequestHandler):
@@ -34,5 +34,20 @@ with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as server, sync_pl
             if len(data) != result['result']['firmware'][ext]:
                 raise ValueError(f'Incomplete {ext} output')
             (output / f'zephyr.{ext}').write_bytes(data)
+    if sys.argv[1] == 'advanced-test' and os.environ.get('WEST_ORACLE'):
+        from oracle import inspect
+        import tempfile
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, data in page.evaluate('() => globalThis.oracleFiles').items():
+                path = Path(tmp) / name
+                if not path.resolve().is_relative_to(Path(tmp).resolve()):
+                    raise ValueError(name)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(base64.b64decode(data, validate=True))
+            native = json.loads(Path(os.environ['WEST_ORACLE']).read_text())
+            wasm = inspect(Path(tmp))
+            if native != wasm:
+                raise ValueError(f'Native vs Wasm: {native} != {wasm}')
+            print('Native template and browser template matched', wasm)
     print(result)
     browser.close()

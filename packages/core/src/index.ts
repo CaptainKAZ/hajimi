@@ -9,7 +9,7 @@ export * from './gzip-loader.ts';
 export * from './cmake-parser.ts';
 export * from './pyodide-kconfig-dts.ts';
 export * from './object-cache.ts';
-export * from './compiler-pipeline.ts';
+export * from './firmware.ts';
 export * from './webusb-stlink.ts';
 export * from './webhid-cmsis-dap.ts';
 export * from './cortex-m-rsp.ts';

@@ -158,8 +158,8 @@ Browser Worker 没有顶层 `navigator.usb.requestDevice` 用户手势能力，�
 
 Core 不依赖 VS Code UI，测试可在 Node 下直接跑。主要模块分组：
 
-- 编译：`wasi-llvm-app.ts`（WASI Preview 1 内存运行时）、`compiler-pipeline.ts`（增量/全量/optLevel/tracing 构建）、`cmake-parser.ts`、`object-cache.ts`、`gzip-loader.ts`。
-- Board SDK：`manifest.json` + Tier-1 `isa-runtime.bin.gz` + Tier-2 `sdk-sources.json.gz` + Tier-3 `prewarmed-objs.bin.gz`。标准与 `-tracing` 变体分库存放；tracing 数据库为 `hajimi-ide-object-cache-tracing`。`zephyr-tree-overlay.ts` 负责只读上游树、本地覆写 `OVR` 和离线分片。
+- 固件编译：`board-sdk-worker.ts` → `sdk/wasm/runtime`（Python West / CMake / Ninja / LLVM）。`firmware.ts` 负责固件校验和公共类型。
+- 编辑器可选 Board SDK：`manifest.json` 与 `sdk-sources.json.gz`。`zephyr-tree-overlay.ts` 负责只读上游树、本地覆写和离线分片。Ninja 构建成功快照保存在 IndexedDB `hajimi-ninja`。
 - 配置/生成：`pyodide-kconfig-dts.ts`、`kconfig-dts-browser.ts` 优先 Pyodide `kconfiglib`，确定性合并是离线兜底。
 - C/LSP/格式化：`c-ast-lsp.ts`（web-tree-sitter 编译数据库驱动）、`clang-format-wasm.ts`。
 - 调试/分析：`cortex-m-rsp.ts`、`gdb-wasm-host.ts`、`svd-parser.ts`、`build-analyzer.ts`、`dts-pinout-analyzer.ts`、`crash-inspector.ts`、`hex-memory.ts`、`live-watch.ts`、`target-console.ts`。

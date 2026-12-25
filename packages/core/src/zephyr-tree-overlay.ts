@@ -9,7 +9,7 @@
  *    目录树并持久化至 IndexedDB `hajimi-zephyr-tree-v1`，标记 `tier: 'upstream'`（角标 `RO`）；
  *    无 IndexedDB 或离线时静默降级为纯一级树。
  * 3. SDK Override 闭环：默认只读；显式 `unlockOverride` 后允许写入，角标切换为 `OVR`；
- *    `getSdkOverridesMap()` 输出与 `compiler-pipeline.ts` 兼容的原始路径 + 带前缀路径双键；
+ *    `getSdkOverridesMap()` 输出与 `board-sdk-worker.ts` 兼容的原始路径 + 带前缀路径双键；
  *    `exportOverridesPatch()` 生成标准 unified diff `.patch`，与 Mambo 主仓 PR 严格隔离。
  */
 
@@ -1196,7 +1196,7 @@ export class ZephyrTreeOverlay {
   }
 
   /**
-   * 输出与 `compiler-pipeline.ts` 兼容的 `sdkOverrides` 映射表：
+   * 输出与 `board-sdk-worker.ts` 兼容的 `sdkOverrides` 映射表：
    * 同时包含原始路径键、归一化路径键以及带 `sdk/` 或 `build/zephyr/...` 前缀的双键，
    * 保证无论板卡 manifest 采用何种路径风格都能 100% 透明覆写命中。
    */

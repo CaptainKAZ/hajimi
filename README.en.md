@@ -26,7 +26,7 @@
 
 ## Highlights
 
-- **100% Hostless & Offline-Ready**: Self-hosted `vscode-web` + WASI `llvm-arm.wasm` + 3-tier prewarmed Board SDKs (`robomaster_board_c`, `robomaster_board_a`, `dm_mc02`) with PWA offline caching for competition pits.
+- **Browser builds** with [Python West, CMake, Ninja and Clang/LLD](sdk/wasm/README.md). Requires WebAssembly JSPI and Workers. Cache assets for offline use and reuse Ninja snapshots across reloads.
 - **Direct Browser Hardware Access (WebUSB & WebHID)**: Flash and debug over ST-Link (WebUSB) or driver-free CMSIS-DAP (WebHID) with safety power-disconnect gates and multi-probe serial selection.
 - **Full Embedded Inspection Suite**:
   - Native **Web GDB 17.2 (Wasm JSPI)** with source-synced disassembly, hardware breakpoints, bitfield-decoded Registers, CMSIS-SVD peripheral tree, non-intrusive `Live Watch`, `Hex Memory`, and `RTOS Threads` peak stack watermarks;

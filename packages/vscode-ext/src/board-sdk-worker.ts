@@ -10,11 +10,14 @@ export type BoardRequest = {
   pristine: boolean;
   family: boolean;
   sysbuild: boolean;
+  dryRun: boolean;
+  verbose: boolean;
   compressed: boolean;
   revision: string;
 };
 type Result = {
-  mode: 'incremental' | 'full' | 'unchanged' | 'prewarmed';
+  plan?: string;
+  mode: 'dry-run' | 'incremental' | 'full' | 'unchanged' | 'prewarmed';
   outputs: Record<string, Uint8Array>;
   compiled: number;
   hits: number;
@@ -40,16 +43,39 @@ export function boardRequest(
         ? value
         : new TextDecoder('utf-8', { fatal: true }).decode(value);
   }
-  const flags: string[] = [];
+  const flags: string[] = [...(options.cmakeArgs ?? [])];
+  for (const arg of flags) {
+    if (!/^-D[A-Za-z_][\w.-]*(?::[A-Za-z]+)?=/.test(arg) ||
+        /^-D(?:CMAKE_(?:MAKE_PROGRAM|GENERATOR|TOOLCHAIN_FILE|EXPORT_COMPILE_COMMANDS)|ZEPHYR_BASE|BOARD|BOARD_ROOT|SOC_ROOT|DTS_ROOT|ZEPHYR_MODULES|EXTRA_ZEPHYR_MODULES|ZEPHYR_TOOLCHAIN_VARIANT|Zephyr_DIR|WEST_PYTHON(?:_PROPERTIES)?|GEN_KOBJECT_LIST)(?:[:=])/.test(arg))
+      throw Error('Unsupported CMake argument ' + arg);
+  }
+  const level = options.optLevel && options.optLevel !== 'default'
+    ? options.optLevel : options.debug ? 'Og' : undefined;
+  if (level && !/^(Og|O0|O2|Os)$/.test(level)) throw Error('Invalid optimization level');
+  if (level || options.debug) {
+    if (!files['CMakeLists.txt']) throw Error('Missing application CMakeLists.txt');
+    // Express overrides in CMake so Ninja, dependency tracking and the compilation
+    // database all see the same command. Do not rewrite a compiled command in JS.
+    const args = [level && '-' + level, options.debug && '-g'].filter(Boolean);
+    const opts = options.optAll ? args : args.map((arg) =>
+      '"$<$<STREQUAL:$<TARGET_PROPERTY:NAME>,app>:' + arg + '>"');
+    files['CMakeLists.txt'] += '\nzephyr_compile_options(' + opts.join(' ') + ')\n';
+  }
+  // CMake keeps only the last -D for each key. Preserve explicit file lists.
+  function appendFiles(key: string, paths: string[]) {
+    const index = flags.map((arg) => arg.split(/[=:]/, 1)[0]).lastIndexOf('-D' + key);
+    if (index >= 0) flags[index] += ';' + paths.join(';');
+    else flags.push('-D' + key + '=' + paths.join(';'));
+  }
+  const conf = options.tracing ? ['/work/hajimi-tracing.conf'] : [];
   if (extraConf) {
     files['.hajimi-extra.conf'] = extraConf;
-    flags.push('-DEXTRA_CONF_FILE=/work/mambo/hajimi_app/.hajimi-extra.conf');
+    conf.push('/work/mambo/hajimi_app/.hajimi-extra.conf');
   }
+  if (conf.length) appendFiles('EXTRA_CONF_FILE', conf);
   if (extraOverlay) {
     files['.hajimi-extra.overlay'] = extraOverlay;
-    flags.push(
-      '-DEXTRA_DTC_OVERLAY_FILE=/work/mambo/hajimi_app/.hajimi-extra.overlay',
-    );
+    appendFiles('EXTRA_DTC_OVERLAY_FILE', ['/work/mambo/hajimi_app/.hajimi-extra.overlay']);
   }
   return {
     board: options.board,
@@ -59,6 +85,8 @@ export function boardRequest(
     files,
     family: true,
     sysbuild: Boolean(options.sysbuild),
+    dryRun: Boolean(options.dryRun),
+    verbose: Boolean(options.verbose),
     compressed: true,
     pristine: Boolean(options.pristine),
     revision,
@@ -70,6 +98,14 @@ export class BoardSdkWorker {
   private worker?: Worker;
   private queue = Promise.resolve();
   private url = '';
+
+  private abort?: (reason: string) => void;
+
+  cancel(): boolean {
+    if (!this.abort) return false;
+    this.abort('West build cancelled');
+    return true;
+  }
 
   clear(): Promise<void> {
     const job = this.queue.then(async () => {
@@ -103,6 +139,7 @@ export class BoardSdkWorker {
             this.worker = undefined;
             reject(new Error(message));
           };
+          this.abort = fail;
           worker.onmessage = ({ data }: MessageEvent<Result>) =>
             data.error ? reject(new Error(data.error)) : resolve(data);
           worker.onerror = (e) =>
@@ -112,10 +149,8 @@ export class BoardSdkWorker {
           worker.postMessage(starting ? { url, project } : project);
         }),
     );
-    this.queue = job.then(
-      () => {},
-      () => {},
-    );
+    const finished = () => { this.abort = undefined; };
+    this.queue = job.then(finished, finished);
     return job;
   }
 }

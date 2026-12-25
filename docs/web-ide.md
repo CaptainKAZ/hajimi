@@ -186,7 +186,7 @@ flowchart LR
 
 在支持 File System Access API 的桌面端 Chrome / Edge 中，点击左侧 **`Control Panel`** 顶部的 **`本地目录`** 按钮（页面顶部会弹出授权确认条，点击即可触发系统目录选择器），即可直接挂载本地 Mambo 仓库：
 - 所有源码修改即时写回磁盘，与本地 Git / VS Code 桌面版无缝协作；
-- 仅在内存中维护构建缓存与临时产物，不污染源码树。
+- 编译在 Worker 内完成，成功快照保存在当前站点的 IndexedDB。
 
 ### 2.3 三平台探针驱动准备
 
@@ -210,17 +210,17 @@ flowchart LR
     - **工程与协作**：`App`（应用目录）及快捷行（`新建 App`、`导入 GitHub`、`本地目录`），GitHub 登录状态条（`登录`、`Commit & PR`）；
     - **目标与编译选项**：`Board`（目标板卡）、**`Runner` 与 `SWD 频率` 双列布局**（`Runner` 支持 `stlink` / `cmsis-dap`，切换 `dm_mc02` 自动联动 `cmsis-dap`；`SWD 频率` 支持 `Auto (1.8M/4M)` / `4 MHz` / `1.8 MHz (稳健)` / `950 kHz` / `480 kHz` / `240 kHz` / `125 kHz`，统一作用于烧录、Web GDB 调试、Perfetto 追踪与 Fault 诊断）以及 4 个高频开关（`--pristine`、`--debug`、`-v`、`Tracing (SystemView SDK)`）；
     - **构建与烧录 / 调试与实时观测**：`Build & Flash`、`West Build`、`West Flash`、`Debug (F5)`、`RTT Plotter`、`Perfetto Trace`、`Crash Inspector`，紧接探针状态条（含多探针 **`切换`** 与 **`释放`** 按钮）以及一键 **`连接 LLM Agent（复制接入引导）`** 按钮（复制后弹出原文核对气泡防提示词注入）。
-    - **`--pristine`（简写 `-p`，纯净重编）**：清理上一次增量编译缓存后从头编译。仅改 `.c` / `.h` 业务代码时不勾选（走增量 `.o` 缓存最快）；修改 `prj.conf` / `.overlay` / `CMakeLists.txt` 或切换板卡时勾选。勾选 `--pristine` 仅清空应用与覆写增量缓存（`ObjectCache.clearIncremental()`），**保留只读板卡 SDK 预热基线（`prewarm:*`）**，纯净重编约 0.5~1 秒即可完成。
+    - **`--pristine`（简写 `-p`）**：忽略上一次构建快照，重新配置并全编。配置、文件集合或板卡改变会自动重新配置。
     - **`--debug`（调试优化级别）**：默认构建已对用户源码附带 `-g`（零 Flash 增量）；勾选 `--debug`（或执行 `west build --debug`）会将用户源码优化等级切换为 `-Og -g`，避免变量被优化折叠（`<optimized out>`），提供精准单步体验。
     - **`-v`（详细模式）**：打印每个编译单元（`[CACHE HIT]` / `[WASI CLANG]`）及链接步骤的完整命令行。
-    - **`Tracing (SystemView SDK)`**：勾选后（或执行 `west build --tracing`）优先链接预编译的 `<board>-tracing` Board SDK（内置 `CONFIG_SEGGER_SYSTEMVIEW=y`），用于 Mode C SystemView RTT 纳秒级中断与任务调度追踪，并与标准 SDK 缓存隔离。
+    - **`Tracing (SystemView)`**：通过 `configs/tracing.conf` 配置 Zephyr 并编入 SEGGER SystemView 源码。
   - **折叠区「静态分析与配置（不占探针）」（4 个按钮）**：
     - `Build Analyzer`（固件 Flash/SRAM 分区与 Treemap 体积分析）、`Pinout & DTS`（真实物理封装 UFBGA176 / LQFP100 引脚复用与 DMA 冲突检视）、`Menuconfig`（浏览器可视化 Kconfig 编辑与热重生成）、`构建检视 (Dry-Run)`（预览编译参数与源文件清单而不实际编译）。
   - **折叠区「规范检查与赛场工具」（5 个按钮）**：
     - `Pre-commit`（SPDX、LF 换行、尾随空白静态规范检查）、`Target Console`（目标板彩色日志与 Zephyr Shell 控制台）、`分享现场包`（导出 `.mambo-repro.json` 或 `?repro=` 短链）、`导入现场包`（SHA-256 校验与 Diff 确认还原）、`离线 PWA 预缓存`（一键预下载同源工作台、扩展、Perfetto UI、工具链与 Board SDK 供无网赛场使用，附实时进度条）。
   - **折叠区「高级构建与硬件设置」**：
-    - **优化等级**：支持 `默认 (SDK)` / `-Og (调试友好)` / `-O0 (零优化)` / `-O2 (速度优先)` / `-Os (体积优先)`，覆写用户与覆写源码的编译器优化等级，并自动将 `optLevel` 纳入 SHA-256 配置指纹隔离增量 `.o` 缓存。
-    - **`--opt-all`（连同底层 Zephyr/HAL/驱动一并重编）**：在优化等级非默认时可勾选；启用后跳过 Tier-3 预热基线，将 Tier-2 全部 Zephyr / HAL / Mambo 底层源码与用户代码统一按指定优化等级全源码重编并持久化缓存到浏览器 IndexedDB（首次约 1.5~2.5 分钟，后续修改应用代码仍保持秒级增量构建）。
+    - **优化等级**：默认跟随 Zephyr，可指定 `Og`、`O0`、`O2` 或 `Os` 覆盖应用目标。
+    - **`--opt-all`**：将所选优化等级同时应用于 Zephyr、HAL 与驱动。
     - **烧录控制**：`100% 回读校验 (--verify)`（关闭时附加 `--no-verify`）与 `烧录后自动复位 (--reset)`（关闭时保持停核并附加 `--no-reset`）。
     - **配置扩展与安全**：`Extra Overlay (.overlay)`、`Extra Conf (.conf)` 与 `Agent 硬件控制授权`（`prompt` / `session_trust`）。
     - **维护按钮**：**「清理本地工具链缓存」**（清空 Cache API / IndexedDB 中持久化的 Wasm 工具链、SDK 与 GDB 资源，并同步清理 SW 离线缓存）以及 **「导出 SDK 覆写补丁」**（导出针对上游 `zephyr/` / `modules/` 源码的独立 unified diff `.patch`，绝不混入主仓 PR）。（USB 探针释放位于主区探针状态条的 **`释放`** 按钮与左下角 `USB:` 状态栏。）
@@ -246,7 +246,7 @@ Web IDE 提供两类互补的终端与命令行能力：
 
 1. **`HAJIMI West` 交互终端（`vscode.Pseudoterminal`）**
    - `west build [-b <board>] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all|--no-opt-all] [--tracing|--no-tracing] [-v|--verbose] [--dry-run|-n] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]`
-     - `--debug`（`-g`）将用户源码优化切换为 `-Og -g`；`--opt` / `-O0|-Og|-O2|-Os` 显式覆盖优化等级；`--opt-all` 连同 Tier-2 Zephyr/HAL/驱动全源码重编并写入本地 IndexedDB 缓存；`--tracing` 切换链接预编译 `-tracing` SystemView Board SDK（`--no-tracing` 显式回切标准 SDK）；
+     - `--debug` 启用 `-Og -g`，`--opt` 显式覆盖优化等级，`--opt-all` 同时调整内核与驱动，`--tracing` 开启 SystemView。用 `-- -DCONFIG_MAIN_STACK_SIZE=4096` 传递额外 CMake 参数。
      - `-v` 逐条回显 `[CACHE HIT]` / `[WASI CLANG]`、`ld.lld`、`llvm-objcopy`、`llvm-size` 完整命令行；
      - `--dry-run` 秒级干跑展开 CMake 递归源文件、宏定义、SDK 覆写清单与计划链接命令；
      - 每次构建自动落盘 `build/compile_commands.json`、`build/zephyr/zephyr.{elf,bin,map,.config,dts}`、`build/zephyr/linker.cleaned.cmd`、`build/build.log` 与 `build/west-trace.json`，同时实时回显 Clang/LLD 报错并写入 `Problems` 面板。
@@ -425,7 +425,7 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
 
 #### Mode C：`sysview-rtt`（SEGGER SystemView RTT + `-tracing` SDK + 因果唤醒链）
 
-1. **一键切换 SystemView 固件**：在侧边栏勾选 **`Tracing (SystemView SDK)`**（或执行 `west build --tracing`）并烧录，编译管线自动加载预编译的 `<board>-tracing` Board SDK（内置 `configs/tracing.conf`，开启 `CONFIG_SEGGER_SYSTEMVIEW=y` 与 4 KB RTT 上行缓冲），无需手写任何追踪初始化代码。
+1. **构建 SystemView 固件**：勾选 `Tracing (SystemView)` 或执行 `west build --tracing`，确认生成的 `.config` 包含 `CONFIG_SEGGER_SYSTEMVIEW=y` 后烧录。
 2. **RTT Down 通道自动主机握手**：采集启动时自动定位 `_SEGGER_RTT` 上/下行通道，向 RTT Down 通道写入 `STOP -> START -> GET_SYSDESC -> GET_TASKLIST` 命令序列（停止时发送 `STOP`），确保无论固件是否开机自启均完整获取精确主频、系统描述与全部线程名称/优先级。
 3. **Zephyr `_sw_isr_table` 驱动 ISR 自动反解**：无需为不同芯片维护硬编码中断向量表，采集收尾时自动从目标板读取 Zephyr `_sw_isr_table` 中的 ISR 函数指针，并结合 `zephyr.elf` 符号表反解出真实驱动处理函数名（如 `IRQ#... (stm32_can_isr)` / `spi_stm32_isr` / `dma_stm32_isr`），跨 STM32F4/H7 通用。
 4. **Perfetto 原生 `Flow` 唤醒因果箭头与延迟分析**：解码器（`sysview-decoder.ts`）将 SystemView `TASK_START_READY` / `TASK_START_EXEC` 映射为 Perfetto 原生 `TrackEvent.flow_ids` / `terminating_flow_ids` 连线与 `FtraceEvent.sched_waking` 事件，并在被唤醒线程切片上自动写入 **`woken_by`**、**`waker_kind`**（`irq` / `timer` / `task`）、**`wakeup_latency_us`** 与 **`woken_tasks`** 调试注解——点击任意线程切片即可沿着橙色 Flow 箭头一眼看清「是哪个硬件中断或线程唤醒了它、从就绪到真正上核延迟了多少微秒」。
@@ -671,19 +671,14 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
   - **规避 32-bit WASI `lseek >64KB EINVAL` 与 `wasi-libc fchmod() ENOSYS`**：`rewriteArgsForStdoutCapture()` 自动拦截 `clang -cc1 ... -emit-obj ... -o <file>` 与 `llvm-objcopy ... <out>`，透明重定向输出到 `stdout ('-')` 内存缓冲流，在退出码为 `0` 后再整体写回虚拟文件系统目标路径。
   - **`clang-res` 头隔离**：Clang 内置资源头（`stddef.h`、`stdint.h`、`arm_acle.h` 等）独立打包为 `clang-res-bundle.json.gz`，作为只读 `baseFilesystem` 注入每次 `run()`，与用户工作区写时复制隔离，避免污染或跨任务串扰。
 
-### 3.2 三层透明 Board SDK 与增量编译边界
+### 3.2 Python West 与 Ninja 增量编译
 
-三块板卡（`robomaster_board_c`、`robomaster_board_a`、`dm_mc02`）各自导出 **标准变体** 与 **`-tracing` SystemView 变体**（共 **6 套 SDK** = 3 板卡 × 标准/SystemView，`-tracing` 变体由 [`configs/tracing.conf`](../configs/tracing.conf) 附加 `CONFIG_SEGGER_SYSTEMVIEW=y` 导出），并在 `assets/sdk/index.json` 中声明可用变体矩阵。运行时按变体隔离 `ObjectCache`（标准库与 `hajimi-ide-object-cache-tracing` 分库）及配置指纹，避免交叉污染。每套 SDK 均由独立的 `MSDK` 二进制容器与元数据组成：
+Build & Flash、构建按钮、终端和 MCP 共享 [hajimi-wasm-sdk](../sdk/wasm/README.md)。浏览器需要 WebAssembly JSPI、Worker 和完整的 `assets/west-wasm/`。缺失能力会报错。可选 Board SDK 仅为编辑器提供头文件和源码索引。
 
-| 层级 | 文件 | 内容 | 典型用户可修改性与边界 |
-| :--- | :--- | :--- | :--- |
-| 元数据 | `manifest.json` | 板卡信息、MCU、`flashBase`、`compile_commands.json` 公共参数与编译规则 | 描述固定板卡配置与生成数据库基线 |
-| **Tier-1** | `isa-runtime.bin.gz` | Cortex-M ABI 静态库（`picolibc/libc.a`、`libm.a`、`libgcc.a`） | 架构级只读运行库，随指令集固定 |
-| **Tier-2** | `sdk-sources.json.gz` | 全透明头文件、生成头（`autoconf.h`/`devicetree_generated.h`）、`linker.cmd` 与底层 `.c/.S` 源码 | 用户可透明覆写任意驱动/库/应用源文件（`sdkOverrides`）；启用 `--opt-all` 时按指定优化等级全源码重编 |
-| **Tier-3** | `prewarmed-objs.bin.gz` | 由 CI 使用同一份 `llvm-arm.wasm` 现场预编译的底层 `.o` 缓存包 | 默认通过 `ObjectCache` 按 `prewarm:*` / SHA-256 命中复用；仅重编变更文件 |
-
-- **`--opt-all` Tier-2 全源码重编缓存机制**：常规指定 `--opt <Og|O0|O2|Os>` 仅重编用户与覆写源码；当同时启用 `--opt-all` 时，管线自动跳过 Tier-3 `prewarm:*` 基线命中，将 Tier-2 全部 Zephyr / HAL / Mambo 底层源码一并按指定优化等级重新编译，并以包含 `optLevel` 与 `optAll` 的 SHA-256 缓存键写入浏览器持久化 IndexedDB `ObjectCache`（首次约 1.5~2.5 分钟，后续修改业务代码仍命中缓存实现秒级增量构建）。
-- **并发策略**：由于 WASI `llvm-arm.wasm` 为单线程编译模块，静态托管无 COOP/COEP 响应头时默认采用单 Worker（`maxWorkers: 1`）编译管线，避免多余 Worker 重复克隆 20+ MB Wasm 线性内存；配合 Tier-3 预热 `.o` 缓存与 IndexedDB SHA-256 增量复用，实现亚秒级至秒级构建。
+- 首次构建执行 Python West、CMake、Ninja、Clang/LLD，包括从源码编译 Picolibc。通过 `build/compile_commands.json`、`build/build.ninja` 与 `build/build.log` 检查实际命令。
+- 同一应用只改已有 C/汇编文件时复用 Ninja 图。成功快照按板卡和应用保存在 IndexedDB，SDK 版本、参数、覆写和输入变化会触发校验。存储配额不足时仅复用内存状态。
+- `west boards` 展示 SDK 目录。应用可以提供 `boards/<vendor>/<name>/board.yml` 及对应 DTS、Kconfig 等文件。当前源码包面向 STM32F4/H7，新增目标仅编译，硬件操作仍限定在已配置探针与内存布局的板卡。
+- `west build --dry-run` 运行配置与 Ninja 计划，不输出新固件。Ctrl+C 可中断当前构建。`west clean` 清空站点 Ninja 缓存和当前工作区构建目录。
 
 ### 3.3 WebUSB ST-Link 与纯 TS SWD `MEM-AP` CMSIS-DAP
 

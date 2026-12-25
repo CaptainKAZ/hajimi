@@ -5,7 +5,7 @@ from pathlib import Path
 
 sdk = Path(__file__).resolve().parent
 repo = sdk.parents[1]
-inputs = [repo / "upstream-pins.json", repo / "packages/core/src/wasi-llvm-app.ts",
+inputs = [repo / "configs/tracing.conf", repo / "upstream-pins.json", repo / "packages/core/src/wasi-llvm-app.ts",
           repo / "LICENSE", repo / "packages/core/src/types.ts"]
 for folder in (sdk, sdk / "runtime", sdk / "patches"):
     inputs.extend(p for p in folder.iterdir()

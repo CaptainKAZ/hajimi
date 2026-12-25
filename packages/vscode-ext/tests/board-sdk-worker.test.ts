@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardRequest } from '../src/board-sdk-worker.ts';
+import { boardRequest, BoardSdkWorker } from '../src/board-sdk-worker.ts';
 import { hotObjects } from '../../../sdk/wasm/runtime/hot-objects.js';
 
 test('Board SDK normalizes overlay aliases without editing application inputs', () => {
@@ -52,4 +52,52 @@ test('Ninja restore drops unknown objects, changed inputs and generated ISR outp
     assert.equal(Object.hasOwn(next, '/work/build/zephyr/isr_tables.c'), false);
     assert.equal(Object.hasOwn(next, '/work/build/zephyr/linker.cmd'), false);
   }
+});
+
+const options = { board: 'robomaster_board_c', app: 'demo' } as const;
+const files = { 'CMakeLists.txt': 'project(app)' };
+
+test('advanced options compose with CMake file lists without changing workspace files', () => {
+  const request = boardRequest({ ...options, tracing: true, debug: true,
+    cmakeArgs: ['-DEXTRA_CONF_FILE:STRING=user.conf', '-DEXTRA_DTC_OVERLAY_FILE=other.overlay'] },
+    files, {}, 'CONFIG_X=y', '/ {};', 'rev');
+  assert.equal(files['CMakeLists.txt'], 'project(app)');
+  assert.match(request.files['CMakeLists.txt'], /TARGET_PROPERTY:NAME.*-Og.*-g/);
+  assert.deepEqual(request.flags, [
+    '-DEXTRA_CONF_FILE:STRING=user.conf;/work/hajimi-tracing.conf;/work/mambo/hajimi_app/.hajimi-extra.conf',
+    '-DEXTRA_DTC_OVERLAY_FILE=other.overlay;/work/mambo/hajimi_app/.hajimi-extra.overlay',
+  ]);
+  for (const arg of ['-DBOARD:STRING=other', '-GMake', '-DCMAKE_TOOLCHAIN_FILE=test']) {
+    assert.throws(() => boardRequest({ ...options, cmakeArgs: [arg] }, files, {},
+      undefined, undefined, 'rev'), /Unsupported CMake/);
+  }
+});
+
+test('cancellation and worker crashes release the queue and start a fresh interpreter', async (t) => {
+  const instances: Array<{ terminated: boolean; onerror?: (e: {message: string}) => void }> = [];
+  class FakeWorker {
+    terminated = false;
+    constructor() { instances.push(this); }
+    terminate() { this.terminated = true; }
+    postMessage() {}
+  }
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
+  Object.defineProperty(globalThis, 'Worker', { configurable: true, value: FakeWorker });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, 'Worker', original);
+    else Reflect.deleteProperty(globalThis, 'Worker');
+  });
+  const service = new BoardSdkWorker();
+  const start = () => service.build('https://example.org/ide-worker.js',
+    boardRequest(options, files, {}, undefined, undefined, 'rev'));
+  const first = start();
+  const second = start();
+  await Promise.resolve();
+  assert.equal(service.cancel(), true);
+  await assert.rejects(first, /cancelled/);
+  assert.equal(instances.length, 2);
+  instances[1].onerror!({ message: 'crashed' });
+  await assert.rejects(second, /crashed/);
+  assert.ok(instances.every((w) => w.terminated));
+  assert.equal(service.cancel(), false);
 });

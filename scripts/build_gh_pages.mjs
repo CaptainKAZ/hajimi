@@ -2383,11 +2383,15 @@ function main() {
   const outAssetsDir = path.join(outDir, 'assets');
   fs.mkdirSync(outAssetsDir, { recursive: true });
   const seedMeta = buildWorkspaceSeed(repoRoot, path.join(outAssetsDir, 'workspace-seed.json.gz'), siteCommit);
-  // The trusted publisher selects the channel. Never add the experimental
-  // toolchain to production or beta automatically.
-  if (process.env.CHANNEL === 'alpha' && !fs.existsSync(path.join(assetsDir, 'west-wasm'))) {
+  // All channels use the same build runtime, including standalone local previews.
+  const sdk = path.join(assetsDir, 'west-wasm');
+  if (!fs.existsSync(sdk)) {
     const prepare = fileURLToPath(new URL('../sdk/wasm/build.sh', import.meta.url));
     execFileSync('bash', [prepare, assetsDir], { stdio: 'inherit' });
+  }
+  for (const file of ['bootstrap.js', 'ide-worker.js', 'cm.wasm', 'ninja.wasm',
+    'llvm.wasm.gz', 'module-paths.json', 'boards.json', 'zeph.json.gz', 'family.json.gz', 'h7.json.gz']) {
+    if (!fs.statSync(path.join(sdk, file)).size) throw Error('Empty West SDK asset: ' + file);
   }
   copyAssetsTree(assetsDir, outAssetsDir);
   copyAuxiliaryToolchainAssets(toolchainDir, outAssetsDir);

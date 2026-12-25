@@ -222,7 +222,7 @@ test('MamboJustBashFs: 文本/二进制零拷贝读写与目录/stat/cp/mv/rm', 
 });
 
 test('just-bash: 真管道、重定向、控制流、git log、west boards/clean 与 help', async () => {
-  const { fs, terminal } = createFixture();
+  const { fs, terminal } = createFixture({ listBuildBoards: async () => ({ robomaster_board_c: "f4", robomaster_board_a: "f4", dm_mc02: "h7", nucleo_f401re: "f4" }) });
   await fs.writeTextFile('template/src/main.c', '// SPDX-License-Identifier: Apache-2.0\nint main(void) {\n  int motor_a = 1;\n  int motor_b = 2;\n  return motor_a + motor_b;\n}\n');
 
   const pipeRes = await terminal.runCommand('cat template/src/main.c | grep motor | wc -l', false);
@@ -260,6 +260,7 @@ test('just-bash: 真管道、重定向、控制流、git log、west boards/clean
   assert.equal(boardsRes.exitCode, 0);
   assert.ok(boardsRes.output.includes('robomaster_board_c'));
   assert.ok(boardsRes.output.includes('dm_mc02'));
+  assert.match(boardsRes.output, /nucleo_f401re.*build only/);
   assert.ok(boardsRes.output.includes('robomaster_board_a'));
 
   await fs.writeFile(fs.toUri('build/zephyr/zephyr.bin'), new Uint8Array([1, 2, 3]), {
@@ -679,7 +680,7 @@ test('runCommand 无重复 $ 提示符，且 west flash / rtt / fault-dump 全�
 });
 
 test('方向键 ↑/↓ 可调出快捷面板注入命令，且支持 SS3 与 ←/Backspace 行内编辑', async () => {
-  const { terminal } = createFixture();
+  const { terminal } = createFixture({ listBuildBoards: async () => ({ robomaster_board_c: "f4", robomaster_board_a: "f4", dm_mc02: "h7", nucleo_f401re: "f4" }) });
   const writes: string[] = [];
   terminal.onDidWrite((s: string) => writes.push(s));
 

@@ -9,6 +9,7 @@ Linux x86_64 或 WSL2 需要 Node.js 24、npm、Python 3.10+、venv、curl、tar
 ```bash
 set -e
 out=$(mktemp -d)
+export WEST_ORACLE="$out/oracle.json"
 JOBS=4 bash sdk/wasm/build.sh "$out/assets"
 bash sdk/wasm/package.sh "$out/assets" "$out/dist"
 bash sdk/wasm/install.sh "$out/dist" "$out/installed"
@@ -19,7 +20,9 @@ python3 -m venv "$out/runner"
 source "$out/runner/bin/activate"
 pip install playwright==1.58.0
 python -m playwright install --with-deps chromium
-bash sdk/wasm/tests/check.sh "$out/installed/west-wasm"
+git clone "https://github.com/$(node -p "require('./upstream-pins.json').mambo.repo").git" "$out/mambo"
+git -C "$out/mambo" checkout --detach "$(node -p "require('./upstream-pins.json').mambo.commit")"
+MAMBO_REPO_ROOT="$out/mambo" bash sdk/wasm/tests/check.sh "$out/installed/west-wasm"
 ```
 
 将安装目录作为 Pages 组装脚本的 assets 根目录的一部分。发布物为 `hajimi-wasm-sdk.tar.gz` 和 `SHA256SUMS.txt`，解包后保持 `west-wasm/` 资产路径。不要部署测试、补丁或原始工作区。
@@ -31,7 +34,7 @@ bash sdk/wasm/tests/check.sh "$out/installed/west-wasm"
 - `tests/` 用真实适配器和临时内存文件系统验证三板空目录全编、编辑与无修改、Python 覆写、双镜像、重启、错误恢复以及强制重编 BIN 一致性。测试禁止浏览器请求外网。CI 记录耗时，性能对比使用相同硬件和已准备好的 SDK。
 - [bench/](bench/README.md) 存放性能记录、原生对照和 Renode 验证工具。
 - [独立工作流](../../.github/workflows/hajimi-wasm-sdk.yml) 在相关 PR、main 变更、每周和手动触发时执行。只有 main 推送或在 main 手动运行且回归通过后，独立写权限任务才发布预发布包。PR 只产生 Actions 构件。
-- `python3 sdk/wasm/version.py` 从运行时、补丁、打包脚本、上游锁和 WASI 宿主源码计算版本。版本标识输入，文件摘要校验实际包。Alpha 优先安装匹配版本，缺少发布包时从源码构建。已有包校验失败会中止。生产站不自动启用该 SDK。
+- `python3 sdk/wasm/version.py` 从运行时、补丁、打包脚本、上游锁和 WASI 宿主源码计算版本。版本标识输入，文件摘要校验实际包。所有发布渠道优先安装匹配版本，缺少发布包时从源码构建。已有包校验失败会中止。构建入口共用同一 SDK，编辑器索引可独立部署。
 
 ## West 模块与边界
 
@@ -40,3 +43,9 @@ bash sdk/wasm/tests/check.sh "$out/installed/west-wasm"
 `pack-board-c.py` 写出 `module-paths.json`，CMake 直接消费其中的工作区相对路径。源文件按子目录裁剪以控制大小。自动发现模块只保证下载和登记，新增芯片或功能仍需检查源码、依赖、ABI 和固件行为。浏览器里的 West 使用精简工作区，修改上游清单后须重建 SDK。
 
 双镜像示例见 [sysbuild-test.js](tests/sysbuild-test.js)。MCUboot 已纳入模块解析和部分源码打包。尚需板级 Flash 分区、镜像配置、imgtool 及其依赖、签名与产物处理和启动验证。不要把私钥打包进公共 SDK。
+
+## 验收范围
+
+CI 用原生 West/GCC 生成 template 对照，检查选定的配置、生成头、设备树 chosen、CPU/Thumb、链接脚本、ARM ELF、复位向量与关键符号。编译器、地址、时间戳和机器码允许不同。测试覆盖 plotter_demo、SystemView、应用内板卡和模块。烧录和上电行为仍需真机验证。
+
+Worker 仅支持已注册的工具与子进程调用。持久化使用 IndexedDB 事务与 Web Locks。终端管理命令、任意宿主可执行文件、完整 Git 工作区和 MCUboot 签名流程不在本次兼容范围。

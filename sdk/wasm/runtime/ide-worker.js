@@ -83,7 +83,7 @@ async function run(project) {
       ? await checkpoint(project)
       : undefined;
   const old = saved ?? state;
-  const changed = edits(old, project);
+  const changed = project.dryRun ? undefined : edits(old, project);
   if (changed && changed.size === 0) {
     return {
       outputs: old.outputs,
@@ -103,7 +103,7 @@ async function run(project) {
   llvmModule().catch(() => {});
   try {
     const jobs = navigator.hardwareConcurrency >= 16 ? 16 : 8;
-    const { outputs, configured } = await build(true, jobs, python, false, {
+    const { outputs, configured, plan } = await build(true, jobs, python, false, {
       ...project,
       previous: base?.configured,
       snapshot: base?.snapshot,
@@ -112,6 +112,10 @@ async function run(project) {
       changed,
       cache,
     });
+    if (project.dryRun) {
+      python.close();
+      return { mode: 'dry-run', plan, outputs, hits: 0, compiled: 0, ms: performance.now() - start };
+    }
     const data = {
       outputs,
       snapshot: cache.snapshot,
@@ -138,7 +142,9 @@ async function run(project) {
 let queue = Promise.resolve();
 self.onmessage = ({ data }) => {
   queue = queue
-    .then(() => run(data))
+    .then(() => navigator.locks
+      ? navigator.locks.request('hajimi-ninja:' + JSON.stringify([data.board, data.app]), () => run(data))
+      : run(data))
     .then(
       (result) => postMessage(result),
       (e) => postMessage({ error: String(e) }),
