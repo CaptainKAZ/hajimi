@@ -791,7 +791,7 @@ test('west build (--opt / --opt-all / -Os)、west flash (--speed / --no-verify /
   const mockBin = new Uint8Array([0x00, 0x00, 0x02, 0x20, 0x01, 0x01, 0x00, 0x08]);
   const mockElf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
 
-  const { fs, terminal } = createFixture({
+  const { fs, terminal, arbiter } = createFixture({
     async buildFirmware(opts: Record<string, unknown>) {
       buildCalls.push(opts);
       return {
@@ -858,6 +858,19 @@ test('west build (--opt / --opt-all / -Os)、west flash (--speed / --no-verify /
   const fBad = await terminal.runCommand('west flash --speed badfreq', false);
   assert.equal(fBad.exitCode, 1);
   assert.ok(fBad.output.includes('无效的 SWD 频率参数'));
+
+  const transitions: boolean[] = [];
+  arbiter.onFirmwareBusy = (active) => transitions.push(active);
+  const chain = terminal.runCommand('west build template && west flash', false);
+  assert.notEqual((await terminal.runCommand('echo competing', false)).exitCode, 0);
+  assert.equal((await chain).exitCode, 0);
+  assert.equal(flashCalls.length, 2);
+  assert.deepEqual(transitions, [true, false]);
+  assert.notEqual((await terminal.runCommand('west build --opt O9 template && west flash', false)).exitCode, 0);
+  assert.equal(flashCalls.length, 2);
+  const plain = terminal.runCommand('echo first', false);
+  assert.notEqual((await terminal.runCommand('echo second', false)).exitCode, 0);
+  assert.equal((await plain).exitCode, 0);
 
   // 3. west fault-dump --speed 480k 透传
   const fdRes = await terminal.runCommand('west fault-dump -r cmsis-dap --speed 480k', false);

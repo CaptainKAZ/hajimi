@@ -948,12 +948,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         await terminal.runCommand(buildFlashCommand(), true);
         break;
       case 'buildAndFlash': {
-        const build = buildWestCommand();
-        const flash = buildFlashCommand();
-        await terminal.firmwareSequence(async (run) => {
-          const result = await run(build);
-          if (result.exitCode === 0) await run(flash);
-        });
+        await terminal.runCommand(`${buildWestCommand()} && ${buildFlashCommand()}`, true);
         break;
       }
       case 'debug': {

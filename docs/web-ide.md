@@ -136,7 +136,7 @@ sequenceDiagram
 
 ## 2. 使用方式
 
-正式站使用[独立浏览器构建 SDK](../sdk/wasm/README.md)。需要 JSPI 和 Worker。构建、清理、烧录共享互斥锁，重复请求直接拒绝。Build & Flash 会一直持有锁直到烧录结束。支持 Web Locks 时，同源窗口也互斥。
+正式站使用[独立浏览器构建 SDK](../sdk/wasm/README.md)。需要 JSPI 和 Worker。构建、清理、烧录共享互斥锁，重复请求直接拒绝。每个终端一次执行一条命令行。Build & Flash 提交 `west build … && west flash …`，构建失败时 shell 跳过烧录，整条命令执行期间持有固件锁。支持 Web Locks 时，同源窗口也互斥。
 
 ### 典型角色用户旅程
 

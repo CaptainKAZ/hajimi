@@ -1136,7 +1136,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   async firmwareSequence<T>(task: (run: (cmd: string, reveal?: boolean) => Promise<TerminalCommandResult>) => Promise<T>): Promise<T> {
     if (this.running) throw Error('终端正在执行命令，重复请求未排队。');
     return this.arbiter.withFirmware((owner) => task((cmd, reveal = true) =>
-      this.runCommand(cmd, reveal, owner)));
+      this.runOwnedCommand(cmd, reveal, owner)));
   }
   private atPrompt = false;
   private pyodidePromise?: Promise<unknown>;
@@ -1707,7 +1707,11 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   /**
    * 程序化执行命令并在底部 `HAJIMI West` 终端同步回显（满足快捷面板按钮契约，并写入 ↑/↓ 历史栈）
    */
-  async runCommand(command: string, reveal = true, owner?: symbol): Promise<TerminalCommandResult> {
+  runCommand(command: string, reveal = true): Promise<TerminalCommandResult> {
+    return this.runOwnedCommand(command, reveal);
+  }
+
+  private async runOwnedCommand(command: string, reveal: boolean, owner?: symbol): Promise<TerminalCommandResult> {
     if (this.running) {
       const output = '终端正在执行命令，重复请求未排队。';
       this.println(output);
@@ -1751,8 +1755,11 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   private async executeInternal(command: string, capture: boolean, owner?: symbol): Promise<TerminalCommandResult> {
     this.running = true;
     this.sequenceOwner = owner;
-    // Compound commands must return stdout to just-bash for pipes and redirections.
-    this.liveBuild = /^\s*west\s+(build|flash)\b[^|&;<>\n`$]*$/.test(command);
+    // Let bash decide whether to execute flash. Only reserve the shared device
+    // across the chain and keep stdout inside bash for pipes/redirections.
+    const buildFlash = /^\s*west\s+build\b[^&;|\n]*&&\s*west\s+flash\b/.test(command);
+    this.liveBuild = (buildFlash || /^\s*west\s+(build|flash)\b/.test(command)) &&
+      !/[|;<>\n`&$]/.test(buildFlash ? command.replace('&&', '') : command);
     const startIdx = this.lineCount;
     let exitCode = 0;
 
@@ -1771,10 +1778,16 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       }
 
       const currentCwd = this.cwd ? `/${this.cwd}` : '/';
-      const res = await this.bash.exec(trimmed, {
+      const execute = () => this.bash.exec(trimmed, {
         cwd: currentCwd,
         env: { OLDPWD: this.oldPwd },
       });
+      const res = buildFlash && !owner
+        ? await this.arbiter.withFirmware((token) => {
+            this.sequenceOwner = token;
+            return execute();
+          })
+        : await execute();
       this.syncCwdFromExec(res.env);
       if (res.stdout) this.printOutputText(res.stdout, false);
       if (res.stderr) this.printOutputText(res.stderr, true);
@@ -2583,7 +2596,10 @@ except BaseException:
   }
 
   async runWestBuild(options: BuildOptions): Promise<BuildArtifactResult> {
-    return this.arbiter.withFirmware(() => this.buildExclusive(options));
+    if (this.running) throw Error('终端正在执行命令，重复请求未排队。');
+    this.running = true;
+    try { return await this.arbiter.withFirmware(() => this.buildExclusive(options)); }
+    finally { this.running = false; }
   }
 
   private async buildExclusive(options: BuildOptions): Promise<BuildArtifactResult> {
