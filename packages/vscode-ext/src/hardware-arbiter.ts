@@ -147,6 +147,32 @@ export function classifyUsbError(error: unknown): UsbErrorClassification {
  */
 export class HardwareArbiter {
   private authMode: HardwareAuthMode = 'prompt';
+  private firmwareOwner?: symbol;
+  onFirmwareBusy?: (busy: boolean) => void;
+
+  get firmwareBusy(): boolean {
+    return !!this.firmwareOwner;
+  }
+
+  // All terminals, debug/trace launchers and the MCP bridge share this arbiter.
+  // Never queue a second operation that may erase hardware after the caller leaves.
+  async withFirmware<T>(work: (owner: symbol) => Promise<T>): Promise<T> {
+    if (this.firmwareOwner) throw Error('构建或烧录正在进行，重复请求未排队。');
+    const owner = this.firmwareOwner = Symbol();
+    try {
+      this.onFirmwareBusy?.(true);
+      const locks = globalThis.navigator?.locks;
+      if (!locks) return await work(owner);
+      return await locks.request('hajimi-firmware', { ifAvailable: true }, async (lock) => {
+        if (!lock) throw Error('其他窗口正在构建或烧录，重复请求未排队。');
+        return work(owner);
+      });
+    } finally {
+      this.firmwareOwner = undefined;
+      this.onFirmwareBusy?.(false);
+    }
+  }
+
   private activeFlash: ActiveFlash | null = null;
   private flashSequence = 0;
   private lastFlashId: number | null = null;
@@ -338,10 +364,13 @@ export class HardwareArbiter {
    * 3. loadElf(newElf, 'zephyr.elf')
    * 4. resumeHardwareProbe()
    */
-  async flashAtomic(params: FlashParams): Promise<FlashResult> {
+  async flashAtomic(params: FlashParams, owner?: symbol): Promise<FlashResult> {
     // Reserve before the first await, including while the safety dialog is open.
     // A timed-out client must never enqueue a second erase/reset.
-    if (this.activeFlash) {
+    if (!owner && !this.firmwareOwner) {
+      return this.withFirmware((token) => this.flashAtomic(params, token));
+    }
+    if (this.activeFlash || this.firmwareOwner !== owner) {
       return {
         success: false, board: params.board, runner: params.runner,
         bytesWritten: 0, verified: false, resetIssued: false, durationMs: 0,

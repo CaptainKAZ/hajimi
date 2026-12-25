@@ -99,6 +99,7 @@ export class BoardSdkWorker {
   private queue = Promise.resolve();
   private url = '';
 
+  private building = false;
   private abort?: (reason: string) => void;
 
   cancel(): boolean {
@@ -123,7 +124,9 @@ export class BoardSdkWorker {
     return job;
   }
 
-  build(url: string, project: BoardRequest): Promise<Result> {
+  build(url: string, project: BoardRequest, onLog?: (line: string) => void): Promise<Result> {
+    if (this.building) return Promise.reject(new Error('West 构建正在进行，重复请求未排队。'));
+    this.building = true;
     const job = this.queue.then(
       () =>
         new Promise<Result>((resolve, reject) => {
@@ -140,8 +143,11 @@ export class BoardSdkWorker {
             reject(new Error(message));
           };
           this.abort = fail;
-          worker.onmessage = ({ data }: MessageEvent<Result>) =>
-            data.error ? reject(new Error(data.error)) : resolve(data);
+          worker.onmessage = ({ data }: MessageEvent<Result | { progress: string }>) => {
+            if ('progress' in data) onLog?.(data.progress);
+            else if (data.error) reject(new Error(data.error));
+            else resolve(data);
+          };
           worker.onerror = (e) =>
             fail(e.message || 'Failed to load Board SDK Worker');
           worker.onmessageerror = () =>
@@ -149,7 +155,7 @@ export class BoardSdkWorker {
           worker.postMessage(starting ? { url, project } : project);
         }),
     );
-    const finished = () => { this.abort = undefined; };
+    const finished = () => { this.abort = undefined; this.building = false; };
     this.queue = job.then(finished, finished);
     return job;
   }

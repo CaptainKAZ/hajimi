@@ -21,7 +21,9 @@ export async function test() {
   };
   async function run(tag, mode) {
     const r = await new Promise((ok, no) => {
-      worker.onmessage = (e) => ok(e.data);
+      worker.onmessage = ({ data }) => {
+        if (!('progress' in data)) ok(data);
+      };
       worker.onerror = (e) => no(Error(e.message));
       worker.postMessage(project);
     });

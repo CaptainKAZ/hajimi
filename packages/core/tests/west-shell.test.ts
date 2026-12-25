@@ -221,6 +221,49 @@ test('MamboJustBashFs: 文本/二进制零拷贝读写与目录/stat/cp/mv/rm', 
   await assert.rejects(() => bfs.mkdir('/build/zephyr'), /EEXIST/);
 });
 
+test('firmware sequence excludes duplicate commands, other terminals and direct flash through completion', async () => {
+  const { terminal, fs, arbiter } = createFixture();
+  const peer = new MamboWestTerminal({} as never, fs, arbiter, () => undefined,
+    () => ({ app: 'template', board: 'robomaster_board_c', runner: 'stlink' }));
+  const events: boolean[] = [];
+  arbiter.onFirmwareBusy = (busy) => events.push(busy);
+  await terminal.firmwareSequence(async () => {
+    for (const cmd of ['west build template', 'west clean', 'west flash']) {
+      const blocked = await peer.runCommand(cmd, false);
+      assert.notEqual(blocked.exitCode, 0);
+      assert.match(blocked.output, /未排队/);
+    }
+    await assert.rejects(terminal.firmwareSequence(async () => {}), /未排队/);
+    const result = await arbiter.flashAtomic({ board: 'robomaster_board_c', runner: 'stlink', initiator: 'agent' });
+    assert.equal(result.success, false);
+    assert.match(result.message, /未排队/);
+  });
+  await assert.rejects(terminal.firmwareSequence(async () => { throw Error('cancel'); }), /cancel/);
+  assert.deepEqual(events, [true, false, true, false]);
+  assert.equal((await peer.runCommand('west clean', false)).exitCode, 0);
+});
+
+test('west build routes complete progress through bash redirection, errors and pipes', async () => {
+  let fail = false;
+  const { terminal, fs } = createFixture({
+    async buildFirmware(options: { onLog: (s: string) => void }) {
+      options.onLog('[1/2] Building main.c');
+      options.onLog('[2/2] Linking zephyr.elf');
+      return { success: !fail, app: 'template', board: 'robomaster_board_c', durationMs: 2,
+        diagnostics: [], stdout: fail ? 'compiler-error' : 'done' };
+    },
+  });
+  const result = await terminal.runCommand('west build -v template > compile.log 2>&1', false);
+  assert.equal(result.exitCode, 0);
+  assert.doesNotMatch(result.output, /Building/);
+  assert.match((await terminal.runCommand('cat compile.log', false)).output, /Building main.c[\s\S]*Linking zephyr.elf[\s\S]*SUCCESS/);
+  assert.equal((await terminal.runCommand('west build template | grep Building', false)).output.trim(), '[1/2] Building main.c');
+  fail = true;
+  const error = await terminal.runCommand('west build -v template >> compile.log 2>&1', false);
+  assert.notEqual(error.exitCode, 0);
+  assert.match((await terminal.runCommand('cat compile.log', false)).output, /SUCCESS[\s\S]*compiler-error/);
+});
+
 test('just-bash: 真管道、重定向、控制流、git log、west boards/clean 与 help', async () => {
   const { fs, terminal } = createFixture({ listBuildBoards: async () => ({ robomaster_board_c: "f4", robomaster_board_a: "f4", dm_mc02: "h7", nucleo_f401re: "f4" }) });
   await fs.writeTextFile('template/src/main.c', '// SPDX-License-Identifier: Apache-2.0\nint main(void) {\n  int motor_a = 1;\n  int motor_b = 2;\n  return motor_a + motor_b;\n}\n');
@@ -748,7 +791,7 @@ test('west build (--opt / --opt-all / -Os)、west flash (--speed / --no-verify /
   const mockBin = new Uint8Array([0x00, 0x00, 0x02, 0x20, 0x01, 0x01, 0x00, 0x08]);
   const mockElf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
 
-  const { fs, terminal } = createFixture({
+  const { fs, terminal, arbiter } = createFixture({
     async buildFirmware(opts: Record<string, unknown>) {
       buildCalls.push(opts);
       return {
@@ -815,6 +858,19 @@ test('west build (--opt / --opt-all / -Os)、west flash (--speed / --no-verify /
   const fBad = await terminal.runCommand('west flash --speed badfreq', false);
   assert.equal(fBad.exitCode, 1);
   assert.ok(fBad.output.includes('无效的 SWD 频率参数'));
+
+  const transitions: boolean[] = [];
+  arbiter.onFirmwareBusy = (active) => transitions.push(active);
+  const chain = terminal.runCommand('west build template && west flash', false);
+  assert.notEqual((await terminal.runCommand('echo competing', false)).exitCode, 0);
+  assert.equal((await chain).exitCode, 0);
+  assert.equal(flashCalls.length, 2);
+  assert.deepEqual(transitions, [true, false]);
+  assert.notEqual((await terminal.runCommand('west build --opt O9 template && west flash', false)).exitCode, 0);
+  assert.equal(flashCalls.length, 2);
+  const plain = terminal.runCommand('echo first', false);
+  assert.notEqual((await terminal.runCommand('echo second', false)).exitCode, 0);
+  assert.equal((await plain).exitCode, 0);
 
   // 3. west fault-dump --speed 480k 透传
   const fdRes = await terminal.runCommand('west fault-dump -r cmsis-dap --speed 480k', false);

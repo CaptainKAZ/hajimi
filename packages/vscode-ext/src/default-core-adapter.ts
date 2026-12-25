@@ -1414,6 +1414,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       if (!hasWasmJspi() || typeof Worker === 'undefined') {
         throw Error('Python West 需要支持 WebAssembly JSPI 和 Worker 的浏览器');
       }
+      options.onLog?.('[sdk] 正在检查构建资源…');
       const assets = (await this.getAssetsManifest())?.fileHashes;
       if (!assets?.['west-wasm/ide-worker.js']) {
         this.assetsManifestPromise = undefined;
@@ -1437,7 +1438,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         options.onLog?.('[sdk] Python West / CMake / Ninja Wasm · ' + options.board);
         const built = await this.boardWorker.build(
           joinUrl(this.assetsBaseUrl, 'west-wasm/ide-worker.js'),
-          request
+          request,
+          (line) => options.onLog?.('[' + ((Date.now() - startMs) / 1000).toFixed(1) + 's] ' + line)
         );
         const commands = built.outputs['build/compile_commands.json'];
         const entries: Array<{ file: string }> = commands ? JSON.parse(textDecoder.decode(commands)) : [];
@@ -1480,8 +1482,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
             );
           })
         );
-        if (options.verbose && built.outputs['build/build.log'] && built.compiled) {
-          options.onLog?.(textDecoder.decode(built.outputs['build/build.log']));
+        if (built.mode === 'unchanged' || built.mode === 'prewarmed') {
+          options.onLog?.('ninja: no work to do.');
         }
         const stdout =
           '[sdk] ' +
