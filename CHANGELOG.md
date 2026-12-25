@@ -1,5 +1,12 @@
 # Changelog
 
+## [2.0.1](https://github.com/CaptainKAZ/hajimi/compare/v2.0.0...v2.0.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* 互斥执行构建与烧录并实时输出可重定向的 Ninja 日志 ([#60](https://github.com/CaptainKAZ/hajimi/issues/60)) ([8ab380b](https://github.com/CaptainKAZ/hajimi/commit/8ab380b76a5452acda93a3380c14969a4cb617c5))
+
 ## [2.0.0](https://github.com/CaptainKAZ/hajimi/compare/v1.1.0...v2.0.0) (2026-12-25)
 
 
