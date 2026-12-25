@@ -136,6 +136,8 @@ sequenceDiagram
 
 ## 2. 使用方式
 
+Alpha 预览支持[独立浏览器构建 SDK](../sdk/wasm/README.md)。在支持 JSPI 且已装载 SDK 的浏览器中，标准工程可使用 `west build -b robomaster_board_c demo` 和 `west build --sysbuild -b robomaster_board_c demo`。双镜像示例使用两个普通 Zephyr 应用，尚未验收 MCUboot。生产页面不自动启用此路径。
+
 ### 典型角色用户旅程
 
 ```mermaid

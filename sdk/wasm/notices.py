@@ -21,5 +21,5 @@ with ZipFile(Path(sys.argv[1]) / 'notices.zip', 'w', ZIP_DEFLATED) as archive:
 https://github.com/zephyrproject-rtos/sdk-ng/tree/v0.17.0
 https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-29
 https://github.com/pyodide/pyodide/releases/tag/0.26.4
-https://github.com/CaptainKAZ/hajimi/tree/codex/west-wasm-runtime/experiments/west-wasm
+https://github.com/CaptainKAZ/hajimi/tree/main/sdk/wasm
 """)

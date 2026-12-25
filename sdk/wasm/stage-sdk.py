@@ -7,9 +7,8 @@ import sys
 
 source = Path(__file__).resolve().parent
 assets = Path(sys.argv[1]) / "west-wasm"
-scripts = """args.js arm.js board-c.js bootstrap.js compile-files.js compile-worker.js hot-objects.js ide-worker.js
-ninja.js process-child.js process-host.js python-session.js west-entry.js""".split()
-runtime = """llvm.js llvm.wasm.gz ninja.wasm cm.mjs cm.wasm modules.json boards.json
+scripts = sorted((source / "runtime").glob("*.js"))
+runtime = """llvm.js llvm.wasm.gz ninja.wasm cm.mjs cm.wasm module-paths.json modules.json boards.json
 west.zip wasi.js py/pyodide.mjs py/pyodide.asm.js py/pyodide.asm.wasm
 py/python_stdlib.zip py/pyodide-lock.json
 py/PyYAML-6.0.1-cp312-cp312-pyodide_2024_0_wasm32.whl""".split()
@@ -23,7 +22,7 @@ assets.mkdir(parents=True, exist_ok=False)
 for name in runtime:
     copyfile(www / name, assets / name)
 for name in scripts:
-    copyfile(source / name, assets / name)
+    copyfile(name, assets / name.name)
 for name in bundles:
     (assets / (name + ".gz")).write_bytes(
         gzip.compress((www / name).read_bytes(), compresslevel=6, mtime=0)

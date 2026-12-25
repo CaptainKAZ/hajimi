@@ -22,6 +22,7 @@ export async function test() {
     ['DEF', 'incremental'],
     ['DEF', 'unchanged'],
   ]) {
+    outputs.clear();
     files.set(
       'demo/src/main.c',
       '#include <stdio.h>\nint main(void){puts("BOARD-' + v + '");return 0;}\n',
@@ -39,6 +40,7 @@ export async function test() {
     if (
       !new TextDecoder().decode(r.binBytes).includes('BOARD-' + v) ||
       !outputs.get('/mambo/build/compile_commands.json')?.length ||
+      !new TextDecoder().decode(outputs.get('/mambo/build/zephyr/zephyr.elf')).startsWith('\x7fELF') ||
       !outputs.get('/mambo/build/zephyr/zephyr.map')?.length
     )
       throw Error('invalid ' + Array.from(outputs.keys()));

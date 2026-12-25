@@ -4,7 +4,7 @@
 
 ## Linux x86-64 / WSL2 复现
 
-在仓库根目录运行 `bash experiments/west-wasm/build-process.sh`。用以下环境变量指向现有工具，路径使用绝对路径。
+在仓库根目录运行 `bash sdk/wasm/build-process.sh`。用以下环境变量指向现有工具，路径使用绝对路径。
 
 - `ZEPHYR_BASE` 指向 Zephyr 源码根目录，开发时验证的版本为 4.4.99。需要 scripts/west-commands.yml 和 Nucleo F401RE 板卡定义。
 - `WASI_SDK_PATH` 指向 WASI SDK 29.0。它负责把 Ninja 编为 Wasm。
@@ -22,7 +22,7 @@
 
 ## Board C 配置和全编实验
 
-在上述脚本产出的实验目录里运行。需要同一工作区的 Zephyr、Mambo 和七个模块，设置 SRC 为本目录的绝对路径。仅对可信本地源码运行。
+在上述脚本产出的实验目录里运行。需要同一工作区的 Zephyr、Mambo、West 导入的模块和 Picolibc，以及 Python west==1.5.0，设置 SRC 为仓库中 sdk/wasm 的绝对路径。仅对可信本地源码运行。
 
 ```bash
 # CLANG_RESOURCE_DIR 指向匹配 LLVM 21 的资源目录，需要包含 include/stddef.h。
@@ -32,17 +32,17 @@ export CLANG_RESOURCE_DIR
 # 打包器核对 SHA-256。仅打包运行库，浏览器运行时不调用此编译器。
 ARM_LIBGCC=$(arm-zephyr-eabi-gcc -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -print-libgcc-file-name)
 export ARM_LIBGCC
-cp "$SRC"/*.js www/
+cp "$SRC"/runtime/*.js "$SRC"/tests/*.js www/
 python3 "$SRC/pack-board-c.py"
 # 选择 board-c 仅检查图和两个对象，或 board-full 完整执行默认目标。
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full plain
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" worker board-full plain
 # 用 4 路 Ninja 调度完整构建。切换版本后需重新构建 ninja.wasm。
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-4 plain
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" worker board-full-4 plain
 # 8 路和 16 路版本需要更多可用内存。
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-8 plain
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-16 plain
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" worker board-full-8 plain
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" worker board-full-16 plain
 # 八路连续三轮，每次启动新的 Chromium 并比较日志和 BIN 摘要。
-"$BROWSER_PYTHON" -u "$SRC/bench-browser.py"
+"$BROWSER_PYTHON" -u "$SRC/bench/bench-browser.py"
 ```
 
 此探针直接进入 CMake，使用固定的 Pyodide 解释器属性和定制的 Clang 工具链。它会加载 hello_world 的 CMakeLists，检查 DTS、Kconfig 产物和 Ninja 图。试编译中 Ninja 通过 Clang 的 `-###` 获取单个链接命令，再将展开后的参数传给 ld.lld。此项需要额外源码和头文件，不包含在默认回归中。
@@ -56,8 +56,8 @@ python3 "$SRC/pack-board-c.py"
 在上述实验目录运行，使用最新的 JS 和工具包。导出用例在当前目录创建 `firmware`，已有同名目录时拒绝覆盖。请先保存之前的输出。需要支持 Uint8Array.toBase64 的 Chromium。仿真脚本另需 GNU readelf 和 [Renode](https://renode.readthedocs.io/en/latest/basic/running.html)，可通过 RENODE 指定可执行文件路径。
 
 ```bash
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board-full-8-export plain
-python3 "$SRC/boot-elf.py"
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" worker board-full-8-export plain
+python3 "$SRC/bench/boot-elf.py"
 ```
 
 浏览器直接导出 `zephyr.elf`、`zephyr.bin`、`zephyr.hex` 和 `zephyr.stat`。只有仿真步骤使用 Renode。实测 Renode 1.16.0 的 STM32F4 模型从 ELF 初始化向量表，PC 为 `0x080013ed`，SP 为 `0x20002ca8`。测试通过 ELF 符号定位 main、z_arm_fault 和 z_fatal_error，运行 6 秒模拟时间，覆盖板级初始化休眠。要求命中 main、没有命中这两个异常入口，并且 USART1 同时输出 Zephyr 启动横幅与 `Hello World! robomaster_board_c/stm32f407xx`。日志保存在 `firmware/renode.log` 和 `firmware/usart1.log`。
@@ -78,7 +78,7 @@ Renode 首次加载平台时可能下载 SVD。通用模型的 SysTick 频率与
 
 ## 八核原生基准
 
-在已配置 west 的 Linux 工作区运行 `bash experiments/west-wasm/bench-native.sh`。设置绝对路径 ZEPHYR_BASE 和 CROSS_COMPILE，后者为包含末尾连字符的 ARM GCC 前缀。zephyr、mambo 和 modules 需为同级目录。脚本用 taskset 每个物理核选一个线程，限制 Ninja 为 8 路，禁用 ccache。每次使用新构建目录，不清系统文件缓存，计时从 west build 到命令退出，随后验证 ARM ELF 和非空 BIN。
+在已配置 west 的 Linux 工作区运行 `bash sdk/wasm/bench/bench-native.sh`。设置绝对路径 ZEPHYR_BASE 和 CROSS_COMPILE，后者为包含末尾连字符的 ARM GCC 前缀。zephyr、mambo 和 modules 需为同级目录。脚本用 taskset 每个物理核选一个线程，限制 Ninja 为 8 路，禁用 ccache。每次使用新构建目录，不清系统文件缓存，计时从 west build 到命令退出，随后验证 ARM ELF 和非空 BIN。
 
 WSL2，Ryzen 7 9800X3D，Zephyr 4.4.99，GCC 12.2.0，Board C。以下单位均为秒。
 
@@ -127,8 +127,8 @@ Board C 的 hello_world 目标为浏览器 **冷构建中位数低于 40 秒**�
 
 ```bash
 python3 "$SRC/pack-family.py"
-"$BROWSER_PYTHON" -u "$SRC/browser.py" worker board/dm_mc02 plain
-"$BROWSER_PYTHON" -u "$SRC/browser.py" hot-test plain
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" worker board/dm_mc02 plain
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" hot-test plain
 # ASSETS 是传给 build_gh_pages.mjs 的资产根目录。west-wasm 子目录应不存在。
 python3 "$SRC/stage-sdk.py" "$ASSETS"
 ```
@@ -160,10 +160,10 @@ hashes = {str(p.relative_to(root)): {"sha256": hashlib.sha256(p.read_bytes()).he
 (root / "assets-manifest.json").write_text(json.dumps({"fileHashes": hashes}))
 PY
 for board in robomaster_board_c robomaster_board_a dm_mc02; do
-  "$BROWSER_PYTHON" -u "$SRC/browser.py" adapter-test "$board"
+  "$BROWSER_PYTHON" -u "$SRC/tests/browser.py" adapter-test "$board"
 done
-"$BROWSER_PYTHON" -u "$SRC/browser.py" python-overlay-test
-"$BROWSER_PYTHON" -u "$SRC/browser.py" sysbuild-test
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" python-overlay-test
+"$BROWSER_PYTHON" -u "$SRC/tests/browser.py" sysbuild-test
 ```
 
 ### Python West 与 sysbuild
@@ -175,7 +175,3 @@ sysbuild-test.js 演示用 sysbuild.cmake 声明第二个 Zephyr 应用。顶层
 配置时子工程需显式传入 Zephyr_DIR、Ninja 和 gen_kobject_list.py。复用 Python 时，每次 Kconfig 调用都重新加载绑定当前 EDT 的 kconfigfunctions。各镜像保留独立 Ninja 日志。编译池用 Blob 保存只读目录快照，按需读取，随后产生的文件单独同步。CMake Wasm 模块在 Worker 内复用，每次启动使用独立实例。依赖文件转换、版本头与复制命令只挂载所需文件，仍然执行中断表和初始化优先级检查。
 
 通过 getSdkOverridesMap() 修改 zephyr/scripts/west_commands/build.py 会改变配置参数。python-overlay-test.js 先修改真实命令脚本，让测试工程收到额外的 CMake 参数，再用独立的 DTS 生成器异常验证重新配置。两次均要求构建失败且不写固件。west 核心包来自 west.zip，更新包本身需要重新打包。
-
-### Alpha 发布
-
-使用现有 Deploy HAJIMI Web IDE 工作流，从 main 调度，channel 选 alpha，source_ref 选待验证的 PR 提交。该渠道与 beta 共用 /preview/。只有 alpha 在缺少 west-wasm 目录时自动执行 alpha.sh，从 upstream-pins.json 中的 Mambo 提交读取 Zephyr 版本，再按 Zephyr 清单下载七个模块，校验工具归档并构建浏览器 SDK。可在干净 Linux 环境先手动运行 `bash experiments/west-wasm/alpha.sh "$ASSETS"`，需要空的目标子目录和数 GiB 临时空间。首次准备工具和下载资产耗时单列。对比编译时间时请使用相同工作区、相同小工程、空构建目录与相同版本的工具链。

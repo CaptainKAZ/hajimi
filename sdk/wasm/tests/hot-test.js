@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 export async function test() {
+  const staged = location.search === '?staged';
+  const url = staged ? './assets/west-wasm/ide-worker.js' : './ide-worker.js';
   const open = () =>
-    new Worker(new URL('./ide-worker.js', import.meta.url), { type: 'module' });
+    new Worker(new URL(url, import.meta.url), { type: 'module' });
   let worker = open();
   const project = {
     board: 'robomaster_board_c',
     app: 'sample',
     family: true,
+    compressed: staged,
     revision: 'test-v1',
     files: {
       'CMakeLists.txt':

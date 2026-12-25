@@ -6,7 +6,7 @@ sha256sum -c <<< "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df28
 tar xf ninja.tar.gz
 cd ninja-1.12.1
 mkdir -p obj
-cp "$SRC/subprocess-wasi.cc" src/
+cp "$SRC/patches/subprocess-wasi.cc" src/
 sed -i '/struct sigaction old_/d;/sigset_t old_mask_/d' src/subprocess.h
 sed -i '/#include <termios.h>/d;109,112d' src/line_printer.cc
 sed -i 's/getloadavg(loadavg, 3)/(-1)/' src/util.cc

@@ -2382,7 +2382,7 @@ function main() {
   // The trusted publisher selects the channel. Never add the experimental
   // toolchain to production or beta automatically.
   if (process.env.CHANNEL === 'alpha' && !fs.existsSync(path.join(assetsDir, 'west-wasm'))) {
-    const prepare = fileURLToPath(new URL('../experiments/west-wasm/alpha.sh', import.meta.url));
+    const prepare = fileURLToPath(new URL('../sdk/wasm/build.sh', import.meta.url));
     execFileSync('bash', [prepare, assetsDir], { stdio: 'inherit' });
   }
   copyAssetsTree(assetsDir, outAssetsDir);

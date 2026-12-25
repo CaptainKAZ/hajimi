@@ -8,7 +8,8 @@ work=$(mktemp -d)
 cd "$work"
 python3 -m venv venv
 source venv/bin/activate
-python3 -m pip install --disable-pip-version-check PyYAML==6.0.2 cmake==3.31.6 ninja==1.11.1.3
+python3 -m pip install --disable-pip-version-check west==1.5.0 PyYAML==6.0.2 cmake==3.31.6 ninja==1.11.1.3
+PYTHONPATH="$src" python3 "$src/tests/test_projects.py"
 python3 "$src/fetch-sources.py"
 export ZEPHYR_BASE="$PWD/workspace/zephyr"
 curl -fsSL --retry 3 https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-29/wasi-sdk-29.0-x86_64-linux.tar.gz -o wasi.tgz

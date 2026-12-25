@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { boardRequest } from '../src/board-sdk-worker.ts';
-import { hotObjects } from '../../../experiments/west-wasm/hot-objects.js';
+import { hotObjects } from '../../../sdk/wasm/runtime/hot-objects.js';
 
 test('Board SDK normalizes overlay aliases without editing application inputs', () => {
   const app = { 'CMakeLists.txt': 'project(test)' };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict';
-import { splitArgs, splitCommands } from './args.js';
+import { splitArgs, splitCommands } from '../runtime/args.js';
 
 const [report, next] = splitCommands(
   '/usr/bin/llvm-readelf -e a.elf > a.stat && next',

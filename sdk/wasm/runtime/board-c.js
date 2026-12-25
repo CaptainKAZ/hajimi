@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import modulePaths from './module-paths.json' with { type: 'json' };
 import {
   cmake,
   cmakeModules,
@@ -30,7 +31,7 @@ function toolchainFlags(project) {
     ...(project.flags ?? []),
     '-DGEN_KOBJECT_LIST=/work/zephyr/scripts/build/gen_kobject_list.py',
     '-DZEPHYR_TOOLCHAIN_VARIANT=hajimi',
-    '-DZEPHYR_MODULES=/work/modules/hal/cmsis;/work/modules/hal/cmsis_6;/work/modules/lib/cmsis-dsp;/work/modules/hal/st;/work/modules/hal/stm32;/work/modules/debug/segger;/work/modules/lib/picolibc',
+    '-DZEPHYR_MODULES=' + modulePaths.map((p) => '/work/' + p).join(';'),
     '-DEXTRA_ZEPHYR_MODULES=/work/mambo',
     '-DDTS_ROOT=/work/hal',
     '-DBOARD_ROOT=/work/mambo',

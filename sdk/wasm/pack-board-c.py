@@ -1,15 +1,17 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Optional Board C configure probe. Run inside the prepared experiment directory."""
+"""Package the shared Zephyr inputs and the West-selected modules."""
 import base64
 import hashlib
 import json
 import os
 from pathlib import Path
 from zipfile import ZipFile
+from projects import projects
 
-zephyr = Path(os.environ["ZEPHYR_BASE"]).resolve()
+zephyr = Path(os.environ["ZEPHYR_BASE"]).absolute()
 ws = zephyr.parent
-modules = "hal/cmsis hal/cmsis_6 lib/cmsis-dsp hal/st hal/stm32 debug/segger lib/picolibc".split()
+modules = [p.path for p in projects(ws)]
+Path("www/module-paths.json").write_text(json.dumps(modules))
 with ZipFile("www/west.zip") as archive:
     files = {"/work/" + key: archive.read(key).decode()
              for key in [".west/config", "project/west.yml"]}
@@ -24,13 +26,20 @@ def collect(root, prefix, paths):
                 content = {"base64": base64.b64encode(raw).decode()}
             files["/work/" + prefix + "/" + path.relative_to(root).as_posix()] = content
 
-for name in ["zephyr", "mambo", *("modules/" + m for m in modules)]:
+for name in ["zephyr", "mambo", *modules]:
     root = ws / name
     if not root.is_dir():
         raise FileNotFoundError(root)
     collect(root, name, (f for f in root.rglob("*") if
             f.name.startswith("Kconfig") or f.name.endswith(("defconfig", ".cmake"))
             or f.name in {"module.yml", "CMakeLists.txt", "soc.yml", "archs.yml"}))
+
+# Include bootloader sources, excluding keys, binaries and examples.
+for name in modules:
+    if name.startswith("bootloader/"):
+        root = ws / name
+        collect(root, name, (f for f in (root / "boot").rglob("*")
+                if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in", ".conf", ".overlay"}))
 
 for folder in ["cmake", "share", "scripts", "dts", "include", "misc/generated",
                "samples/hello_world", "snippets", "boards/shields"]:

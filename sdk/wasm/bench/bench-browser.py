@@ -11,7 +11,7 @@ from pathlib import Path
 
 
 def main():
-    runner = Path(__file__).with_name("browser.py")
+    runner = Path(__file__).resolve().parents[1] / "tests/browser.py"
     logs = Path(tempfile.mkdtemp(prefix="browser-", dir="."))
     print(f"Logs in {logs}", flush=True)
     baseline = None

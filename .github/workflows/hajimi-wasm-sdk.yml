@@ -1,0 +1,115 @@
+# SPDX-License-Identifier: Apache-2.0
+name: HAJIMI Wasm SDK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'sdk/wasm/**'
+      - '.github/workflows/hajimi-wasm-sdk.yml'
+      - 'upstream-pins.json'
+      - 'packages/core/src/wasi-llvm-app.ts'
+      - 'packages/core/src/types.ts'
+      - 'packages/vscode-ext/src/board-sdk-worker.ts'
+      - 'packages/vscode-ext/src/default-core-adapter.ts'
+      - 'packages/vscode-ext/src/west-terminal.ts'
+      - 'scripts/build_gh_pages.mjs'
+  push:
+    branches: [main]
+    paths:
+      - 'sdk/wasm/**'
+      - '.github/workflows/hajimi-wasm-sdk.yml'
+      - 'upstream-pins.json'
+      - 'packages/core/src/wasi-llvm-app.ts'
+      - 'packages/core/src/types.ts'
+      - 'LICENSE'
+  schedule:
+    - cron: '37 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wasm-sdk-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 100
+    outputs:
+      version: ${{ steps.id.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: id
+        run: echo "version=$(python3 sdk/wasm/version.py)" >> "$GITHUB_OUTPUT"
+      - name: Build patched CMake, Ninja and West SDK
+        run: |
+          bash sdk/wasm/build.sh "$RUNNER_TEMP/assets"
+          bash sdk/wasm/package.sh "$RUNNER_TEMP/assets" "$RUNNER_TEMP/dist"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hajimi-wasm-sdk
+          path: ${{ runner.temp }}/dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  regression:
+    name: Chromium West, Ninja and sysbuild
+    needs: build
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          name: hajimi-wasm-sdk
+          path: ${{ runner.temp }}/dist
+      - name: Verify package and install test tools
+        run: |
+          bash sdk/wasm/install.sh "$RUNNER_TEMP/dist" "$RUNNER_TEMP/assets"
+          npm ci
+          npm run build:core
+          python3 -m venv "$RUNNER_TEMP/browser"
+          source "$RUNNER_TEMP/browser/bin/activate"
+          pip install playwright==1.58.0
+          python -m playwright install --with-deps chromium
+      - name: Compile three boards, modify West, rebuild a second image and restore caches
+        run: |
+          source "$RUNNER_TEMP/browser/bin/activate"
+          bash sdk/wasm/tests/check.sh "$RUNNER_TEMP/assets/west-wasm" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: [build, regression]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: hajimi-wasm-sdk
+      - name: Publish tested SDK once per input version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            echo "Already published $VERSION"
+            exit 0
+          fi
+          gh release create "$VERSION" --target "$GITHUB_SHA" --prerelease \
+            --title "$VERSION" --notes "Browser SDK built and tested at $GITHUB_SHA" \
+            hajimi-wasm-sdk.tar.gz SHA256SUMS.txt
