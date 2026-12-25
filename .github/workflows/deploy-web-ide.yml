@@ -5,17 +5,6 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-    inputs:
-      channel:
-        description: '发布渠道（alpha / beta 共享 /preview/，production 更新正式站）'
-        type: choice
-        required: true
-        default: production
-        options: [alpha, beta, production]
-      source_ref:
-        description: '预览使用本仓库的受信任分支、标签或提交，正式发布请留空。'
-        type: string
-        required: false
 
 permissions:
   contents: read
@@ -25,7 +14,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CHANNEL: ${{ inputs.channel || 'production' }}
   WASM_RELEASE_TAG: wasm-toolchain-v1
   SDK_RELEASE_TAG: web-sdk-latest
   VSIX_RELEASE_TAG: vscode-ext-latest
@@ -46,27 +34,16 @@ jobs:
       vscode_web_sha256: ${{ steps.pins.outputs.vscode_web_sha256 }}
     steps:
       - name: Resolve release source
-        id: target
-        env:
-          SOURCE_REF: ${{ inputs.source_ref }}
         run: |
           if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "::error::Run the workflow on main and choose the preview source with source_ref."
+            echo "::error::Production deploys only from main."
             exit 1
           fi
-          if [[ "$CHANNEL" == production ]]; then
-            [[ -z "$SOURCE_REF" ]] || { echo "::error::Production uses main only"; exit 1; }
-            SOURCE_REF="$GITHUB_SHA"
-          else
-            SOURCE_REF="${SOURCE_REF:-main}"
-            git check-ref-format "refs/heads/$SOURCE_REF"
-          fi
-          echo "ref=$SOURCE_REF" >> "$GITHUB_OUTPUT"
 
       - name: Checkout HAJIMI repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ steps.target.outputs.ref }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Pin resolved source for the build
@@ -218,13 +195,11 @@ jobs:
               --dir "$RUNNER_TEMP/sdk-tarballs" --pattern "sdk-*.tar.gz" --pattern SHA256SUMS.txt
             (cd "$RUNNER_TEMP/sdk-tarballs" && grep '  sdk-.*\.tar\.gz$' SHA256SUMS.txt | sha256sum -c -)
             for tb in "$RUNNER_TEMP/sdk-tarballs"/sdk-*.tar.gz; do
-              # SystemView now builds from source. Share the standard editor index.
-              [[ "$tb" == *-tracing.tar.gz ]] && continue
               tar --exclude='*prewarmed-objs*' --exclude='*isa-runtime*' -xzf "$tb" -C "$RUNNER_TEMP/assets/sdk"
             done
           fi
 
-      - name: Reuse the matching tested West SDK on every channel
+      - name: Reuse the matching tested West SDK
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -275,7 +250,7 @@ jobs:
       id-token: write
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}${{ steps.compose.outputs.suffix }}
+      url: ${{ steps.deployment.outputs.page_url }}
     env:
       SOURCE_SHA: ${{ needs.check-releases.outputs.source_sha }}
     steps:
@@ -293,53 +268,25 @@ jobs:
           name: web-build
           path: ${{ runner.temp }}/vsix-out
 
-      - name: Keep the other channel unchanged
-        id: compose
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Prepare production site
         run: |
           set -euo pipefail
           site="$RUNNER_TEMP/pages-dist"
           mkdir -p "$site"
-          unpack() {
-            mkdir -p "$2"
-            tar -xzf "$1" --no-same-owner -C "$2"
-            test -f "$2/index.html" && test -f "$2/assets-manifest.json"
-            test ! -e "$2/preview"
-            if find "$2" -type l -print -quit | grep -q .; then exit 1; fi
-          }
-          if [[ "$CHANNEL" == production ]]; then
-            target="$site"
-            slot=production
-          else
-            target="$site/preview"
-            slot=preview
-            echo "suffix=preview/" >> "$GITHUB_OUTPUT"
-            gh release download "$VSIX_RELEASE_TAG" --pattern production.tar.gz --dir "$RUNNER_TEMP"
-            unpack "$RUNNER_TEMP/production.tar.gz" "$site"
-            jq -e '.channel == "production"' "$site/channel.json"
-          fi
-          unpack "$RUNNER_TEMP/vsix-out/site.tar.gz" "$target"
-          node scripts/prepare_web_channel.mjs "$target" "$CHANNEL" "$SOURCE_SHA"
-          tar -C "$target" -czf "$RUNNER_TEMP/$slot.tar.gz" .
-          if [[ "$CHANNEL" == production ]]; then
-            preview=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
-            --jq '.[] | select(.prerelease and (.draft | not) and (.tag_name | test("^web-ide-(alpha|beta)-[0-9]+-[0-9]+$"))) | [.published_at,.tag_name] | @tsv' \
-            | sort -r | sed -n '1p' | cut -f2)
-            if [[ -n "$preview" ]]; then
-              gh release download "$preview" --pattern preview.tar.gz --dir "$RUNNER_TEMP"
-              unpack "$RUNNER_TEMP/preview.tar.gz" "$site/preview"
-              jq -e '.channel == "alpha" or .channel == "beta"' "$site/preview/channel.json"
-            fi
-          fi
+          tar -xzf "$RUNNER_TEMP/vsix-out/site.tar.gz" --no-same-owner -C "$site"
+          test -f "$site/index.html" && test -f "$site/assets-manifest.json"
+          test ! -e "$site/preview"
+          if find "$site" -type l -print -quit | grep -q .; then exit 1; fi
+          node scripts/prepare_web_channel.mjs "$site" production "$SOURCE_SHA"
+          tar -C "$site" -czf "$RUNNER_TEMP/production.tar.gz" .
           bytes=$(du -sb "$site" | cut -f1)
-          echo "Combined production and preview size: $bytes bytes"
+          echo "Production size: $bytes bytes"
           if (( bytes >= 1000000000 )); then
             du -sb "$site"/* | sort -rn
-            echo "::error::Combined Pages site exceeds the 1,000,000,000 byte budget"
+            echo "::error::Pages site exceeds the 1,000,000,000 byte budget"
             exit 1
           fi
-          echo "Selected build: $CHANNEL / $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Selected build: production / $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
@@ -356,7 +303,6 @@ jobs:
         uses: actions/deploy-pages@v4
 
       - name: Sync vscode-ext-latest tag to current commit
-        if: env.CHANNEL == 'production'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -364,7 +310,6 @@ jobs:
             -f sha="${SOURCE_SHA}" -F force=true || true
 
       - name: Publish vscode-ext-latest VSIX & CLI release
-        if: env.CHANNEL == 'production'
         uses: softprops/action-gh-release@v2
         with:
           make_latest: false
@@ -396,15 +341,3 @@ jobs:
             ${{ runner.temp }}/vsix-out/SHA256SUMS.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Archive the preview as a prerelease
-        if: env.CHANNEL != 'production'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SITE: ${{ steps.deployment.outputs.page_url }}
-        run: |
-          gh release create "web-ide-$CHANNEL-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" \
-            --target "$SOURCE_SHA" --prerelease --latest=false \
-            --title "HAJIMI Web IDE ${CHANNEL^^} · ${SOURCE_SHA:0:8}" \
-            --notes "Source: $SOURCE_SHA. Shared Alpha/Beta preview: ${SITE}preview/" \
-            "$RUNNER_TEMP/preview.tar.gz" "$RUNNER_TEMP"/vsix-out/{*.vsix,hajimi-cli.tgz,SHA256SUMS.txt}
