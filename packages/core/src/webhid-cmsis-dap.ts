@@ -688,6 +688,9 @@ export class WebHidCmsisDapDriver {
     ]);
     await this.dapCommand(seq);
 
+    // SWD 线路复位后，先读 DPIDR 退出复位状态，再写同地址的 ABORT。
+    await this.dpRead(DP_IDCODE_CTRL);
+
     // 清除粘性错误并上电调试域 (CDBGPWRUPREQ | CSYSPWRUPREQ)
     await this.dpWrite(DP_IDCODE_CTRL, 0x1e);
     await this.dpWrite(DP_SELECT, 0x00);
