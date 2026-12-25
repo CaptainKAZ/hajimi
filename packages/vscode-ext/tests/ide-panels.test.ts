@@ -1415,3 +1415,66 @@ test('10. Pinout BGA 回归护栏: 内联脚本绝不含被模板字符串吞掉
   assert.equal(pinGroups.length, 201, 'UFBGA176+25 必须精确渲染出全部 201 颗焊球！');
   panelCtrl.dispose();
 });
+
+test('flashAtomic exposes live progress and rejects retries without queuing a second reset', async () => {
+  const started = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const lines: string[] = [];
+  let calls = 0;
+  const arbiter = new arbiterMod.HardwareArbiter(() => ({
+    flashFirmware: async opts => {
+      calls++;
+      opts.onProgress?.('50%');
+      started.resolve();
+      await finish.promise;
+      return { success: true, board: opts.board, runner: opts.runner, bytesWritten: 75316,
+        verified: true, resetIssued: true, durationMs: 253008, message: 'ok' };
+    },
+  }));
+  const request = {
+    board: 'robomaster_board_c', runner: 'cmsis-dap', initiator: 'user',
+    powerDisconnectedConfirmed: true, onProgress: (line: string) => lines.push(line),
+  } as const;
+  const first = arbiter.flashAtomic(request);
+  const duplicate = arbiter.flashAtomic(request);
+  await started.promise;
+  try {
+    const busy = await arbiter.getStatus();
+    assert.equal(busy.locked, true);
+    assert.equal(busy.activeFlash?.phase, 'flashing');
+    assert.equal(busy.activeFlash?.progress, '50%');
+    assert.equal(busy.activeFlash?.runner, 'cmsis-dap');
+    assert.equal(busy.lastFlash, null);
+    assert.deepEqual(lines, ['50%']);
+    assert.equal((await duplicate).success, false);
+    assert.equal((await arbiter.flashAtomic(request)).resetIssued, false);
+  } finally {
+    finish.resolve();
+  }
+  assert.equal((await first).success, true);
+  const done = await arbiter.getStatus();
+  assert.equal(calls, 1);
+  assert.equal(done.locked, false);
+  assert.equal(done.activeFlash, null);
+  assert.equal(done.lastFlashId, 1);
+  assert.equal(done.lastFlash?.verified, true);
+  assert.equal(done.lastFlash?.durationMs, 253008);
+});
+
+test('plotter setup failure releases flash reservation and permits a later request', async () => {
+  const arbiter = new arbiterMod.HardwareArbiter(() => undefined);
+  arbiter.ensurePlotterApi = async () => { throw new Error('plotter unavailable'); };
+  const request = { board: 'robomaster_board_c', runner: 'cmsis-dap',
+    initiator: 'user', powerDisconnectedConfirmed: true } as const;
+  assert.equal((await arbiter.flashAtomic(request)).success, false);
+  assert.equal(arbiter.isLocked(), false);
+  arbiter.ensurePlotterApi = async () => undefined;
+  await arbiter.flashAtomic(request);
+  assert.equal((await arbiter.getStatus()).lastFlashId, 2);
+});
+
+test('Access denied does not diagnose a missing driver from a single error', () => {
+  const error = arbiterMod.classifyUsbError(new Error('Access denied (insufficient permissions)'));
+  assert.match(error.headline, /占用/);
+  assert.match(error.suggestions.join(' '), /WebHID/);
+});

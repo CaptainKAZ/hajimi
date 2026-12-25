@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import { MAMBO_CLI_TOOLS } from '../../cli/src/tool-catalog.ts';
 
@@ -1250,7 +1250,7 @@ test('8. 工具描述 (#22) 与 ai-connect.txt 契约 (#12) 及 CLI 打包/SKILL
   assert.ok(fs.existsSync(cliDistTypes), 'packages/cli/dist/index.d.ts 必须存在');
   assert.ok(fs.existsSync(cliDistBin), 'packages/cli/dist/cli.js 必须存在');
 
-  const cliExports = (await import(cliDistIndex)) as {
+  const cliExports = (await import(pathToFileURL(cliDistIndex).href)) as {
     MamboStdioMcpServer: new (bridge: unknown) => { readSkillResource(): Promise<string> };
     MAMBO_CLI_TOOLS: readonly unknown[];
   };
@@ -1686,4 +1686,26 @@ test('14. 全部 Webview 在模拟 DOM 中运行无运行时异常，点击每�
       await win.happyDOM.close();
     }
   }
+});
+
+test('flash timeout is longer, explicit deadlines win, and timeouts never replay a write', async t => {
+  const { MamboWsBridge } = await import(pathToFileURL(path.join(ideRoot, 'packages/cli/dist/index.js')).href);
+  const bridge = new MamboWsBridge();
+  const sent: string[] = [];
+  t.mock.method(bridge, 'selectSession', () => ({
+    meta: { sessionId: 'test' },
+    sendText: (text: string) => sent.push(text),
+  }));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flash = { name: 'hajimi_west_flash' };
+  const pending = bridge.forwardRequest('tools/call', flash);
+  const read = bridge.forwardRequest('tools/call', { name: 'hajimi_hw_status' });
+  const custom = bridge.forwardRequest('tools/call', flash, { timeoutMs: 150000 });
+  t.mock.timers.tick(60000);
+  await assert.rejects(read, /60000ms/);
+  t.mock.timers.tick(90000);
+  await assert.rejects(custom, /150000ms.*hajimi_hw_status/);
+  t.mock.timers.tick(150000);
+  await assert.rejects(pending, /300000ms.*hajimi_hw_status/);
+  assert.equal(sent.length, 3);
 });

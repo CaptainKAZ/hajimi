@@ -11,6 +11,29 @@ import type {
   SupportedBoardId,
 } from './types';
 
+type FlashParams = {
+  board: SupportedBoardId;
+  runner: FlashRunnerId;
+  binBytes?: Uint8Array;
+  elfBytes?: Uint8Array;
+  elfFileName?: string;
+  swdSpeedKhz?: number;
+  verify?: boolean;
+  reset?: boolean;
+  initiator: 'user' | 'agent';
+  powerDisconnectedConfirmed?: boolean;
+  onProgress?: (line: string) => void;
+};
+
+interface ActiveFlash {
+  id: number;
+  board: SupportedBoardId;
+  runner: FlashRunnerId;
+  startedAt: number;
+  phase: 'confirming' | 'preparing' | 'flashing' | 'loadingElf' | 'resuming';
+  progress: string | null;
+}
+
 export const SERIAL_PLOTTER_EXTENSION_ID = 'captainkaz.serial-plotter-vscode';
 
 export interface UsbErrorClassification {
@@ -52,11 +75,11 @@ export function classifyUsbError(error: unknown): UsbErrorClassification {
   ) {
     return {
       category: 'winusb',
-      headline: 'Windows 缺少 WinUSB 驱动绑定',
+      headline: 'USB 访问失败，请检查探针占用、权限及驱动绑定',
       suggestions: [
-        '使用 Zadig 工具选择 ST-Link / CMSIS-DAP 对应 USB 接口。',
-        '将驱动替换为 WinUSB 后重新插拔探针并刷新权限。',
-        '注意：ST-Link V2/V3 请确认选择调试接口（而非虚拟串口或大容量存储接口）。',
+        '先确认没有正在进行的烧录，再检查其他网页、OpenOCD 和曲线采集进程。关闭曲线网页不一定释放后台探针。',
+        '串口在线不代表调试接口可用。请核对浏览器授权和设备管理器中的对应接口。',
+        '仅在确认 WebUSB 接口驱动不匹配后检查 WinUSB 绑定。不要替换 WebHID、虚拟串口或存储接口的驱动。',
       ],
     };
   }
@@ -124,8 +147,9 @@ export function classifyUsbError(error: unknown): UsbErrorClassification {
  */
 export class HardwareArbiter {
   private authMode: HardwareAuthMode = 'prompt';
-  private locked = false;
-  private lockQueue: Array<() => void> = [];
+  private activeFlash: ActiveFlash | null = null;
+  private flashSequence = 0;
+  private lastFlashId: number | null = null;
   private usbAuthorized = false;
   private scopedPowerConfirmedDepth = 0;
   private lastFlashResult: FlashResult | null = null;
@@ -181,7 +205,7 @@ export class HardwareArbiter {
   }
 
   isLocked(): boolean {
-    return this.locked;
+    return this.activeFlash !== null;
   }
 
   isUsbAuthorized(): boolean {
@@ -307,26 +331,6 @@ export class HardwareArbiter {
     return { allowed: true };
   }
 
-  private async acquireLock(): Promise<void> {
-    if (!this.locked) {
-      this.locked = true;
-      return;
-    }
-    await new Promise<void>((resolve) => {
-      this.lockQueue.push(resolve);
-    });
-    this.locked = true;
-  }
-
-  private releaseLock(): void {
-    const next = this.lockQueue.shift();
-    if (next) {
-      next();
-    } else {
-      this.locked = false;
-    }
-  }
-
   /**
    * 原子烧录序列（杜绝 RTT 与烧录 USB 抢占死锁及符号地址漂移）：
    * 1. suspendHardwareProbe()
@@ -334,19 +338,32 @@ export class HardwareArbiter {
    * 3. loadElf(newElf, 'zephyr.elf')
    * 4. resumeHardwareProbe()
    */
-  async flashAtomic(params: {
-    board: SupportedBoardId;
-    runner: FlashRunnerId;
-    binBytes?: Uint8Array;
-    elfBytes?: Uint8Array;
-    elfFileName?: string;
-    swdSpeedKhz?: number;
-    verify?: boolean;
-    reset?: boolean;
-    initiator: 'user' | 'agent';
-    powerDisconnectedConfirmed?: boolean;
-    onProgress?: (line: string) => void;
-  }): Promise<FlashResult> {
+  async flashAtomic(params: FlashParams): Promise<FlashResult> {
+    // Reserve before the first await, including while the safety dialog is open.
+    // A timed-out client must never enqueue a second erase/reset.
+    if (this.activeFlash) {
+      return {
+        success: false, board: params.board, runner: params.runner,
+        bytesWritten: 0, verified: false, resetIssued: false, durationMs: 0,
+        message: '已有烧录请求，未排队。请用 hajimi_hw_status 查看进度，不要重复烧录。',
+      };
+    }
+    const active: ActiveFlash = {
+      id: ++this.flashSequence, board: params.board, runner: params.runner,
+      startedAt: Date.now(), phase: 'confirming', progress: null,
+    };
+    this.activeFlash = active;
+    try {
+      const result = await this.runFlash(params, active);
+      this.lastFlashId = active.id;
+      this.lastFlashResult = result;
+      return result;
+    } finally {
+      this.activeFlash = null;
+    }
+  }
+
+  private async runFlash(params: FlashParams, active: ActiveFlash): Promise<FlashResult> {
     const powerAlreadyConfirmed =
       Boolean(params.powerDisconnectedConfirmed) || this.scopedPowerConfirmedDepth > 0;
     if (
@@ -395,9 +412,9 @@ export class HardwareArbiter {
       };
     }
 
-    await this.acquireLock();
+    active.phase = 'preparing';
     const start = Date.now();
-    const plotter = await this.ensurePlotterApi();
+    let plotter: SerialPlotterExtensionApi | undefined;
     let probeSuspended = false;
     try {
       this.flashLifecycleListener?.(true, params.runner);
@@ -406,6 +423,7 @@ export class HardwareArbiter {
     }
 
     try {
+      plotter = await this.ensurePlotterApi();
       // Step 1: 暂停独立示波器插件的硬件探针
       if (plotter?.suspendHardwareProbe) {
         await plotter.suspendHardwareProbe();
@@ -425,10 +443,10 @@ export class HardwareArbiter {
           durationMs: Date.now() - start,
           message: '硬件烧录适配器 (@hajimi/core WebUSB/WebHID writer) 尚未就绪，未执行物理烧录。',
         };
-        this.lastFlashResult = res;
         return res;
       }
 
+      active.phase = 'flashing';
       const flashRes = await core.flashFirmware({
         board: params.board,
         runner: params.runner,
@@ -437,12 +455,16 @@ export class HardwareArbiter {
         swdSpeedKhz: params.swdSpeedKhz,
         verify: params.verify ?? true,
         reset: params.reset ?? true,
-        onProgress: params.onProgress,
+        onProgress: (line) => {
+          active.progress = line;
+          params.onProgress?.(line);
+        },
       });
       this.usbAuthorized = flashRes.success || this.usbAuthorized;
 
       // Step 3: 烧录成功后立即把新 zephyr.elf 同步给示波器插件，防止地址漂移（非致命）
       if (flashRes.success && params.elfBytes && plotter?.loadElf) {
+        active.phase = 'loadingElf';
         const elfName = params.elfFileName ?? 'zephyr.elf';
         try {
           await plotter.loadElf(params.elfBytes, elfName);
@@ -452,7 +474,6 @@ export class HardwareArbiter {
         }
       }
 
-      this.lastFlashResult = flashRes;
       try {
         this.flashCompletedListener?.(flashRes, {
           board: params.board,
@@ -476,12 +497,12 @@ export class HardwareArbiter {
         message: classified.headline,
         troubleshooting: classified.suggestions,
       };
-      this.lastFlashResult = res;
       return res;
     } finally {
       // Step 4: 无论成功或异常，始终恢复示波器硬件探针
       if (probeSuspended && plotter?.resumeHardwareProbe) {
         try {
+          active.phase = 'resuming';
           await plotter.resumeHardwareProbe();
         } catch {
           // 防止 resume 异常掩盖主流程错误
@@ -492,12 +513,13 @@ export class HardwareArbiter {
       } catch {
         // 状态通知异常不得掩盖烧录结果
       }
-      this.releaseLock();
     }
   }
 
   async getStatus(): Promise<{
     locked: boolean;
+    activeFlash: (ActiveFlash & { elapsedMs: number }) | null;
+    lastFlashId: number | null;
     authMode: HardwareAuthMode;
     usbAuthorized: boolean;
     plotterAvailable: boolean;
@@ -515,7 +537,11 @@ export class HardwareArbiter {
       }
     }
     return {
-      locked: this.locked,
+      locked: this.isLocked(),
+      activeFlash: this.activeFlash
+        ? { ...this.activeFlash, elapsedMs: Math.max(0, Date.now() - this.activeFlash.startedAt) }
+        : null,
+      lastFlashId: this.lastFlashId,
       authMode: this.authMode,
       usbAuthorized: this.usbAuthorized,
       plotterAvailable: Boolean(plotter),

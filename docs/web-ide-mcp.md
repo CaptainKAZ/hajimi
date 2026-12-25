@@ -177,6 +177,15 @@ Web IDE 为三块核心板卡提供预构建的三层透明 Board SDK（`robomas
 4. **HardFault 崩溃深度诊断（Level 0）**：若板卡异常卡死或复位，调用 `hajimi_diagnose_fault`（或 `west fault-dump`）执行 Crash Inspector 采集：读取并解码 `CFSR`/`HFSR`/`DFSR`/`AFSR`/`MMFAR`/`BFAR`/`ICSR`，按 ARMv7-M 异常压栈规约还原 MSP/PSP 与 FPU 扩展帧，并结合 `zephyr.elf` `.symtab` 与 Thumb-2 `BL`/`BLX` 验证输出多帧 Backtrace 与中文根因建议；必要时再用 `hajimi_lsp_query` 或 Web Shell `addr2line`/`objdump` 精确定位源码行。
 5. **高风险控制与目标写回（Level 2）**：任何 `hajimi_hw_control`、`hajimi_swd_access_symbol(mode="write")`、`hajimi_target_io(action="write")`、`hajimi_live_watch(action="write")` 调用前，必须明确告知风险并由用户通过物理电源断开确认弹窗。
 
+### 烧录等待超时后怎么判断探针状态
+
+Windows 实测中，一次 CMSIS-DAP 烧录在 100 kHz 下写入 75,316 字节，约 253 秒后校验并复位成功。调用方只等了 150 秒。**等待超时不会取消网页任务。** CLI 对 `hajimi_west_flash` 默认等待 300 秒，显式设置的超时和外层客户端的截止时间仍然有效。
+
+1. 保持动力断开，留在原 IDE 会话，用 `hajimi_hw_status` 查询。不要刷新、拔线、并行启动 OpenOCD 或重复发起烧录。
+2. `activeFlash` 给出会话内编号 `id`、板卡、runner、开始时间、已用毫秒和最近一条进度消息。阶段依次可能为 `confirming`（等待确认）、`preparing`（准备探针）、`flashing`（含设备选择、写入和校验）、`loadingElf`、`resuming`。没有进度消息时 `progress` 为 null。多个请求共用同一个仲裁器时，重入请求会被拒绝，不排队。
+3. `locked` 表示该仲裁器已保留操作，不能据此认定 USB 被其他进程独占。`usbAuthorized` 也不能说明写入进度。等 `activeFlash` 变为 null，再核对 `lastFlashId` 和 `lastFlash` 的板卡、字节数、校验及复位结果。若错过编号、切换了会话或结果无法对应，先核实板内固件。出错时返回的零字节不能证明 Flash 未改变。
+4. 确认没有烧录操作后再排查外部占用。COM 口只对应串口功能，应分别核对 HID、Bulk 接口和后台采集进程。不要仅凭 Access denied 就重装驱动。
+
 ## 6. ARES Plotter 调参闭环
 
 在 Web IDE 中配合预装的 `captainkaz.serial-plotter-vscode` 扩展完成只读观测与频谱分析闭环：
