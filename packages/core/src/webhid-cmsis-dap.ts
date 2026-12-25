@@ -677,15 +677,16 @@ export class WebHidCmsisDapDriver {
     // 配置 Transfer 重试次数与空闲周期
     await this.dapCommand(new Uint8Array([DAP_TRANSFER_CONFIGURE, 0, 100, 0, 0, 0]));
 
-    // 发送标准 JTAG-to-SWD 切换序列 (51x1 + 0xE79E + 51x1 + 16x0)
+    // 发送标准 JTAG-to-SWD 切换序列 (56x1 + 0xE79E + 56x1 + 16x0)
     const seq = new Uint8Array([
       DAP_SWJ_SEQUENCE,
-      136,
+      0, // 位数按未填充的序列长度计算
       0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
       0x9e, 0xe7,
       0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
       0x00, 0x00,
     ]);
+    seq[1] = (seq.length - 2) * 8;
     await this.dapCommand(seq);
 
     // SWD 线路复位后，先读 DPIDR 退出复位状态，再写同地址的 ABORT。
