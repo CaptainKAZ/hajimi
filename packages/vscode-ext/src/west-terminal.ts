@@ -1343,7 +1343,8 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   handleInput(data: string): void {
     if (this.running) {
       if (data.includes('\x03')) {
-        this.println('^C (当前操作不可强制中断硬件事务，等待安全收尾)');
+        const cancelled = this.getCoreAdapter()?.cancelBuild?.();
+        this.println(cancelled ? '^C West 构建已取消' : '^C (当前操作不可强制中断硬件事务，等待安全收尾)');
       }
       return;
     }
@@ -2638,7 +2639,11 @@ except BaseException:
     const defaults = this.getDefaults();
 
     if (sub === 'boards') {
-      const lines = BOARD_IDS.map((id) => {
+      const catalog = await this.getCoreAdapter()?.listBuildBoards?.();
+      if (!catalog) return { stdout: '', stderr: '[west boards] 缺少 West SDK 板卡目录', exitCode: 1 };
+      const lines = Object.keys(catalog).sort().map((name) => {
+        if (!BOARD_IDS.includes(name as SupportedBoardId)) return name.padEnd(24) + catalog[name] + ' (build only)';
+        const id = name as SupportedBoardId;
         const meta = SUPPORTED_BOARDS[id];
         return `${meta.id.padEnd(20)} ${meta.mcu.padEnd(14)} Flash=${meta.flashBytes / 1024}KB SRAM=${meta.sramBytes / 1024}KB runner=${meta.defaultRunner} (${meta.displayName})`;
       });
@@ -2646,6 +2651,7 @@ except BaseException:
     }
 
     if (sub === 'clean') {
+      await this.getCoreAdapter()?.cleanBuild?.();
       this.activeBuild = null;
       this.builtElfByApp.clear();
       this.stateHooks.onCleanArtifacts?.();
@@ -2658,7 +2664,7 @@ except BaseException:
 
     if (sub === 'build') {
       const buildUsage =
-        'usage: west build [-b <board>] [--sysbuild] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]\n';
+        'usage: west build [-b <board>] [--sysbuild] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app] [-- -DKEY=value ...]\n';
       if (args.includes('-h') || args.includes('--help')) {
         return { stdout: buildUsage, stderr: '', exitCode: 0 };
       }
@@ -2673,13 +2679,14 @@ except BaseException:
       let tracing = false;
       let tracingSpecified = false;
       let sysbuild = false;
+      const cmakeArgs: string[] = [];
       let dryRun = false;
       let extraOverlay = '';
       let extraConf = '';
 
       for (let i = 1; i < args.length; i++) {
         const a = args[i];
-        if (a === '-b' && args[i + 1]) {
+        if ((a === '-b' || a === '--board') && args[i + 1]) {
           board = args[++i] as SupportedBoardId;
         } else if (a === '-p' || a === '--pristine') {
           pristine = true;
@@ -2719,13 +2726,18 @@ except BaseException:
         } else if (a === '--extra-conf' && args[i + 1]) {
           extraConf = args[++i];
         } else if (a === '--') {
-          continue;
+          cmakeArgs.push(...args.slice(i + 1));
+          break;
         } else if (a.startsWith('-DDTC_OVERLAY_FILE=')) {
           extraOverlay = a.slice('-DDTC_OVERLAY_FILE='.length);
         } else if (a.startsWith('-DEXTRA_CONF_FILE=')) {
           extraConf = a.slice('-DEXTRA_CONF_FILE='.length);
+        } else if (a.startsWith('-D')) {
+          cmakeArgs.push(a);
         } else if (!a.startsWith('-')) {
           app = a === '.' ? '.' : normalizeMamboPath(a);
+        } else {
+          return { stdout: '', stderr: '[west build] 不支持的参数 ' + a + '\n' + buildUsage, exitCode: 1 };
         }
       }
 
@@ -2748,11 +2760,12 @@ except BaseException:
           pristine,
           debug,
           optLevel,
-          optAll: optAll && optLevel !== 'default',
+          optAll: optAll && (debug || optLevel !== 'default'),
           verbose,
           tracing,
           dryRun,
           sysbuild,
+          cmakeArgs,
           extraOverlay,
           extraConf,
           externalRepoInfo: mountedRepo
@@ -2815,6 +2828,12 @@ except BaseException:
         }
       }
 
+      if (!BOARD_IDS.includes(board) || (this.activeBuild && this.activeBuild.board !== board)) {
+        return { stdout: '', stderr: '[west flash] 板卡未支持烧录或与上次构建不匹配，请确认目标并重新构建。', exitCode: 1 };
+      }
+      if (this.activeBuild && !this.activeBuild.success) {
+        return { stdout: '', stderr: '[west flash] 最近构建失败，请先重新构建。', exitCode: 1 };
+      }
       let binBytes =
         this.activeBuild?.board === board ? this.activeBuild.binBytes : undefined;
       let elfBytes =

@@ -29,7 +29,7 @@
 
 传统嵌入式入门往往要先折腾半天 WSL、Zephyr SDK、OpenOCD、串口工具、示波器和各种驱动。**HAJIMI 把整套嵌入式研发链路搬进了浏览器，且不依赖任何后端服务器**：
 
-- **零安装，开箱即编**：内嵌 WASI `llvm-arm.wasm` 编译器与三层预热 Board SDK，改完 C 代码 1~2 秒增量出 ELF；支持赛场断网 **PWA 离线模式**。
+- **零安装，开箱即编**：通过 [Python West、CMake、Ninja 和 Clang/LLD](sdk/wasm/README.md) 构建，需浏览器支持 JSPI 与 Worker，修改 C 文件可增量编译；支持赛场断网 **PWA 离线模式**。
 - **插线即烧，浏览器直连探针**：通过 **WebUSB (ST-Link)** 与 **WebHID (CMSIS-DAP 免驱)** 直接擦写校验，内置 24V 动力断电二次确认护栏与多探针序列号切换。
 - **桌面级真机调试与诊断**：
   - **Web GDB 17.2 (Wasm JSPI)**：硬件断点、源码同步反汇编、寄存器位域解码、`Hex Memory`、`RTOS Threads` 历史峰值栈水位、CMSIS-SVD 外设树与非停核 `Live Watch`；
@@ -90,7 +90,7 @@
 | 文档 | 面向读者 | 内容概览 |
 | :--- | :--- | :--- |
 | **[新手零基础实战教程](docs/web-ide-tutorial.md)** | 新同学 / 战队成员 | 从打开网址、建 App / 建仓、编译烧录、调参排障到提交 PR 的全流程图文教程 |
-| **[完整架构与使用手册](docs/web-ide.md)** | 进阶开发者 / 维护者 | Wasm 工具链、三层 Board SDK、Web Shell、GDB/Perfetto 与离线 PWA 详解 |
+| **[完整架构与使用手册](docs/web-ide.md)** | 进阶开发者 / 维护者 | Wasm 工具链、Ninja 增量编译、Web Shell、GDB/Perfetto 与离线 PWA 详解 |
 | **[MCP 工具与终端参考](docs/web-ide-mcp.md)** | AI / 自动化玩家 | 37 个 MCP 工具协议、安全门禁分级与 `HAJIMI West` / ARM `binutils` 命令大全 |
 | **[AI Agent 直连纯文本手册](docs/web-ide-ai-connect.txt)** | Claude / Cursor / Codex | 可直接投喂给 AI Agent 的无格式接入与排障速查表 |
 | **[贡献指南](CONTRIBUTING.md)** | 贡献者 / 社区开发者 | 开发环境搭建、分支与提交规范、测试验证与供应链红线 |

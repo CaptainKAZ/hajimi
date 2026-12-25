@@ -25,6 +25,10 @@ export async function test(
   }
 }
 function toolchainFlags(project) {
+  const files = Object.keys(project.files ?? {});
+  const localBoards = files.some((p) => /^boards\/.*\/board\.yml$/.test(p));
+  const modules = files.filter((p) => /^modules\/[^/]+\/zephyr\/module\.yml$/.test(p))
+    .map((p) => project.root + '/' + p.split('/zephyr/')[0]);
   return [
     '-DCMAKE_MAKE_PROGRAM=/usr/bin/ninja',
     ...(project.files ? ['-DCMAKE_EXPORT_COMPILE_COMMANDS=ON'] : []),
@@ -32,9 +36,9 @@ function toolchainFlags(project) {
     '-DGEN_KOBJECT_LIST=/work/zephyr/scripts/build/gen_kobject_list.py',
     '-DZEPHYR_TOOLCHAIN_VARIANT=hajimi',
     '-DZEPHYR_MODULES=' + modulePaths.map((p) => '/work/' + p).join(';'),
-    '-DEXTRA_ZEPHYR_MODULES=/work/mambo',
+    '-DEXTRA_ZEPHYR_MODULES=' + ['/work/mambo', ...modules].join(';'),
     '-DDTS_ROOT=/work/hal',
-    '-DBOARD_ROOT=/work/mambo',
+    '-DBOARD_ROOT=/work/mambo' + (localBoards ? ';' + project.root : ''),
     '-DSOC_ROOT=/work/zephyr',
     '-DZEPHYR_BASE=/work/zephyr',
     '-DZephyr_DIR=/work/zephyr/share/zephyr-package/cmake',
@@ -48,7 +52,11 @@ async function sources(project) {
   const boards = family
     ? await (await fetch(new URL('./boards.json', import.meta.url))).json()
     : {};
-  if (family && !Object.hasOwn(boards, board))
+  // Let Zephyr resolve workspace boards. Without a catalog hint include both
+  // families, so this loader never needs to parse or approximate board.yml.
+  const known = Object.hasOwn(boards, board);
+  if (family && !known && ![...Object.keys(project.files ?? {}), ...Object.keys(project.overrides ?? {})]
+    .some((p) => /^(mambo\/)?boards\/.*\/board\.yml$/.test(p)))
     throw Error('Unsupported board: ' + board);
   async function readPack(name) {
     const response = await fetch(
@@ -62,11 +70,10 @@ async function sources(project) {
   }
   const [src, overlay] = await Promise.all([
     readPack('zeph.json'),
-    family
-      ? readPack(
-          boards[board].startsWith('stm32h7') ? 'h7.json' : 'family.json',
-        )
-      : undefined,
+    !family ? undefined : known
+      ? readPack(boards[board].startsWith('stm32h7') ? 'h7.json' : 'family.json')
+      : Promise.all([readPack('family.json'), readPack('h7.json')])
+          .then(([f4, h7]) => Object.assign(f4, h7)),
   ]);
   Object.assign(src, overlay);
   src['/work/zephyr/cmake/toolchain/hajimi/target.cmake'] =
@@ -245,6 +252,7 @@ async function execute(full, jobs, python, exporting, project, configured) {
     (!project.sysbuild && !plan.stdout.includes('zephyr.elf'))
   )
     throw Error('Ninja plan failed: ' + plan.stderr + plan.stdout.slice(-450));
+  if (project.dryRun) return { configured, plan: plan.stdout, outputs: {} };
   const objectRoot =
     'modules/picolibc/CMakeFiles/c.dir/newlib/libc/machine/arm/';
   const targets = ['setjmp.S.obj', 'aeabi_memset.c.obj'].map(
@@ -257,7 +265,7 @@ async function execute(full, jobs, python, exporting, project, configured) {
       new Set([...project.changed].map((path) => project.root + '/' + path)),
     );
   const built = await ninja(
-    ['ninja', '-j' + (project.sysbuild ? 1 : jobs), ...(full ? [] : targets)],
+    ['ninja', ...(project.verbose ? ['-v'] : []), '-j' + (project.sysbuild ? 1 : jobs), ...(full ? [] : targets)],
     [],
     '/work/build',
     r.files,
@@ -267,7 +275,7 @@ async function execute(full, jobs, python, exporting, project, configured) {
     project.cache,
     project.sysbuild ? jobs : undefined,
   );
-  if (built.code) throw Error(built.stderr + built.stdout.slice(-3000));
+  if (built.code) throw Error(built.stderr + built.stdout.slice(Math.max(0, built.stdout.lastIndexOf('FAILED:'))).slice(0, 12000));
   const images = {};
   if (project.sysbuild) {
     const root = '/work/build/';
@@ -357,6 +365,7 @@ async function execute(full, jobs, python, exporting, project, configured) {
       'zephyr.dts',
       '.config',
       'zephyr_final.map',
+      'include/generated/zephyr/offsets.h',
       'include/generated/zephyr/autoconf.h',
       'include/generated/zephyr/devicetree_generated.h',
     ]) {
@@ -365,6 +374,9 @@ async function execute(full, jobs, python, exporting, project, configured) {
         outputs[path] = built.files['/work/' + path];
     }
     for (const path of [
+      'build/build.ninja',
+      'build/CMakeCache.txt',
+      'build/zephyr/linker.cmd',
       'build/compile_commands.json',
       'build/zephyr/zephyr.map',
     ]) {

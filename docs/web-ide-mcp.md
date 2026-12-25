@@ -156,16 +156,16 @@ Web IDE 为三块核心板卡提供预构建的三层透明 Board SDK（`robomas
 | `robomaster_board_a` | `STM32F427IIH6` (Cortex-M4F) | 2048 KB / 192 KB + 64 KB CCM | `0xE0042000` / `0x419` |
 | `dm_mc02` | `STM32H723VGT6` (Cortex-M7) | 1024 KB / 320 KB AXI + 128 KB DTCM + SRAM1/2/4 | `0x5C001000` / `0x483` |
 
-**何时用浏览器 Web IDE（Wasm 秒编 + 纯离线 PWA）**：
+**浏览器构建（要求 JSPI 和 Worker）**
 - 修改应用层 `.c`/`.h`、`samples/**` 或已导出板卡覆盖范围内的驱动/库文件（Tier-2 源码透明可覆写，默认通过两级只读懒加载树 `zephyr/`、`modules/`、`sdk/generated/` 浏览，修改上游驱动需显式解锁 SDK Override）。
 - **无 COI 纯离线 PWA**：通过 `manifest.webmanifest` 与 `sw-offline.js` 提供离线外壳（加载时先主动清理历史 `coi-serviceworker.js`，严格不注入 COOP/COEP 响应头，不依赖 `SharedArrayBuffer`），可点击或执行 `hajimi.precacheOfflinePwa` 一键预缓存 `assets-manifest.json` 中显式 `precacheTargets` 列出的静态界面、Wasm LLVM/GDB/Tree-sitter/`clang-format` 工具链、Board SDK、GDB/SVD、`assets/zephyr-offline/` 与 Pyodide。缓存任务有单 owner 去重、逐文件超时/重试、size/SHA-256 校验，重试只补缺失项，状态栏 `(X/Y)` 按预期目标的覆盖率计算而不把运行时额外缓存计入分子。断网赛场可直接编译/烧录/调试；需要时可通过 `HAJIMI: Clear Local Toolchain & SDK Asset Cache` 清理。
-- 每块板卡同时提供标准 SDK 与可选的 `-tracing` SystemView Board SDK 变体（通过 `--tracing` 或 `hajimi_west_build({ tracing: true })` 切换，开启 `CONFIG_SEGGER_SYSTEMVIEW=y` 且关闭 `CONFIG_TRACING_SYSCALL` 并使用独立 `ObjectCache`；未部署时自动回退标准 SDK）。
-- 支持通过 `--opt <Og|O0|O2|Os>` 调整应用源码优化等级，附加 `--opt-all`（或 `hajimi_west_build({ optLevel, optAll: true })`）可连同底层 Tier-2 Zephyr / HAL / Mambo 源码一并按指定优化等级全源码重编并写入本地 IndexedDB 缓存。
-- 支持通过 `hajimi_kconfig_edit` 编辑应用 `prj.conf` 并在浏览器内按需触发热重生成（`pyodide` `kconfiglib` 优先，离线自动回退确定性合并引擎）与刷新 LSP 索引；但整体编译仍需落在现有板卡 SDK `linker.cmd` 与已导出驱动源码集合边界内。
+- `hajimi_west_build({ tracing: true })` 将 `configs/tracing.conf` 传给 Zephyr，从源码编译 SystemView。
+- `optLevel` 指定应用优化等级，`optAll: true` 同时应用于内核和驱动，`debug: true` 默认使用 `-Og -g`。
+- 修改 `prj.conf`、设备树或 CMake 输入后，下一次构建重新配置。最终配置以 `build/zephyr/.config` 为准。
 
 **何时切换本地原生 Linux / WSL `west build`**：
-- 需要构建未包含在三块板卡 SDK 矩阵中的目标板（如 `native_sim` 或第三方板卡）。
-- 新增板级/子系统 Kconfig 符号定义、新增未包含在 Tier-2 SDK 中的 Zephyr 驱动编译单元、修改复杂设备树 binding 依赖完整 Zephyr CMake/Ninja/DTC 生成 `linker.cmd` 与代码生成链路，超出浏览器端增量层覆盖边界。
+- 目标架构或 SoC 不在当前 STM32F4/H7 源码包内，或项目依赖未移植的宿主工具。
+- 需要验证原生 GCC 行为，或需要完整 Git 工作区、任意子进程和未打包的模块。
 - 需要运行完整 `west twister` 测试套件、J-Link 原生 GDB Server 调试或无头 CI 回归。
 
 ## 5. 授权门禁下的多探针管理、烧录与异常诊断流程

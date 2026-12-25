@@ -35,7 +35,6 @@ permissions:
 
 env:
   HAJIMI_REPO: CaptainKAZ/hajimi
-  WASM_RELEASE_TAG: wasm-toolchain-v1
 
 jobs:
   build-board-sdk:
@@ -116,27 +115,8 @@ jobs:
             -t arm-zephyr-eabi \
             --personal-access-token "$GITHUB_TOKEN"
 
-      - name: Build baseline firmware & export 3-tier Board SDK
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Export optional editor sources and metadata
         run: |
-          mkdir -p "${{ runner.temp }}/wasm-cache"
-          gh release download "${{ env.WASM_RELEASE_TAG }}" \
-            --repo "${{ env.HAJIMI_REPO }}" \
-            --dir "${{ runner.temp }}/wasm-cache" \
-            --pattern "llvm-arm.wasm.gz" \
-            --pattern "clang-res-bundle.json.gz" \
-            --clobber || true
-
-          WASM_ARGS=()
-          if [ -f "${{ runner.temp }}/wasm-cache/llvm-arm.wasm.gz" ]; then
-            gzip -dc "${{ runner.temp }}/wasm-cache/llvm-arm.wasm.gz" > "${{ runner.temp }}/wasm-cache/llvm-arm.wasm"
-            WASM_ARGS+=(--wasm "${{ runner.temp }}/wasm-cache/llvm-arm.wasm")
-          fi
-          if [ -f "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz" ]; then
-            WASM_ARGS+=(--clang-res "${{ runner.temp }}/wasm-cache/clang-res-bundle.json.gz")
-          fi
-
           EXTRA_LIBS_CONF="${{ github.workspace }}/hajimi/configs/sdk-extra-libs.conf"
           west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-std \
             -- -DEXTRA_CONF_FILE="${EXTRA_LIBS_CONF}"
@@ -144,8 +124,7 @@ jobs:
             --workspace . \
             --board ${{ matrix.board }} \
             --build-dir build-std \
-            --out "out-sdk/${{ matrix.board }}" \
-            "${WASM_ARGS[@]}"
+            --out "out-sdk/${{ matrix.board }}"
 
           if [ "${{ inputs.build_tracing_sdks }}" != "false" ]; then
             west build -b ${{ matrix.board }} mambo/${{ matrix.sample }} --pristine -d build-trace \
@@ -154,8 +133,7 @@ jobs:
               --workspace . \
               --board ${{ matrix.board }} \
               --build-dir build-trace \
-              --out "out-sdk/${{ matrix.board }}-tracing" \
-              "${WASM_ARGS[@]}"
+              --out "out-sdk/${{ matrix.board }}-tracing"
           fi
 
           mkdir -p tarballs
@@ -197,7 +175,7 @@ jobs:
           tag_name: ${{ inputs.sdk_release_tag || 'web-sdk-latest' }}
           name: Mambo Web Board SDK (Latest)
           body: |
-            Prebuilt 3-tier Zephyr Board SDKs for `robomaster_board_c`, `robomaster_board_a`, and `dm_mc02` (standard + `-tracing` variants), consumed by [HAJIMI Web IDE](https://github.com/CaptainKAZ/hajimi).
+            Zephyr source and editor metadata packs for `robomaster_board_c`, `robomaster_board_a`, and `dm_mc02` (standard + `-tracing` variants), consumed by [HAJIMI Web IDE](https://github.com/CaptainKAZ/hajimi).
           files: |
             sdk-all/sdk-*.tar.gz
             sdk-all/SHA256SUMS.txt

@@ -33,11 +33,10 @@ env:
 
 jobs:
   check-releases:
-    name: Load upstream pins & check Board SDK release
+    name: Load upstream pins and optional editor metadata
     runs-on: ubuntu-22.04
     outputs:
       source_sha: ${{ steps.source.outputs.sha }}
-      needs_bootstrap: ${{ steps.probe.outputs.needs_bootstrap }}
       sdk_source_repo: ${{ steps.probe.outputs.sdk_source_repo }}
       mambo_repo: ${{ steps.pins.outputs.mambo_repo }}
       mambo_ref: ${{ steps.pins.outputs.mambo_ref }}
@@ -96,35 +95,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          needs_bootstrap="false"
-          mambo_repo="${{ steps.pins.outputs.mambo_repo }}"
-          sdk_source_repo="${mambo_repo}"
-          # Prefer Board SDK published directly by upstream firmware repo (ttwards/mambo),
-          # falling back to local repository release if upstream has not published yet.
-          if ! gh release view "${{ env.SDK_RELEASE_TAG }}" --repo "${mambo_repo}" >/dev/null 2>&1; then
-            if gh release view "${{ env.SDK_RELEASE_TAG }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-              sdk_source_repo="${{ github.repository }}"
-            else
-              echo "Missing Board SDK release ${SDK_RELEASE_TAG} in both ${mambo_repo} and ${{ github.repository }}"
-              needs_bootstrap="true"
+          for repository in "${{ steps.pins.outputs.mambo_repo }}" "${{ github.repository }}"; do
+            if gh release view "$SDK_RELEASE_TAG" --repo "$repository" >/dev/null 2>&1; then
+              echo "sdk_source_repo=$repository" >> "$GITHUB_OUTPUT"
+              break
             fi
-          fi
-          echo "Using Board SDK release from: ${sdk_source_repo}"
-          echo "needs_bootstrap=${needs_bootstrap}" >> "$GITHUB_OUTPUT"
-          echo "sdk_source_repo=${sdk_source_repo}" >> "$GITHUB_OUTPUT"
-
-  bootstrap-wasm-sdk:
-    name: Cold-start export Board SDKs (using upstream toolchains)
-    needs: [check-releases]
-    if: needs.check-releases.outputs.needs_bootstrap == 'true' && (github.event_name == 'push' || inputs.channel == 'production')
-    uses: ./.github/workflows/release-wasm-sdk.yml
-    permissions:
-      contents: write
+          done
 
   build:
     name: Build HAJIMI Web IDE (read only)
-    needs: [check-releases, bootstrap-wasm-sdk]
-    if: always() && needs.check-releases.result == 'success' && (needs.bootstrap-wasm-sdk.result == 'success' || needs.bootstrap-wasm-sdk.result == 'skipped')
+    needs: [check-releases]
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout HAJIMI repository
@@ -232,19 +212,17 @@ jobs:
             --out-dir "${{ runner.temp }}/assets/zephyr-offline" \
             --release-cache-dir "${{ runner.temp }}/release-cache"
 
-          gh release download "${{ env.SDK_RELEASE_TAG }}" \
-            --repo "${{ needs.check-releases.outputs.sdk_source_repo }}" \
-            --dir "${{ runner.temp }}/sdk-tarballs" \
-            --pattern "sdk-*.tar.gz" \
-            --pattern "SHA256SUMS.txt"
-          (cd "${{ runner.temp }}/sdk-tarballs" && grep '  sdk-.*\.tar\.gz$' SHA256SUMS.txt | sha256sum -c -)
-          for tb in "${{ runner.temp }}/sdk-tarballs"/sdk-*.tar.gz; do
-            [ -f "${tb}" ] || continue
-            tar -xzf "${tb}" -C "${{ runner.temp }}/assets/sdk"
-          done
+          # Only editor headers/definitions are used. Never stage prebuilt objects.
+          if [[ -n "${{ needs.check-releases.outputs.sdk_source_repo }}" ]]; then
+            gh release download "$SDK_RELEASE_TAG" --repo "${{ needs.check-releases.outputs.sdk_source_repo }}" \
+              --dir "$RUNNER_TEMP/sdk-tarballs" --pattern "sdk-*.tar.gz" --pattern SHA256SUMS.txt
+            (cd "$RUNNER_TEMP/sdk-tarballs" && grep '  sdk-.*\.tar\.gz$' SHA256SUMS.txt | sha256sum -c -)
+            for tb in "$RUNNER_TEMP/sdk-tarballs"/sdk-*.tar.gz; do
+              tar --exclude='*prewarmed-objs*' --exclude='*isa-runtime*' -xzf "$tb" -C "$RUNNER_TEMP/assets/sdk"
+            done
+          fi
 
-      - name: Reuse the matching tested browser SDK for Alpha
-        if: env.CHANNEL == 'alpha'
+      - name: Reuse the matching tested West SDK on every channel
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

@@ -39,6 +39,8 @@ for meta in sorted((z / "boards").glob("*/*/board.yml")):
     collect(meta.parent, meta.parent.relative_to(ws).as_posix())
 
 for directory in ("zephyr/drivers", "zephyr/subsys", "zephyr/soc/st/stm32",
+                  "zephyr/modules/segger", "modules/debug/segger/SEGGER",
+                  "modules/debug/segger/Config", "zephyr/boards/shields",
                   "mambo/drivers", "mambo/include", "mambo/lib", "mambo/boards",
                   "modules/hal/stm32/stm32cube/stm32f4xx"):
     collect(ws / directory, directory)

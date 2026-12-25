@@ -11,8 +11,6 @@ import {
   BOARD_SPECS,
   CortexMRspServer,
   HW_BRIDGE_CHANNEL,
-  MamboCompilerPipeline,
-  ObjectCache,
   PyodideConfigScheduler,
   STLINK_PIDS,
   ST_VENDOR_ID,
@@ -23,7 +21,6 @@ import {
   createCmsisDapDebugTransport,
   createStLinkDebugTransport,
   createWasiLlvmApplication,
-  decodeMsdkContainer,
   fetchGzipAndValidate,
   fetchGzipJson,
   fetchGzipWasmModule,
@@ -32,7 +29,6 @@ import {
   hasWasmJspi,
   inspectCortexMCrash,
   loadGdbWasmAssets,
-  parseCMakeLists,
   parseCompilerDiagnostics,
   parseDotConfig,
   requestCmsisDapHidDevice,
@@ -42,7 +38,6 @@ import {
   stlinkKhzToSwdDivisor,
   textDecoder,
   textEncoder,
-  toBytes,
   validateFirmwareImage,
   type BrowserConfigCodegenResult,
   type ConfigCodegenArtifacts,
@@ -188,7 +183,6 @@ interface LoadedBoardSdkBundle {
   rawManifest: RawManifest;
   meta: SdkMetadataSnapshot;
   sdkFiles: Record<string, string | Uint8Array>;
-  prewarmRawBytes?: Uint8Array;
 }
 
 interface AssetsManifestSnapshot {
@@ -263,96 +257,6 @@ const DEFAULT_BOARD_CPU_FREQ_HZ: Record<SupportedBoardId, number> = {
   robomaster_board_a: 180_000_000,
   dm_mc02: 480_000_000,
 };
-
-function parseSdkIndexHasTracing(indexData: unknown, board: SupportedBoardId): boolean | null {
-  if (!indexData || typeof indexData !== 'object') return null;
-  const tracingSlug = `${board}-tracing`;
-
-  if (Array.isArray(indexData)) {
-    const names = indexData
-      .map((item) => {
-        if (typeof item === 'string') return item;
-        if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          return String(obj.id ?? obj.dir ?? obj.slug ?? obj.name ?? '');
-        }
-        return '';
-      })
-      .filter(Boolean);
-    if (names.includes(tracingSlug)) return true;
-    return names.length > 0 ? false : null;
-  }
-
-  const root = indexData as Record<string, unknown>;
-  if (Object.prototype.hasOwnProperty.call(root, tracingSlug)) {
-    return Boolean(root[tracingSlug]);
-  }
-
-  const variantsObj = root.variants;
-  if (variantsObj && typeof variantsObj === 'object' && !Array.isArray(variantsObj)) {
-    const boardVariants = (variantsObj as Record<string, unknown>)[board];
-    if (Array.isArray(boardVariants)) {
-      return boardVariants.includes('tracing') || boardVariants.includes(tracingSlug);
-    }
-    if (boardVariants && typeof boardVariants === 'object') {
-      const bv = boardVariants as Record<string, unknown>;
-      if ('tracing' in bv) return Boolean(bv.tracing);
-    }
-  }
-
-  for (const field of ['directories', 'sdks', 'boards', 'entries'] as const) {
-    const col = root[field];
-    if (!col) continue;
-    if (Array.isArray(col)) {
-      let hasMatchedTracing = false;
-      for (const item of col) {
-        if (typeof item === 'string' && item === tracingSlug) {
-          hasMatchedTracing = true;
-          break;
-        }
-        if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          const id = String(obj.id ?? obj.dir ?? obj.slug ?? obj.name ?? '');
-          if (
-            id === tracingSlug ||
-            (obj.board === board && (obj.variant === 'tracing' || obj.tracing === true))
-          ) {
-            hasMatchedTracing = true;
-            break;
-          }
-        }
-      }
-      if (hasMatchedTracing) return true;
-      if (col.length > 0) return false;
-    } else if (typeof col === 'object') {
-      const map = col as Record<string, unknown>;
-      if (Object.prototype.hasOwnProperty.call(map, tracingSlug)) {
-        return Boolean(map[tracingSlug]);
-      }
-      const boardEntry = map[board];
-      if (boardEntry && typeof boardEntry === 'object') {
-        const be = boardEntry as Record<string, unknown>;
-        if ('tracing' in be) return Boolean(be.tracing);
-        if (Array.isArray(be.variants)) {
-          return be.variants.includes('tracing') || be.variants.includes(tracingSlug);
-        }
-      }
-      if (Object.keys(map).length > 0) return false;
-    }
-  }
-
-  const directBoard = root[board];
-  if (directBoard && typeof directBoard === 'object') {
-    const db = directBoard as Record<string, unknown>;
-    if ('tracing' in db) return Boolean(db.tracing);
-    if (Array.isArray(db.variants)) {
-      return db.variants.includes('tracing') || db.variants.includes(tracingSlug);
-    }
-    return false;
-  }
-
-  return null;
-}
 
 function parseCpuFreqHzFromDotConfig(
   dotConfig: string | undefined,
@@ -596,14 +500,11 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   private readonly assetsBaseUrl: string;
   private readonly boardWorker = new BoardSdkWorker();
   private readonly fs: MamboFsProvider;
-  private readonly objectCaches = new Map<SdkVariant, ObjectCache>();
   private readonly codegenByVariant = new Map<SdkVariant, PyodideConfigScheduler>();
   private wasmModulePromise?: Promise<WebAssembly.Module>;
   private clangResPromise?: Promise<{ resourceDir: string; files: Record<string, string> }>;
   private readonly sdkSourcesCache = new Map<SdkCacheKey, Promise<LoadedBoardSdkSources>>();
   private readonly sdkCache = new Map<SdkCacheKey, Promise<LoadedBoardSdkBundle>>();
-  private readonly tracingSdkAvailability = new Map<SupportedBoardId, boolean>();
-  private sdkIndexPromise?: Promise<unknown>;
   private assetsManifestPromise?: Promise<AssetsManifestSnapshot | null>;
   private clangFormatWasmPromise?: Promise<Uint8Array | null>;
   private treeSitterAssetsPromise?: Promise<{
@@ -623,17 +524,6 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     this.fs = options.fs;
   }
 
-  private getObjectCache(variant: SdkVariant): ObjectCache {
-    let cache = this.objectCaches.get(variant);
-    if (!cache) {
-      cache = new ObjectCache(
-        variant === 'tracing' ? { dbName: 'hajimi-ide-object-cache-tracing' } : undefined
-      );
-      this.objectCaches.set(variant, cache);
-    }
-    return cache;
-  }
-
   private getCodegen(variant: SdkVariant): PyodideConfigScheduler {
     let cg = this.codegenByVariant.get(variant);
     if (!cg) {
@@ -647,63 +537,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     return this.sdkCache.get(`${board}:tracing`) ?? this.sdkCache.get(`${board}:standard`);
   }
 
-  private async fetchSdkIndex(): Promise<unknown> {
-    if (!this.sdkIndexPromise) {
-      this.sdkIndexPromise = (async () => {
-        try {
-          const url = joinUrl(this.assetsBaseUrl, 'sdk/index.json');
-          const resp = await fetch(url);
-          if (!resp.ok) return null;
-          const ct = resp.headers?.get?.('content-type')?.toLowerCase() ?? '';
-          if (ct.includes('text/html')) return null;
-          const text = await resp.text();
-          if (!text.trim() || /^\s*<!doctype html/i.test(text)) return null;
-          return JSON.parse(text) as unknown;
-        } catch {
-          return null;
-        }
-      })();
-    }
-    return this.sdkIndexPromise;
-  }
-
-  async hasTracingSdk(board: SupportedBoardId): Promise<boolean> {
-    const cached = this.tracingSdkAvailability.get(board);
-    if (cached !== undefined) return cached;
-
-    const indexData = await this.fetchSdkIndex();
-    const fromIndex = parseSdkIndexHasTracing(indexData, board);
-    if (fromIndex !== null) {
-      this.tracingSdkAvailability.set(board, fromIndex);
-      return fromIndex;
-    }
-
-    const manifestUrl = joinUrl(this.assetsBaseUrl, `sdk/${board}-tracing/manifest.json`);
-    let available = false;
-    try {
-      const headResp = await fetch(manifestUrl, { method: 'HEAD' });
-      if (headResp.ok) {
-        const ct = headResp.headers?.get?.('content-type')?.toLowerCase() ?? '';
-        available = !ct.includes('text/html');
-      } else if (headResp.status === 405) {
-        const getResp = await fetch(manifestUrl);
-        if (getResp.ok) {
-          const ct = getResp.headers?.get?.('content-type')?.toLowerCase() ?? '';
-          if (!ct.includes('text/html')) {
-            const text = await getResp.text();
-            if (text.trim() && !/^\s*<!doctype html/i.test(text)) {
-              const parsed = JSON.parse(text) as Record<string, unknown>;
-              available = Boolean(parsed && typeof parsed === 'object');
-            }
-          }
-        }
-      }
-    } catch {
-      available = false;
-    }
-
-    this.tracingSdkAvailability.set(board, available);
-    return available;
+  async hasTracingSdk(_board: SupportedBoardId): Promise<boolean> {
+    return Boolean((await this.getAssetsManifest())?.fileHashes?.['west-wasm/ide-worker.js']);
   }
 
   private async getAssetsManifest(): Promise<AssetsManifestSnapshot | null> {
@@ -1262,180 +1097,31 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     return cached;
   }
 
-  private async loadBoardSdkVariant(
-    board: SupportedBoardId,
-    variant: SdkVariant,
-    onLog?: (line: string) => void,
-    silent = false
-  ): Promise<LoadedBoardSdkBundle> {
-    const cacheKey: SdkCacheKey = `${board}:${variant}`;
-    let cached = this.sdkCache.get(cacheKey);
-    if (!cached) {
-      const sdkDir = variant === 'tracing' ? `${board}-tracing` : board;
-      const variantLabel = variant === 'tracing' ? `${board}-tracing (SystemView)` : board;
-      onLog?.(`[sdk] 首次加载板卡 SDK (${variantLabel})...`);
-      const runner = async (report: (message: string) => void): Promise<LoadedBoardSdkBundle> => {
-        const srcBundle = await this.loadBoardSdkSources(board, variant, onLog, report);
-        const { manifest, rawManifest, pythonFileCount } = srcBundle;
-        const sdkFiles: Record<string, string | Uint8Array> = { ...srcBundle.sdkFiles };
-        const baseCfg = rawManifest.baselineConfig;
-
-        // Tier-3 (prewarmed-objs.bin.gz) 与 Tier-1 (isa-runtime.bin.gz) 并行流式拉取，缩短编译冷启动耗时
-        report('并行预热对象包与运行时静态库...');
-        const objectCache = this.getObjectCache(variant);
-        const archiveNames: string[] = [...manifest.tier1Archives];
-
-        const prewarmTask = (async (): Promise<{ count: number; raw?: Uint8Array }> => {
-          try {
-            const prewarmRel = `sdk/${sdkDir}/prewarmed-objs.bin.gz`;
-            const prewarmUrl = joinUrl(this.assetsBaseUrl, prewarmRel);
-            const prewarmHash = await this.getAssetContentHash(prewarmRel);
-            let prewarmHit = false;
-            const prewarmProg = makeProgressReporter(`${sdkDir}/prewarmed-objs.bin.gz`, onLog);
-            const bytes = await fetchGzipAndValidate(prewarmUrl, {
-              expected: 'any',
-              contentHash: prewarmHash,
-              onCacheHit: (b) => {
-                prewarmHit = true;
-                onLog?.(`[cache] 本地缓存命中 ${sdkDir}/prewarmed-objs.bin.gz (${formatBytesMb(b)})`);
-              },
-              onProgress: (l, t) => {
-                if (!prewarmHit) prewarmProg(l, t);
-              },
-            });
-            const count = await objectCache.importPrewarmedBundle(bytes);
-            return { count, raw: bytes };
-          } catch {
-            // Graceful fallback: live compile via Wasm Clang
-            return { count: rawManifest.tiers?.prewarmedObjs?.objectCount ?? 0 };
-          }
-        })();
-
-        const isaTask = (async (): Promise<void> => {
-          try {
-            const isaRel = `sdk/${sdkDir}/isa-runtime.bin.gz`;
-            const isaUrl = joinUrl(this.assetsBaseUrl, isaRel);
-            const isaHash = await this.getAssetContentHash(isaRel);
-            let isaHit = false;
-            const isaProg = makeProgressReporter(`${sdkDir}/isa-runtime.bin.gz`, onLog);
-            const rawIsa = await fetchGzipAndValidate(isaUrl, {
-              expected: 'any',
-              contentHash: isaHash,
-              onCacheHit: (b) => {
-                isaHit = true;
-                onLog?.(`[cache] 本地缓存命中 ${sdkDir}/isa-runtime.bin.gz (${formatBytesMb(b)})`);
-              },
-              onProgress: (l, t) => {
-                if (!isaHit) isaProg(l, t);
-              },
-            });
-            try {
-              const unpacked = await decodeMsdkContainer(rawIsa);
-              for (const item of unpacked) {
-                sdkFiles[item.name.replace(/^\/+/, '')] = item.bytes;
-                if (!archiveNames.includes(item.name)) archiveNames.push(item.name);
-              }
-            } catch {
-              sdkFiles['__tier1__/isa-runtime.bin'] = rawIsa;
-            }
-          } catch {
-            // Optional during early bootstrap
-          }
-        })();
-
-        const [prewarmRes] = await Promise.all([prewarmTask, isaTask]);
-        const prewarmedObjectCount = prewarmRes.count;
-        const prewarmRawBytes = prewarmRes.raw;
-
-        const meta: SdkMetadataSnapshot = {
-          board,
-          fullName: rawManifest.fullName,
-          mcu: rawManifest.mcu,
+  // Board sources are used only for editor metadata, never for firmware.
+  private ensureBoardSdk(board: SupportedBoardId): Promise<LoadedBoardSdkBundle> {
+    const key: SdkCacheKey = `${board}:standard`;
+    let pending = this.sdkCache.get(key);
+    if (!pending) {
+      pending = this.loadBoardSdkSources(board, 'standard').then((sources) => {
+        const { manifest, rawManifest, sdkFiles, pythonFileCount } = sources;
+        return { ...sources, meta: {
+          board, fullName: rawManifest.fullName, mcu: rawManifest.mcu,
           mamboCommit: rawManifest.mamboCommit ?? null,
           zephyrCommit: rawManifest.zephyrCommit ?? null,
-          tier1Archives: archiveNames,
-          sourceCount: Object.keys(sdkFiles).length,
-          pythonFileCount,
-          prewarmedObjectCount,
+          tier1Archives: [], sourceCount: Object.keys(sdkFiles).length,
+          pythonFileCount, prewarmedObjectCount: 0,
           linkerScript: manifest.linkerScriptPath,
           linkerFlags: [...(manifest.linkerFlags ?? [])],
-          baselineConfig: baseCfg,
-        };
-
-        onLog?.(
-          `[sdk] ${variantLabel} 就绪: ${meta.sourceCount} 个源码文件 (Python=${meta.pythonFileCount}), ${meta.prewarmedObjectCount} 个预热对象。`
-        );
-        return { variant, manifest, rawManifest, meta, sdkFiles, prewarmRawBytes };
-      };
-
-      const task = silent
-        ? runner(() => undefined)
-        : runWithNotificationProgress(`HAJIMI Web IDE: 加载 ${variantLabel} 板卡 SDK`, runner);
-
-      cached = task.catch((err) => {
-        this.sdkCache.delete(cacheKey);
-        throw err;
-      });
-      this.sdkCache.set(cacheKey, cached);
+          baselineConfig: rawManifest.baselineConfig,
+        } };
+      }).catch((error) => { this.sdkCache.delete(key); throw error; });
+      this.sdkCache.set(key, pending);
     }
-    return cached;
-  }
-
-  private async ensureBoardSdk(
-    board: SupportedBoardId,
-    options?: { tracing?: boolean; onLog?: (line: string) => void } | ((line: string) => void)
-  ): Promise<LoadedBoardSdkBundle> {
-    const opts = typeof options === 'function' ? { onLog: options } : (options ?? {});
-    const onLog = opts.onLog;
-    const fallbackLog = () => {
-      onLog?.(
-        `[sdk] 当前站点尚未部署 ${board}-tracing SystemView Board SDK，将自动回退标准 SDK（仍可使用 Mode A 零改动追踪与 Mode B mambo_trace.h 纳秒埋点；如需完整 SystemView 内核事件流，请在仓库运行 release-wasm-sdk.yml 生成 -tracing SDK）。`
-      );
-    };
-
-    if (opts.tracing) {
-      const available = await this.hasTracingSdk(board);
-      if (!available) {
-        fallbackLog();
-        return this.loadBoardSdkVariant(board, 'standard', onLog);
-      }
-      try {
-        return await this.loadBoardSdkVariant(board, 'tracing', onLog);
-      } catch {
-        this.tracingSdkAvailability.set(board, false);
-        fallbackLog();
-        return this.loadBoardSdkVariant(board, 'standard', onLog);
-      }
-    }
-
-    return this.loadBoardSdkVariant(board, 'standard', onLog);
+    return pending;
   }
 
   async getSdkMetadata(board: SupportedBoardId): Promise<SdkMetadataSnapshot> {
-    const bundle = await this.ensureBoardSdk(board);
-    return bundle.meta;
-  }
-
-  /**
-   * 后台分阶段静默预热（不抢占首屏 sdk-sources.json.gz 带宽、不弹打扰进度条、全程复用同一 Promise）：
-   * 1. 当前板卡 prewarmed-objs.bin.gz + isa-runtime.bin.gz
-   * 2. Wasm ARM 编译器 (llvm-arm.wasm.gz + clang-res-bundle.json.gz)
-   * 3. Web GDB 17.2 (gdb.wasm.gz + gdb.js)
-   * 真正点击 Build / Debug 时自动判断：已下完则 0ms 秒开，下载中则直接 await 接力等待。
-   */
-  private prewarmToolchainInBackground(board: SupportedBoardId): void {
-    void (async () => {
-      try {
-        await this.loadBoardSdkVariant(board, 'standard', undefined, true).catch(() => undefined);
-        await Promise.all([
-          this.ensureWasmModule(undefined, true).catch(() => undefined),
-          this.ensureClangRes().catch(() => undefined),
-        ]);
-        await this.ensureGdbAssets(undefined, true).catch(() => undefined);
-      } catch {
-        // 离线或网络波动时静默跳过，不干扰主流程
-      }
-    })();
+    return (await this.ensureBoardSdk(board)).meta;
   }
 
   async getSdkOverlayBundle(board: SupportedBoardId): Promise<{
@@ -1444,10 +1130,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     includeDirs: string[];
     defines: string[];
   }> {
-    // 快路径：仅拉取 manifest + sdk-sources.json.gz 即立刻返回挂载 zephyr/ 与 modules/ 文件树并启动 LSP，
-    // 不被十几 MB 的 prewarmed-objs.bin.gz / isa-runtime.bin.gz 阻塞；随后在后台静默预热编译包、Wasm 编译器与 GDB。
-    const sources = await this.loadBoardSdkSources(board, 'standard');
-    this.prewarmToolchainInBackground(board);
+    const sources = await this.ensureBoardSdk(board);
     return {
       sdkFiles: sources.sdkFiles,
       zephyrCommit: sources.rawManifest.zephyrCommit ?? undefined,
@@ -1472,7 +1155,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     devicetreeGeneratedH: string;
   }> {
     const startMs = Date.now();
-    const sdkBundle = await this.ensureBoardSdk(board, { tracing: false });
+    const sdkBundle = await this.ensureBoardSdk(board);
     const baseCfg = sdkBundle.rawManifest.baselineConfig;
     const readSdkText = (rawPath: string): string => {
       const norm = rawPath.replace(/^\/+/, '');
@@ -1586,62 +1269,12 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
 
   async getSdkTraceMetadata(
     board: SupportedBoardId,
-    tracing?: boolean
+    _tracing?: boolean
   ): Promise<{ dotConfig?: string; offsetsH?: string; cpuFreqHz?: number }> {
-    let bundle: LoadedBoardSdkBundle | undefined;
-    try {
-      if (tracing === true) {
-        bundle = await this.ensureBoardSdk(board, { tracing: true });
-      } else if (tracing === false) {
-        bundle = await this.ensureBoardSdk(board, { tracing: false });
-      } else {
-        const cached = this.getLoadedSdkPromise(board);
-        bundle = cached ? await cached : await this.ensureBoardSdk(board, { tracing: false });
-      }
-    } catch {
-      bundle = undefined;
-    }
-
-    const readSdkText = (candidates: Array<string | undefined>): string | undefined => {
-      if (!bundle) return undefined;
-      for (const raw of candidates) {
-        if (!raw) continue;
-        const norm = raw.replace(/^\/+/, '');
-        const entry = bundle.sdkFiles[norm];
-        if (typeof entry === 'string' && entry.length > 0) return entry;
-        if (entry instanceof Uint8Array && entry.byteLength > 0) return textDecoder.decode(entry);
-      }
-      return undefined;
-    };
-
-    let dotConfig = readSdkText([
-      bundle?.rawManifest.baselineConfig?.dotConfig,
-      'sdk/build/zephyr/.config',
-      'build/zephyr/.config',
-    ]);
-    if (!dotConfig && this.fs.hasFile('build/zephyr/.config')) {
-      dotConfig = this.fs.readTextFile('build/zephyr/.config');
-    }
-
-    let offsetsH = readSdkText([
-      'sdk/build/zephyr/include/generated/zephyr/offsets.h',
-      'sdk/build/zephyr/include/generated/offsets.h',
-      'build/zephyr/include/generated/zephyr/offsets.h',
-    ]);
-    if (!offsetsH && bundle) {
-      const offsetKey = Object.keys(bundle.sdkFiles).find(
-        (k) => k === 'offsets.h' || k.endsWith('/offsets.h')
-      );
-      if (offsetKey) {
-        offsetsH = readSdkText([offsetKey]);
-      }
-    }
-    if (!offsetsH && this.fs.hasFile('build/zephyr/include/generated/zephyr/offsets.h')) {
-      offsetsH = this.fs.readTextFile('build/zephyr/include/generated/zephyr/offsets.h');
-    }
-
-    const cpuFreqHz = parseCpuFreqHzFromDotConfig(dotConfig, board);
-    return { dotConfig, offsetsH, cpuFreqHz };
+    const read = (path: string) => this.fs.hasFile(path) ? this.fs.readTextFile(path) : undefined;
+    const dotConfig = read('build/zephyr/.config');
+    const offsetsH = read('build/zephyr/include/generated/zephyr/offsets.h');
+    return { dotConfig, offsetsH, cpuFreqHz: parseCpuFreqHzFromDotConfig(dotConfig, board) };
   }
 
   private createToolchainRunner(
@@ -1698,6 +1331,20 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     };
   }
 
+  cancelBuild(): boolean {
+    return this.boardWorker.cancel();
+  }
+
+  async cleanBuild(): Promise<void> {
+    await this.boardWorker.clear();
+  }
+
+  async listBuildBoards(): Promise<Record<string, string>> {
+    const response = await fetch(joinUrl(this.assetsBaseUrl, 'west-wasm/boards.json'));
+    if (!response.ok) throw Error('Cannot read West board catalog: ' + response.status);
+    return response.json();
+  }
+
   async buildFirmware(
     options: BuildOptions,
     fsFiles: Map<string, string>
@@ -1723,8 +1370,6 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       }
 
       // 自动读取板卡级应用 overlay 与 conf
-      const boardOverlay = appFiles[`boards/${options.board}.overlay`];
-      const boardConf = appFiles[`boards/${options.board}.conf`];
       const readOptFile = (raw?: string): string | undefined => {
         if (!raw?.trim()) return undefined;
         const p = raw.trim().replace(/^\/+/, '');
@@ -1766,17 +1411,15 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         }
       }
 
-      const supported =
-        hasWasmJspi() &&
-        !options.tracing &&
-        !options.dryRun &&
-        !options.externalRepoInfo &&
-        !options.optAll &&
-        !options.debug &&
-        (!options.optLevel || options.optLevel === 'default') &&
-        typeof Worker !== 'undefined';
-      const assets = supported ? (await this.getAssetsManifest())?.fileHashes : undefined;
-      if (assets?.['west-wasm/ide-worker.js']) {
+      if (!hasWasmJspi() || typeof Worker === 'undefined') {
+        throw Error('Python West 需要支持 WebAssembly JSPI 和 Worker 的浏览器');
+      }
+      const assets = (await this.getAssetsManifest())?.fileHashes;
+      if (!assets?.['west-wasm/ide-worker.js']) {
+        this.assetsManifestPromise = undefined;
+        throw Error('缺少 hajimi-wasm-sdk，请更新站点资源或检查 assetsBaseUrl');
+      }
+      {
         const revision = await sha256Hex(
           Object.keys(assets)
             .filter((p) => p.startsWith('west-wasm/'))
@@ -1796,6 +1439,25 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           joinUrl(this.assetsBaseUrl, 'west-wasm/ide-worker.js'),
           request
         );
+        const commands = built.outputs['build/compile_commands.json'];
+        const entries: Array<{ file: string }> = commands ? JSON.parse(textDecoder.decode(commands)) : [];
+        const trace = {
+          backend: 'Python West / CMake / Ninja', board: options.board,
+          appRootPath: options.app, dryRun: Boolean(options.dryRun),
+          configMode: built.mode, configFingerprint: revision,
+          unitCount: entries.length, userUnitCount: entries.filter((u) => u.file.includes('/hajimi_app/')).length,
+          compiledCount: built.compiled, cachedCount: built.hits, success: true,
+          stageTimesMs: { worker: built.ms }, overrides: Object.keys(request.overrides),
+          externalRepoInfo: options.externalRepoInfo, cmake: { flags: request.flags, sysbuild: request.sysbuild },
+        };
+        await this.fs.writeFile({ scheme: 'hajimi-fs', path: '/mambo/build/west-trace.json' } as never,
+          textEncoder.encode(JSON.stringify(trace, null, 2)), { create: true, overwrite: true });
+        if (built.mode === 'dry-run') {
+          const stdout = built.plan ?? '';
+          options.onLog?.(stdout);
+          return { success: true, app: options.app, board: options.board,
+            durationMs: Date.now() - startMs, diagnostics: [], stdout };
+        }
         const elfPath = 'build/zephyr/zephyr.elf',
           binPath = 'build/zephyr/zephyr.bin';
         const elfBytes = built.outputs[elfPath],
@@ -1805,7 +1467,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           Object.entries(built.outputs).map(([path, data]) => {
             if (
               (!path.startsWith('build/zephyr/') &&
-                !['build/compile_commands.json', 'build/build.log'].includes(path) &&
+                !['build/compile_commands.json', 'build/build.log', 'build/CMakeCache.txt', 'build/build.ninja'].includes(path) &&
                 !(options.sysbuild && (path === 'build/domains.yaml' ||
                   /^build\/[\w.-]+\/(?:compile_commands\.json|zephyr\/[\w.-]+)$/.test(path)))) ||
               path.includes('..')
@@ -1818,6 +1480,9 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
             );
           })
         );
+        if (options.verbose && built.outputs['build/build.log'] && built.compiled) {
+          options.onLog?.(textDecoder.decode(built.outputs['build/build.log']));
+        }
         const stdout =
           '[sdk] ' +
           built.mode +
@@ -1838,209 +1503,25 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           elfPath,
           binPath,
           flashUsedBytes: binBytes.length,
-          flashTotalBytes: BOARD_SPECS[options.board].flashSizeBytes,
-          sramTotalBytes: BOARD_SPECS[options.board].sramSizeBytes,
+          flashTotalBytes: BOARD_SPECS[options.board]?.flashSizeBytes,
+          sramTotalBytes: BOARD_SPECS[options.board]?.sramSizeBytes,
           durationMs: Date.now() - startMs,
           diagnostics: [],
           stdout,
         };
       }
-      if (options.sysbuild) throw Error('--sysbuild requires the Python West SDK and standard build options');
-      // 递归解析 CMakeLists.txt（支持 add_subdirectory / include / compile_definitions / compile_options）
-      const cmakeResult = appFiles['CMakeLists.txt']
-        ? parseCMakeLists(appFiles['CMakeLists.txt'], {
-            baseDir: '',
-            availableFiles: Object.keys(appFiles),
-            readFile: (posixPath) => {
-              const norm = posixPath.replace(/^\/+/, '');
-              return appFiles[norm] ?? fsFiles.get(norm);
-            },
-          })
-        : undefined;
-
-      const [wasmModule, clangRes, sdkBundle] = await Promise.all([
-        this.ensureWasmModule(options.onLog),
-        this.ensureClangRes(options.onLog),
-        this.ensureBoardSdk(options.board, {
-          tracing: Boolean(options.tracing),
-          onLog: options.onLog,
-        }),
-      ]);
-
-      // 按 SDK 变体使用隔离的 ObjectCache 与 Codegen，防止 standard / tracing 构建产物互相污染
-      const objectCache = this.getObjectCache(sdkBundle.variant);
-      const codegen = this.getCodegen(sdkBundle.variant);
-
-      // 若跨会话或手动清理导致 IndexedDB 缺失预热基线，幂等重导 prewarmed-objs
-      const sampleKey = objectCache.getSamplePrewarmKey();
-      if (
-        sdkBundle.prewarmRawBytes &&
-        (!sampleKey || !(await objectCache.has(sampleKey)))
-      ) {
-        await objectCache.importPrewarmedBundle(sdkBundle.prewarmRawBytes);
-      }
-
-      // 收集工作区 lib/、drivers/、include/ 与 Kconfig 文件，供条件库扫描与 Kconfig select/default 展开使用
-      const workspaceFiles: Record<string, string> = {};
-      for (const [rawPath, content] of fsFiles.entries()) {
-        const rel = rawPath.replace(/^\/+/, '');
-        if (
-          rel === 'Kconfig' ||
-          rel === 'CMakeLists.txt' ||
-          /^(?:lib|drivers|include)\//.test(rel)
-        ) {
-          workspaceFiles[rel] = content;
-        }
-      }
-
-      // 缺失的 Zephyr 上游可选子系统源码回退拉取（通过 ZephyrTreeOverlay 直拉并持久化缓存到 IndexedDB）
-      const resolveMissingSource = async (virtualPath: string): Promise<Uint8Array | null> => {
-        const stripped = virtualPath.replace(/^\/+/, '').replace(/^workspace\//, '');
-        if (zephyrOverlay?.readFile) {
-          const hit = await zephyrOverlay
-            .readFile(stripped, { allowDirectUpstreamFetch: true })
-            .catch(() => null);
-          if (hit && hit.byteLength > 0) return hit;
-        }
-        const commit = sdkBundle.rawManifest.zephyrCommit;
-        if (commit && stripped.startsWith('zephyr/') && typeof globalThis.fetch === 'function') {
-          const subPath = stripped.slice('zephyr/'.length);
-          const url = `https://raw.githubusercontent.com/zephyrproject-rtos/zephyr/${encodeURIComponent(commit)}/${subPath}`;
-          try {
-            const resp = await fetch(url);
-            if (resp.ok) {
-              return new Uint8Array(await resp.arrayBuffer());
-            }
-          } catch {
-            // 离线或网络错误时静默降级
-          }
-        }
-        return null;
-      };
-
-      // 将 SDK variant（tracing / standard）与所有 sdkOverrides 路径+内容哈希显式纳入配置指纹注释行
-      // （不影响 Kconfig 解析，但确保修改 .h 头文件后未改动 .c 时绝不会误命中旧 .o 对象缓存）
-      const extraConfLines: string[] = [];
-      if (rawExtraConf) extraConfLines.push(rawExtraConf);
-      if (sdkBundle.variant === 'tracing') {
-        extraConfLines.push('# mambo-sdk-variant=tracing');
-      }
-      const overrideKeys = Object.keys(sdkOverrides).sort();
-      if (overrideKeys.length > 0) {
-        const hashParts: Array<string | Uint8Array> = [];
-        for (const key of overrideKeys) {
-          hashParts.push(key, '\0', toBytes(sdkOverrides[key]), '\n');
-        }
-        const overridesHash = await sha256Hex(hashParts);
-        extraConfLines.push(`# mambo-sdk-overrides-sha256=${overridesHash}`);
-      }
-      const extraConf = extraConfLines.length > 0 ? extraConfLines.join('\n') : undefined;
-
-      const runner = this.createToolchainRunner(wasmModule, clangRes);
-      const pipeline = new MamboCompilerPipeline({
-        manifests: { [options.board]: sdkBundle.manifest } as Record<
-          SupportedBoardId,
-          PipelineBoardManifest
-        >,
-        toolchain: runner,
-        codegen,
-        objectCache,
-      });
-
-      const result = await pipeline.build(
-        {
-          board: options.board,
-          appFiles,
-          sdkFiles: sdkBundle.sdkFiles,
-          sdkOverrides,
-          workspaceFiles,
-          resolveMissingSource,
-          verbose: options.verbose,
-          pristine: options.pristine,
-          debug: options.debug,
-          optLevel: options.optLevel,
-          optAll: options.optAll,
-          dryRun: options.dryRun,
-          extraOverlay,
-          extraConf,
-          boardOverlay,
-          boardConf,
-          cmakeResult,
-          appRootPath: appPrefix || '.',
-          externalRepoInfo: options.externalRepoInfo,
-        },
-        options.onLog
-      );
-
-      // Persist all transparent build outputs back into hajimi-fs concurrently
-      await Promise.all(
-        Object.entries(result.buildOutputs).map(([outRelPath, data]) => {
-          const bytes = typeof data === 'string' ? textEncoder.encode(data) : data;
-          return this.fs.writeFile(
-            { scheme: 'hajimi-fs', path: `/mambo/${outRelPath}` } as never,
-            bytes,
-            { create: true, overwrite: true }
-          );
-        })
-      );
-
-      const elfBytes = result.buildOutputs['build/zephyr/zephyr.elf'];
-      const binBytes = result.buildOutputs['build/zephyr/zephyr.bin'];
-      const elfBuf = elfBytes instanceof Uint8Array ? elfBytes : undefined;
-      const binBuf = binBytes instanceof Uint8Array ? binBytes : undefined;
-
-      // 还原被剥离的 appPrefix，使终端、Problems 面板与 MCP 诊断均显示完整工作区相对路径
-      const restoreAppRelPath = (rawPath: string): string => {
-        if (!rawPath || !appPrefix) return rawPath;
-        const stripped = rawPath.replace(/\\/g, '/').trim().replace(/^\/+/, '').replace(/^\.\//, '');
-        if (!stripped || stripped.startsWith(`${appPrefix}/`)) return rawPath;
-        const withApp = `${appPrefix}/${stripped}`;
-        if (fsFiles.has(withApp)) return withApp;
-        if (!stripped.includes('/')) {
-          const withAppSrc = `${appPrefix}/src/${stripped}`;
-          if (fsFiles.has(withAppSrc)) return withAppSrc;
-        }
-        return rawPath;
-      };
-      const normalizedDiagnostics = result.diagnostics.map((d) => ({
-        ...d,
-        file: restoreAppRelPath(d.file),
-        ...(Array.isArray(d.notes)
-          ? {
-              notes: d.notes.map((n) => ({
-                ...n,
-                file: restoreAppRelPath(n.file),
-              })),
-            }
-          : {}),
-      }));
-
-      const boardSpec = BOARD_SPECS[options.board];
-      const mem = result.memoryUsage;
-      return {
-        success: result.success,
-        board: options.board,
-        app: options.app,
-        elfBytes: elfBuf,
-        binBytes: binBuf,
-        elfPath: elfBuf ? 'build/zephyr/zephyr.elf' : undefined,
-        binPath: binBuf ? 'build/zephyr/zephyr.bin' : undefined,
-        durationMs: Date.now() - startMs,
-        flashUsedBytes: mem?.flashUsedBytes,
-        flashTotalBytes: mem?.flashTotalBytes ?? boardSpec.flashSizeBytes,
-        sramUsedBytes: mem?.ramUsedBytes,
-        sramTotalBytes: mem?.ramTotalBytes ?? boardSpec.sramSizeBytes,
-        diagnostics: normalizedDiagnostics,
-        stdout: result.logs.join('\n'),
-      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
+      const errors = parseCompilerDiagnostics(msg, 'compile')
+        .filter((d) => d.severity === 'error')
+        .map((d) => ({ ...d, file: d.file.replace('/work/mambo/hajimi_app/', options.app + '/') }));
+      options.onLog?.('[west build] ' + msg);
       return {
         success: false,
         board: options.board,
         app: options.app,
         durationMs: Date.now() - startMs,
-        diagnostics: [
+        diagnostics: errors.length ? errors : [
           {
             file: options.app,
             line: 1,
@@ -2050,7 +1531,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
             stage: 'wasm-build',
           },
         ],
-        stdout: `[mambo-build] ${msg}`,
+        stdout: `[west build] ${msg}`,
       };
     }
   }

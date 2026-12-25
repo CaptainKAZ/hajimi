@@ -560,10 +560,10 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
     </div>
 
     <div class="row">
-      <label title="纯净重编：清空增量编译缓存后从头编译（保留板卡 SDK 预热基线）"><input type="checkbox" id="pristine" /> --pristine</label>
+      <label title="纯净重编：重新运行 Python West、CMake 和 Ninja，不复用构建快照"><input type="checkbox" id="pristine" /> --pristine</label>
       <label title="调试模式：对用户源码使用 -Og -g 优化，保留完整局部变量、行号与单步调试信息"><input type="checkbox" id="debug" /> --debug</label>
       <label title="详细模式：打印每个编译单元与链接步骤的完整命令行"><input type="checkbox" id="verbose" /> -v</label>
-      <label title="开启后优先使用 -tracing Board SDK 编译 SystemView 内核事件追踪"><input type="checkbox" id="tracing" /> Tracing (SystemView SDK)</label>
+      <label title="通过 Zephyr Kconfig 从源码构建 SEGGER SystemView"><input type="checkbox" id="tracing" /> Tracing (SystemView)</label>
     </div>
   </div>
 
@@ -639,7 +639,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
 
     <label for="optLevel">优化等级</label>
     <select id="optLevel" title="覆写用户源码编译器优化等级，并自动隔离增量 .o 缓存">
-      <option value="default">默认 (SDK)</option>
+      <option value="default">默认 (Zephyr)</option>
       <option value="Og">-Og (调试友好)</option>
       <option value="O0">-O0 (零优化)</option>
       <option value="O2">-O2 (速度优先)</option>
@@ -647,7 +647,7 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
     </select>
 
     <div class="row">
-      <label id="optAllLabel" title="连同底层 Zephyr / HAL / Mambo 驱动按所选优化等级全源码重编并缓存到本地（首次约 1.5~2.5 分钟，后续改 main.c 仍秒编）"><input type="checkbox" id="optAll" /> 连同底层 Zephyr/HAL/驱动一并重编 (--opt-all)</label>
+      <label id="optAllLabel" title="连同底层 Zephyr / HAL / Mambo 驱动按所选优化等级全源码重编并缓存到本地"><input type="checkbox" id="optAll" /> 连同底层 Zephyr/HAL/驱动一并重编 (--opt-all)</label>
     </div>
 
     <div class="row">

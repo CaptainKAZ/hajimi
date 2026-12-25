@@ -16,6 +16,8 @@ with ZipFile("www/west.zip") as archive:
     files = {"/work/" + key: archive.read(key).decode()
              for key in [".west/config", "project/west.yml"]}
 
+files["/work/hajimi-tracing.conf"] = (Path(__file__).resolve().parents[2] / "configs/tracing.conf").read_text()
+
 def collect(root, prefix, paths):
     for path in paths:
         if path.is_file() and not path.is_symlink():
@@ -52,6 +54,11 @@ for folder in ["boards", "dts"]:
     root = ws / "mambo"
     collect(root, "mambo", (f for f in (root / folder).rglob("*")
             if f.suffix in {".yaml", ".yml", ".dts", ".dtsi", ".h", ".txt"}))
+# Mambo requests optional compiler intermediates. Clang's -save-temps
+# driver requires native subprocesses unavailable in WASI. Keep the actual
+# compilation flags and drop only the diagnostic dump in Mambo's own module.
+mambo_cmake = "/work/mambo/CMakeLists.txt"
+files[mambo_cmake] = files[mambo_cmake].replace(" -save-temps", "")
 # Collect sources by subtree, without importing a native build graph.
 for folder in [
     "zephyr/kernel", "zephyr/arch/arm", "zephyr/arch/common", "zephyr/lib",

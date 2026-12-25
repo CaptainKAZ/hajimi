@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# Assemble the optional alpha SDK in a clean workspace. Use only public sources.
+# Assemble the browser SDK in a clean workspace. Use only public sources.
 set -euo pipefail
 src=$(cd "$(dirname "$0")" && pwd)
 assets=$(realpath "$1")
@@ -25,4 +25,8 @@ export WASI_SDK_PATH="$PWD/wasi"
 gcc=$(find "$PWD/arm" -name arm-zephyr-eabi-gcc -print -quit)
 ARM_LIBGCC=$("$gcc" -mcpu=cortex-m4 -mthumb -mfpu=fpv4-sp-d16 -mfloat-abi=hard -print-libgcc-file-name)
 export ARM_LIBGCC
+if [[ -n "${WEST_ORACLE:-}" ]]; then
+  python3 -m pip install pyelftools==0.33 pykwalify==1.8.0 jsonschema==4.17.3 packaging
+  bash "$src/tests/native.sh" "${gcc%gcc}"
+fi
 JOBS="${JOBS:-4}" bash "$src/build-process.sh" --stage-sdk "$assets"
