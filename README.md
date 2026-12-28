@@ -103,7 +103,7 @@
 
 | 方向 | 说明 |
 | :--- | :--- |
-| **[浏览器内 west/Zephyr 完整工作流](https://github.com/CaptainKAZ/hajimi/issues/33)** | 把 HAJIMI 从“预导出 SDK 的末端 app 编译”升级为浏览器内尽量完整的 west/Zephyr 工作流：运行真实 west/CMake/Ninja/Python/LLVM 等上游工具，覆盖 Kconfig/DTS、生成脚本、module、snippet、sysbuild 和源码驱动的新板上首次全编。动态板卡是其中一个结果；缓存只做加速，不要求机器码字节一致 |
+| **[动态板卡注册与 west/Zephyr 兼容性](https://github.com/CaptainKAZ/hajimi/issues/33)** | HAJIMI 2.0 已支持在浏览器中用 Python West、CMake 和 Ninja 从源码构建、增量编译和多镜像 sysbuild。下一步让用户从板卡源码发现并注册新板，验证新板首次全编，并对照原生 west 检查自定义模块、snippet 和生成脚本的构建结果。 |
 | **[ESP32 支持](https://github.com/CaptainKAZ/hajimi/issues/34)** | 独立架构主题：基于统一的浏览器构建运行时支持 ESP32 系列的编译、烧录、串口与调试能力；架构路线、分阶段范围和验收标准统一在该 Roadmap Issue 内维护 |
 | **[Mech Studio](https://github.com/CaptainKAZ/hajimi/issues/36)** | 面向机械同学的零代码调车模式：选型 / 手转绑定电机、现场秒编真实驱动、可视化操控卡片、示教软限位与五重安全护栏，并可导出 `.overlay` 给电控 |
 | **[Blockly 动作编排](https://github.com/CaptainKAZ/hajimi/issues/37)** | 积木式机构动作时序：浏览器实时执行，或一键生成 Mambo C 代码秒编脱机运行 |
