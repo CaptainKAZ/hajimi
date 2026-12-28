@@ -56,11 +56,16 @@ run() {
     { tail -100 "$log"; exit 1; }
   grep -E 'LAB (seed|advanced|adapter measured|measured|sysbuild test)|^\{.isolated' "$log"
 }
-for board in robomaster_board_c robomaster_board_a dm_mc02; do
-  run adapter-test "$board"
-  run seed-test "$board"
+groups=(robomaster_board_c robomaster_board_a dm_mc02 advanced sysbuild hot)
+if [[ -n "${2:-}" ]]; then groups=("$2"); fi
+for group in "${groups[@]}"; do
+  case "$group" in
+    robomaster_board_c|robomaster_board_a|dm_mc02)
+      run adapter-test "$group"
+      run seed-test "$group" ;;
+    advanced) run advanced-test ;;
+    sysbuild) run sysbuild-test ;;
+    hot) run python-overlay-test; run hot-test staged ;;
+    *) echo "Unknown regression group: $group" >&2; exit 2 ;;
+  esac
 done
-run advanced-test
-run python-overlay-test
-run sysbuild-test
-run hot-test staged

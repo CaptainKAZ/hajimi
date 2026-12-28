@@ -1,9 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: Apache-2.0
 set -eu
-test -f ninja.tar.gz || curl -fsSL https://codeload.github.com/ninja-build/ninja/tar.gz/refs/tags/v1.12.1 -o ninja.tar.gz
-sha256sum -c <<< "821bdff48a3f683bc4bb3b6f0b5fe7b2d647cf65d52aeb63328c91a6c6df285a  ninja.tar.gz"
-tar xf ninja.tar.gz
 cd ninja-1.12.1
 mkdir -p obj
 cp "$SRC/patches/subprocess-wasi.cc" src/

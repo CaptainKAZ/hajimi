@@ -214,7 +214,15 @@ jobs:
             echo "No release for $tag. Assemble the SDK from pinned sources."
           fi
 
+      - name: Cache patched CMake and Ninja Wasm
+        if: hashFiles('hajimi/sdk/wasm/tools.sh') != ''
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wasm-tools
+          key: wasm-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('hajimi/sdk/wasm/tools.sh', 'hajimi/sdk/wasm/ninja.sh', 'hajimi/sdk/wasm/link-cmake.py', 'hajimi/sdk/wasm/patches/**') }}
       - name: Assemble same-origin pages-dist bundle
+        env:
+          HAJIMI_TOOL_CACHE: ${{ runner.temp }}/wasm-tools
         run: |
           node hajimi/scripts/build_gh_pages.mjs \
             --vscode-web-dir "${{ runner.temp }}/vscode-web" \

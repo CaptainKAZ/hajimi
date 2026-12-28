@@ -53,7 +53,14 @@ jobs:
           python-version: '3.12'
       - id: id
         run: echo "version=$(python3 sdk/wasm/version.py)" >> "$GITHUB_OUTPUT"
+      - name: Cache patched CMake and Ninja Wasm
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wasm-tools
+          key: wasm-tools-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('sdk/wasm/tools.sh', 'sdk/wasm/ninja.sh', 'sdk/wasm/link-cmake.py', 'sdk/wasm/patches/**') }}
       - name: Build patched CMake, Ninja and West SDK
+        env:
+          HAJIMI_TOOL_CACHE: ${{ runner.temp }}/wasm-tools
         run: |
           mkdir -p "$RUNNER_TEMP/dist"
           WEST_ORACLE="$RUNNER_TEMP/dist/oracle.json" bash sdk/wasm/build.sh "$RUNNER_TEMP/assets"
@@ -67,7 +74,11 @@ jobs:
           retention-days: 7
 
   regression:
-    name: Chromium West, Ninja and sysbuild
+    name: Chromium / ${{ matrix.group }}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [robomaster_board_c, robomaster_board_a, dm_mc02, advanced, sysbuild, hot]
     needs: build
     runs-on: ubuntu-22.04
     timeout-minutes: 75
@@ -101,11 +112,11 @@ jobs:
           ref: ${{ steps.firmware.outputs.commit }}
           path: mambo
           persist-credentials: false
-      - name: Compile three boards, modify West, rebuild a second image and restore caches
+      - name: Run browser regression group
         run: |
           source "$RUNNER_TEMP/browser/bin/activate"
           export WEST_ORACLE="$RUNNER_TEMP/dist/oracle.json"
-          MAMBO_REPO_ROOT="$PWD/mambo" bash sdk/wasm/tests/check.sh "$RUNNER_TEMP/assets/west-wasm" | tee -a "$GITHUB_STEP_SUMMARY"
+          MAMBO_REPO_ROOT="$PWD/mambo" bash sdk/wasm/tests/check.sh "$RUNNER_TEMP/assets/west-wasm" "${{ matrix.group }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: [build, regression]

@@ -2,7 +2,6 @@
 # SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to a Zephyr checkout}"
-: "${WASI_SDK_PATH:?set WASI_SDK_PATH to a WASI SDK installation}"
 test -f "$ZEPHYR_BASE/scripts/west-commands.yml"
 mkdir -p www
 printf '{"private":true}\n' >package.json
@@ -35,6 +34,4 @@ sha256sum -c <<< "7e2c1229550f6e6c64398b551fd70d641709a02df9ae08449c6625451ab68c
 cp node_modules/microbit-clang-wasm/gen/llvm.core.wasm www/llvm.wasm
 sha256sum -c <<< "21ae6e9371064766efadd978ddc81cb9573669072583b7d9f4fc49c1c810b7ec  www/llvm.wasm"
 gzip -6 -n -c www/llvm.wasm >www/llvm.wasm.gz
-bash "$SRC/ninja.sh"
-cp ninja.wasm www/
 touch www/index.html
