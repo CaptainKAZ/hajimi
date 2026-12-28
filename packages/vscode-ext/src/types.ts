@@ -164,6 +164,8 @@ export interface MamboCoreAdapter {
   listBuildBoards?(): Promise<Record<string, string>>;
   buildFirmware?(options: BuildOptions, fsFiles: Map<string, string>): Promise<BuildArtifactResult>;
   flashFirmware?(options: {
+    /** 固件预检和选探针成功后，进入驱动时调用。 */
+    onDriverStart?: () => void;
     board: SupportedBoardId;
     runner: FlashRunnerId;
     binBytes?: Uint8Array;

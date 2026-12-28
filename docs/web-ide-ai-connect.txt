@@ -135,7 +135,12 @@ Safety levels:
 [Domain 4: Hardware Probe, Debug, Pinout, Live Watch & Symbols - 10 tools]
 18. hajimi_hw_status         (L0) {}
     Flash timeout is not cancellation. Poll the same session for activeFlash
-    (id, phase, progress, elapsedMs), then match lastFlashId and lastFlash.
+    (id, phase, progress, elapsedMs). Match lastFlashAttempt.id to your request.
+    lastFlashAttempt includes driverStarted and result. lastFlashId and lastFlash
+    track the latest driver operation, including failures. Cancellation and
+    preflight rejection preserve the previous driver result. Results can appear
+    during ELF loading or probe resume. Wait for activeFlash=null before reuse.
+    A 1 s plotter status timeout sets plotterStatus.error only.
     Do not retry, reload, unplug or open another probe client while busy.
 19. hajimi_west_flash        (L1) { board?, runner?, swdSpeedKhz?, verify?, reset? }
 20. hajimi_hw_control        (L2) { action*: "reset"|"halt"|"resume"|"custom", powerDisconnectedConfirmed?, params? }

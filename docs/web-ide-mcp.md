@@ -183,8 +183,9 @@ Windows 实测中，一次 CMSIS-DAP 烧录在 100 kHz 下写入 75,316 字节�
 
 1. 保持动力断开，留在原 IDE 会话，用 `hajimi_hw_status` 查询。不要刷新、拔线、并行启动 OpenOCD 或重复发起烧录。
 2. `activeFlash` 给出会话内编号 `id`、板卡、runner、开始时间、已用毫秒和最近一条进度消息。阶段依次可能为 `confirming`（等待确认）、`preparing`（准备探针）、`flashing`（含设备选择、写入和校验）、`loadingElf`、`resuming`。没有进度消息时 `progress` 为 null。多个请求共用同一个仲裁器时，重入请求会被拒绝，不排队。
-3. `locked` 表示该仲裁器已保留操作，不能据此认定 USB 被其他进程独占。`usbAuthorized` 也不能说明写入进度。等 `activeFlash` 变为 null，再核对 `lastFlashId` 和 `lastFlash` 的板卡、字节数、校验及复位结果。若错过编号、切换了会话或结果无法对应，先核实板内固件。出错时返回的零字节不能证明 Flash 未改变。
-4. 确认没有烧录操作后再排查外部占用。COM 口只对应串口功能，应分别核对 HID、Bulk 接口和后台采集进程。不要仅凭 Access denied 就重装驱动。
+3. 核对 `lastFlashAttempt.id`。它记录最近一个已有结果的受理请求，包含 `driverStarted` 和 `result`。取消、授权拒绝、固件预检失败或选探针失败只更新请求记录。忙时拒绝的重复请求不占用编号。
+4. `lastFlashId` 和 `lastFlash` 记录最近一次进入探针驱动的结果，包括失败。驱动返回后即可查看结果，即使仍在同步 ELF 或恢复示波器。进入驱动不保证发生过写入，出错时返回零字节也不能证明 Flash 未改变。例如 1 号成功、2 号取消后，`lastFlashAttempt.id` 为 2，`lastFlashId` 仍为 1。若编号无法对应，先核实板内固件。
+5. 等 `activeFlash` 变为 null 后再使用探针。`locked` 只表示该仲裁器已保留操作，`usbAuthorized` 不能说明写入进度。查询示波器状态超过 1 秒时，`plotterStatus.error` 会报告超时，其余烧录状态仍可读取。COM 口只对应串口功能，应分别核对 HID、Bulk 接口和后台采集进程。不要仅凭 Access denied 就重装驱动。
 
 ## 6. ARES Plotter 调参闭环
 
