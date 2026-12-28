@@ -72,7 +72,8 @@ const WORKFLOW_CHECKS = [
     requiredTokens: [
       'upstream-pins.json',
       'fetch_upstream_toolchains.mjs',
-      'release-wasm-sdk.yml',
+      'sdk/wasm/install.sh',
+      'sdk/wasm/version.py',
       'actions/deploy-pages@v4',
     ],
   },

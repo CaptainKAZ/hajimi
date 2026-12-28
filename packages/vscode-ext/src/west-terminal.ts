@@ -1110,6 +1110,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   private historyIndex = 0;
   private readonly stagedPaths = new Set<string>();
   private readonly commitLog: Array<{ hash: string; message: string; files: number; date: string }> = [];
+  private lineCount = 0;
   private readonly recentLines: string[] = [];
   private activeBuild: BuildArtifactResult | null = null;
   private readonly builtElfByApp = new Map<string, WestBuiltElfEntry>();
@@ -1128,6 +1129,15 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     return this.fallbackGitHubAuth;
   }
   private running = false;
+  private sequenceOwner?: symbol;
+  private westActive = false;
+
+  private liveBuild = false;
+  async firmwareSequence<T>(task: (run: (cmd: string, reveal?: boolean) => Promise<TerminalCommandResult>) => Promise<T>): Promise<T> {
+    if (this.running) throw Error('终端正在执行命令，重复请求未排队。');
+    return this.arbiter.withFirmware((owner) => task((cmd, reveal = true) =>
+      this.runOwnedCommand(cmd, reveal, owner)));
+  }
   private atPrompt = false;
   private pyodidePromise?: Promise<unknown>;
   private pyodideWorker?: {
@@ -1269,6 +1279,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
 
   private println(line = ''): void {
     const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
+    this.lineCount++;
     this.recentLines.push(clean);
     if (this.recentLines.length > 500) this.recentLines.shift();
     this.atPrompt = false;
@@ -1343,7 +1354,8 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   handleInput(data: string): void {
     if (this.running) {
       if (data.includes('\x03')) {
-        this.println('^C (当前操作不可强制中断硬件事务，等待安全收尾)');
+        const cancelled = this.getCoreAdapter()?.cancelBuild?.();
+        this.println(cancelled ? '^C West 构建已取消' : '^C (当前操作不可强制中断硬件事务，等待安全收尾)');
       }
       return;
     }
@@ -1695,7 +1707,16 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   /**
    * 程序化执行命令并在底部 `HAJIMI West` 终端同步回显（满足快捷面板按钮契约，并写入 ↑/↓ 历史栈）
    */
-  async runCommand(command: string, reveal = true): Promise<TerminalCommandResult> {
+  runCommand(command: string, reveal = true): Promise<TerminalCommandResult> {
+    return this.runOwnedCommand(command, reveal);
+  }
+
+  private async runOwnedCommand(command: string, reveal: boolean, owner?: symbol): Promise<TerminalCommandResult> {
+    if (this.running) {
+      const output = '终端正在执行命令，重复请求未排队。';
+      this.println(output);
+      return { command, output, exitCode: 1 };
+    }
     if (reveal && this.terminal) {
       this.terminal.show(true);
     }
@@ -1709,7 +1730,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       this.prompt();
     }
     this.println(command);
-    const result = await this.executeInternal(command, true);
+    const result = await this.executeInternal(command, true, owner);
     this.prompt();
     return result;
   }
@@ -1731,9 +1752,15 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     }
   }
 
-  private async executeInternal(command: string, capture: boolean): Promise<TerminalCommandResult> {
+  private async executeInternal(command: string, capture: boolean, owner?: symbol): Promise<TerminalCommandResult> {
     this.running = true;
-    const startIdx = this.recentLines.length;
+    this.sequenceOwner = owner;
+    // Let bash decide whether to execute flash. Only reserve the shared device
+    // across the chain and keep stdout inside bash for pipes/redirections.
+    const buildFlash = /^\s*west\s+build\b[^&;|\n]*&&\s*west\s+flash\b/.test(command);
+    this.liveBuild = (buildFlash || /^\s*west\s+(build|flash)\b/.test(command)) &&
+      !/[|;<>\n`&$]/.test(buildFlash ? command.replace('&&', '') : command);
+    const startIdx = this.lineCount;
     let exitCode = 0;
 
     try {
@@ -1746,15 +1773,21 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       if (trimmed === 'help') {
         this.printOutputText(this.buildHelpText(), false);
         exitCode = 0;
-        const output = capture ? this.recentLines.slice(startIdx).join('\n') : '';
+        const output = capture ? this.recentLines.slice(Math.max(0, this.recentLines.length - (this.lineCount - startIdx))).join('\n') : '';
         return { exitCode, output, command };
       }
 
       const currentCwd = this.cwd ? `/${this.cwd}` : '/';
-      const res = await this.bash.exec(trimmed, {
+      const execute = () => this.bash.exec(trimmed, {
         cwd: currentCwd,
         env: { OLDPWD: this.oldPwd },
       });
+      const res = buildFlash && !owner
+        ? await this.arbiter.withFirmware((token) => {
+            this.sequenceOwner = token;
+            return execute();
+          })
+        : await execute();
       this.syncCwdFromExec(res.env);
       if (res.stdout) this.printOutputText(res.stdout, false);
       if (res.stderr) this.printOutputText(res.stderr, true);
@@ -1764,9 +1797,11 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       exitCode = 1;
     } finally {
       this.running = false;
+      this.sequenceOwner = undefined;
+      this.liveBuild = false;
     }
 
-    const output = capture ? this.recentLines.slice(startIdx).join('\n') : '';
+    const output = capture ? this.recentLines.slice(Math.max(0, this.recentLines.length - (this.lineCount - startIdx))).join('\n') : '';
     return { exitCode, output, command };
   }
 
@@ -1780,7 +1815,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
         '\x1b[36mHAJIMI Web Shell (just-bash POSIX Sandbox + Wasm LLVM/binutils + On-Demand Pyodide)\x1b[0m',
         '',
         '1. Embedded Build, Inspection & Multi-Repo:',
-        '   west build [-b <board>] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
+        '   west build [-b <board>] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
         '   west trace [--mode swd|ring|sysview] [--duration <3|3s|3000ms>] [--app <app>] [--watch <sym1,sym2>]',
         '   west inspect [--json] [build|cmake|kconfig|dts|linker|sdk|python|env]',
         '   west which <subcommand>                              Locate Python source for a west command',
@@ -1814,7 +1849,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       '\x1b[36mHAJIMI Web Shell (just-bash POSIX 沙盒 + Wasm LLVM/binutils + 按需 Pyodide)\x1b[0m',
       '',
       '1. 嵌入式构建、全透明检视与分仓协作:',
-      '   west build [-b <board>] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
+      '   west build [-b <board>] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
       '   west trace [--mode swd|ring|sysview] [--duration <3|3s|3000ms>] [--app <app>] [--watch <sym1,sym2>]',
       '   west inspect [--json] [build|cmake|kconfig|dts|linker|sdk|python|env]',
       '   west which <subcommand>                              定位 west 子命令对应的 Python 源码',
@@ -2561,6 +2596,13 @@ except BaseException:
   }
 
   async runWestBuild(options: BuildOptions): Promise<BuildArtifactResult> {
+    if (this.running) throw Error('终端正在执行命令，重复请求未排队。');
+    this.running = true;
+    try { return await this.arbiter.withFirmware(() => this.buildExclusive(options)); }
+    finally { this.running = false; }
+  }
+
+  private async buildExclusive(options: BuildOptions): Promise<BuildArtifactResult> {
     const core = this.getCoreAdapter();
     if (!core?.buildFirmware) {
       const msg =
@@ -2630,15 +2672,32 @@ except BaseException:
     return `${lines.join('\n')}\n`;
   }
 
-  private async execWest(
+  private async execWest(args: string[], ctx: ResolvedCommandContext) {
+    if (!['build', 'flash', 'clean'].includes(args[0])) return this.execWestCommand(args, ctx);
+    if (this.westActive) return { stdout: '', stderr: '固件操作正在进行，重复请求未排队。', exitCode: 1 };
+    this.westActive = true;
+    try {
+      const run = (owner: symbol) => this.execWestCommand(args, ctx, owner);
+      return await (this.sequenceOwner ? run(this.sequenceOwner) : this.arbiter.withFirmware(run));
+    } finally {
+      this.westActive = false;
+    }
+  }
+
+  private async execWestCommand(
     args: string[],
-    _ctx: ResolvedCommandContext
+    _ctx: ResolvedCommandContext,
+    owner?: symbol
   ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
     const sub = args[0];
     const defaults = this.getDefaults();
 
     if (sub === 'boards') {
-      const lines = BOARD_IDS.map((id) => {
+      const catalog = await this.getCoreAdapter()?.listBuildBoards?.();
+      if (!catalog) return { stdout: '', stderr: '[west boards] 缺少 West SDK 板卡目录', exitCode: 1 };
+      const lines = Object.keys(catalog).sort().map((name) => {
+        if (!BOARD_IDS.includes(name as SupportedBoardId)) return name.padEnd(24) + catalog[name] + ' (build only)';
+        const id = name as SupportedBoardId;
         const meta = SUPPORTED_BOARDS[id];
         return `${meta.id.padEnd(20)} ${meta.mcu.padEnd(14)} Flash=${meta.flashBytes / 1024}KB SRAM=${meta.sramBytes / 1024}KB runner=${meta.defaultRunner} (${meta.displayName})`;
       });
@@ -2646,6 +2705,7 @@ except BaseException:
     }
 
     if (sub === 'clean') {
+      await this.getCoreAdapter()?.cleanBuild?.();
       this.activeBuild = null;
       this.builtElfByApp.clear();
       this.stateHooks.onCleanArtifacts?.();
@@ -2658,7 +2718,7 @@ except BaseException:
 
     if (sub === 'build') {
       const buildUsage =
-        'usage: west build [-b <board>] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]\n';
+        'usage: west build [-b <board>] [--sysbuild] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app] [-- -DKEY=value ...]\n';
       if (args.includes('-h') || args.includes('--help')) {
         return { stdout: buildUsage, stderr: '', exitCode: 0 };
       }
@@ -2672,13 +2732,15 @@ except BaseException:
       let verbose = false;
       let tracing = false;
       let tracingSpecified = false;
+      let sysbuild = false;
+      const cmakeArgs: string[] = [];
       let dryRun = false;
       let extraOverlay = '';
       let extraConf = '';
 
       for (let i = 1; i < args.length; i++) {
         const a = args[i];
-        if (a === '-b' && args[i + 1]) {
+        if ((a === '-b' || a === '--board') && args[i + 1]) {
           board = args[++i] as SupportedBoardId;
         } else if (a === '-p' || a === '--pristine') {
           pristine = true;
@@ -2709,6 +2771,8 @@ except BaseException:
           tracingSpecified = true;
         } else if (a === '-v' || a === '--verbose') {
           verbose = true;
+        } else if (a === '--sysbuild' || a === '--no-sysbuild') {
+          sysbuild = a === '--sysbuild';
         } else if (a === '--dry-run' || a === '-n') {
           dryRun = true;
         } else if (a === '--extra-dtc-overlay' && args[i + 1]) {
@@ -2716,13 +2780,18 @@ except BaseException:
         } else if (a === '--extra-conf' && args[i + 1]) {
           extraConf = args[++i];
         } else if (a === '--') {
-          continue;
+          cmakeArgs.push(...args.slice(i + 1));
+          break;
         } else if (a.startsWith('-DDTC_OVERLAY_FILE=')) {
           extraOverlay = a.slice('-DDTC_OVERLAY_FILE='.length);
         } else if (a.startsWith('-DEXTRA_CONF_FILE=')) {
           extraConf = a.slice('-DEXTRA_CONF_FILE='.length);
+        } else if (a.startsWith('-D')) {
+          cmakeArgs.push(a);
         } else if (!a.startsWith('-')) {
           app = a === '.' ? '.' : normalizeMamboPath(a);
+        } else {
+          return { stdout: '', stderr: '[west build] 不支持的参数 ' + a + '\n' + buildUsage, exitCode: 1 };
         }
       }
 
@@ -2737,7 +2806,8 @@ except BaseException:
         return { stdout: '', stderr: `[west build] ${msg}\n`, exitCode: 1 };
       }
       const mountedRepo = this.repoManager.findRepoForPath(app);
-      let streamed = false;
+      const log: string[] = [];
+      let lastMessage: string | undefined;
       const res = await core.buildFirmware(
         {
           app,
@@ -2745,18 +2815,21 @@ except BaseException:
           pristine,
           debug,
           optLevel,
-          optAll: optAll && optLevel !== 'default',
+          optAll: optAll && (debug || optLevel !== 'default'),
           verbose,
           tracing,
           dryRun,
+          sysbuild,
+          cmakeArgs,
           extraOverlay,
           extraConf,
           externalRepoInfo: mountedRepo
             ? { repo: mountedRepo.repo, ref: mountedRepo.ref, mountPrefix: mountedRepo.mountPrefix }
             : undefined,
           onLog: (line) => {
-            streamed = true;
-            this.println(line);
+            lastMessage = line;
+            if (this.liveBuild) this.printOutputText(line);
+            else log.push(line);
           },
         },
         this.fs.getAllTextFiles()
@@ -2764,10 +2837,11 @@ except BaseException:
       if (!dryRun) {
         this.recordBuiltArtifact(res);
       }
-      const formatted = this.formatBuildResult(streamed ? { ...res, stdout: '' } : res);
+      const formatted = this.formatBuildResult(lastMessage === res.stdout ? { ...res, stdout: '' } : res);
+      const stdout = this.liveBuild || !log.length ? '' : log.join('\n') + '\n';
       return res.success
-        ? { stdout: formatted, stderr: '', exitCode: 0 }
-        : { stdout: '', stderr: formatted, exitCode: 1 };
+        ? { stdout: stdout + formatted, stderr: '', exitCode: 0 }
+        : { stdout, stderr: formatted, exitCode: 1 };
     }
 
     if (sub === 'flash') {
@@ -2811,6 +2885,12 @@ except BaseException:
         }
       }
 
+      if (!BOARD_IDS.includes(board) || (this.activeBuild && this.activeBuild.board !== board)) {
+        return { stdout: '', stderr: '[west flash] 板卡未支持烧录或与上次构建不匹配，请确认目标并重新构建。', exitCode: 1 };
+      }
+      if (this.activeBuild && !this.activeBuild.success) {
+        return { stdout: '', stderr: '[west flash] 最近构建失败，请先重新构建。', exitCode: 1 };
+      }
       let binBytes =
         this.activeBuild?.board === board ? this.activeBuild.binBytes : undefined;
       let elfBytes =
@@ -2873,7 +2953,7 @@ except BaseException:
         reset,
         initiator: 'user',
         onProgress: (line) => this.println(line),
-      });
+      }, owner);
       if (res.success) {
         return {
           stdout: `[west flash] ${res.message} (${res.durationMs} ms)\n`,

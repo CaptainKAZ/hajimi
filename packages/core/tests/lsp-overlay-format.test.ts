@@ -211,7 +211,7 @@ test('3. ZephyrTreeOverlay SDK Override 只读门禁、双键输出、unified di
   assert.equal(overlay.stat('zephyr/kernel/sched.c')?.readonly, false);
   assert.equal(overlay.stat('zephyr/kernel/sched.c')?.overridden, true);
 
-  // 双键映射兼容 compiler-pipeline.ts（同时包含无前缀与 sdk/ 前缀）
+  // 双键映射兼容 board-sdk-worker.ts（同时包含无前缀与 sdk/ 前缀）
   const overridesMap = overlay.getSdkOverridesMap();
   assert.equal(toText(overridesMap['zephyr/kernel/sched.c']), modifiedCode);
   assert.equal(toText(overridesMap['sdk/zephyr/kernel/sched.c']), modifiedCode);

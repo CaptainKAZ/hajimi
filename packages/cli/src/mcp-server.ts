@@ -359,12 +359,16 @@ export class MamboWsBridge {
     }
 
     const reqId = `bridge-${this.nextReqSeq++}`;
-    const timeoutMs = options?.timeoutMs ?? 60_000;
+    const flashing = method === 'tools/call' && params?.name === 'hajimi_west_flash';
+    const timeoutMs = options?.timeoutMs ?? (flashing ? 300_000 : 60_000);
 
     return new Promise((resolveReq, rejectReq) => {
       const timer = setTimeout(() => {
         this.pending.delete(reqId);
-        rejectReq(new Error(`Session ${client.meta.sessionId} timed out after ${timeoutMs}ms`));
+        const hint = flashing
+          ? '。等待超时不会取消网页烧录，请查询同一会话的 hajimi_hw_status，切勿重试或拔线。'
+          : '';
+        rejectReq(new Error(`Session ${client.meta.sessionId} timed out after ${timeoutMs}ms${hint}`));
       }, timeoutMs);
       this.pending.set(reqId, { resolve: resolveReq, reject: rejectReq, timer });
       client.sendText(JSON.stringify({ id: reqId, method, params }));

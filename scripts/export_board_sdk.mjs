@@ -1,33 +1,25 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: Apache-2.0
 /**
- * Export a 3-tier transparent Board SDK from a standard Zephyr/Mambo west workspace.
+ * Export optional editor metadata from a standard Zephyr/Mambo west workspace.
  *
  * Usage:
  *   node export_board_sdk.mjs --workspace <dir> --board <board> --out <dir>
- *     [--build-dir <dir>] [--wasm <llvm-arm.wasm>] [--clang-res <clang-res-bundle.json.gz>]
+ *     [--build-dir <dir>]
  *
  * Outputs (each gzipped artifact strictly < 25 MB for Cloudflare Pages & GitHub Pages):
  *   - manifest.json
- *   - isa-runtime.bin.gz      (Tier-1: Cortex-M ABI archives: libc.a, libm.a, libgcc.a)
  *   - sdk-sources.json.gz     (Tier-2: headers, generated headers, linker.cmd, low-level .c/.S)
- *   - prewarmed-objs.bin.gz   (Tier-3: precompiled low-level .o cache built via llvm-arm.wasm)
  */
 
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import zlib from 'node:zlib';
 
-const SCRIPT_PATH = fileURLToPath(import.meta.url);
-const PREWARM_BATCH_SIZE = 10;
 
 const MAX_ARTIFACT_BYTES = 25 * 1024 * 1024;
-const CONTAINER_MAGIC = Buffer.from('MSDK', 'ascii');
-const CONTAINER_VERSION = 1;
 
 const HEADER_EXTS = new Set(['.h', '.hpp', '.inc', '.def', '.inl']);
 const SOURCE_EXTS = new Set(['.c', '.S', '.s']);
@@ -78,32 +70,6 @@ function writeGzipDeterministic(filePath, data) {
   assertUnderLimit(filePath, gz.length);
   fs.writeFileSync(filePath, gz);
   return { size: gz.length, rawSize: buf.length, sha256: sha256Hex(gz) };
-}
-
-function packBinaryContainer(entries) {
-  const index = [];
-  const chunks = [];
-  let offset = 0;
-
-  for (const entry of entries) {
-    const buf = entry.data;
-    index.push({
-      name: entry.name,
-      ...(entry.meta || {}),
-      offset,
-      size: buf.length,
-      sha256: sha256Hex(buf),
-    });
-    chunks.push(buf);
-    offset += buf.length;
-  }
-
-  const headerBuf = Buffer.from(JSON.stringify({ schemaVersion: CONTAINER_VERSION, entries: index }), 'utf8');
-  const preamble = Buffer.alloc(12);
-  CONTAINER_MAGIC.copy(preamble, 0);
-  preamble.writeUInt32LE(CONTAINER_VERSION, 4);
-  preamble.writeUInt32LE(headerBuf.length, 8);
-  return Buffer.concat([preamble, headerBuf, ...chunks]);
 }
 
 function splitCommandLine(cmd) {
@@ -414,14 +380,11 @@ function parseCompileEntry(entry, mapToVirtual) {
     flags.push(normalizeFlagToken(tok, baseDir, mapToVirtual));
   }
 
-  const rawOutput = entry.output || '';
-  const outputReal = rawOutput ? (path.isAbsolute(rawOutput) ? path.resolve(rawOutput) : path.resolve(baseDir, rawOutput)) : null;
 
   return {
+    rawOutput: entry.output || '',
     sourceReal: sourceAbs,
     sourceVirtual: mapToVirtual(sourceAbs),
-    rawOutput,
-    outputReal,
     flags,
     defines,
     includes,
@@ -448,133 +411,6 @@ function isLowLevelSource(virtualPath) {
   if (virtualPath.endsWith('/main.c')) return false;
   if (virtualPath.startsWith('/sdk/build/')) return true;
   return LOW_LEVEL_SEGMENTS.some((seg) => virtualPath.includes(seg));
-}
-
-function extractArchFlags(compileEntries) {
-  const firstEntry = compileEntries.find((e) => !/offsets|empty_file/.test(e.file || '')) || compileEntries[0];
-  const tokens = Array.isArray(firstEntry?.arguments)
-    ? firstEntry.arguments
-    : splitCommandLine(firstEntry?.command || '');
-  const archFlags = [];
-  for (const tok of tokens) {
-    if (
-      tok === '-mthumb' ||
-      tok.startsWith('-mcpu=') ||
-      tok.startsWith('-mabi=') ||
-      tok.startsWith('-mfpu=') ||
-      tok.startsWith('-mfloat-abi=')
-    ) {
-      if (!archFlags.includes(tok)) archFlags.push(tok);
-    }
-  }
-  return archFlags;
-}
-
-function queryCompilerLibPath(compiler, args) {
-  if (!compiler || !path.isAbsolute(compiler) || !fs.existsSync(compiler)) return null;
-  try {
-    const out = execFileSync(compiler, args, {
-      encoding: 'utf8',
-      stdio: ['ignore', 'pipe', 'ignore'],
-    }).trim();
-    if (out && fs.existsSync(out) && fs.statSync(out).isFile()) {
-      return path.resolve(out);
-    }
-  } catch {
-    // ignore and fallback
-  }
-  return null;
-}
-
-function collectRuntimeArchives(buildDir, compileEntries) {
-  const resolvedByName = new Map();
-  const wantedNames = ['libc.a', 'libm.a', 'libgcc.a'];
-  const firstCompiler = compileEntries[0]?.arguments?.[0] || splitCommandLine(compileEntries[0]?.command || '')[0];
-  const archFlags = extractArchFlags(compileEntries);
-
-  // 1. Highest priority for libc.a: Zephyr's board-specific picolibc/libc.a
-  const picolibcPath = path.join(buildDir, 'modules', 'picolibc', 'libc.a');
-  if (fs.existsSync(picolibcPath)) {
-    resolvedByName.set('libc.a', picolibcPath);
-  }
-
-  // 1b. If CONFIG_PICOLIBC=y and no build-local libc.a, resolve Zephyr SDK picolibc multilib archives first
-  if (isConfigPicolibc(buildDir, compileEntries) && firstCompiler) {
-    const toolchainRoot = path.resolve(path.dirname(firstCompiler), '..');
-    let multiDir = '';
-    if (path.isAbsolute(firstCompiler) && fs.existsSync(firstCompiler)) {
-      try {
-        multiDir = execFileSync(firstCompiler, [...archFlags, '-print-multi-directory'], {
-          encoding: 'utf8',
-          stdio: ['ignore', 'pipe', 'ignore'],
-        }).trim();
-      } catch {
-        multiDir = '';
-      }
-    }
-    const picoLibRoots = [];
-    if (multiDir && multiDir !== '.') {
-      picoLibRoots.push(path.join(toolchainRoot, 'picolibc', 'arm-zephyr-eabi', 'lib', multiDir));
-    }
-    picoLibRoots.push(path.join(toolchainRoot, 'picolibc', 'arm-zephyr-eabi', 'lib'));
-    for (const root of picoLibRoots) {
-      for (const name of ['libc.a', 'libm.a']) {
-        if (resolvedByName.has(name)) continue;
-        const candidate = path.join(root, name);
-        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
-          resolvedByName.set(name, path.resolve(candidate));
-        }
-      }
-    }
-  }
-
-  // 2. Exact multilib resolution via compiler -print-file-name / -print-libgcc-file-name
-  if (firstCompiler) {
-    if (!resolvedByName.has('libc.a')) {
-      const p = queryCompilerLibPath(firstCompiler, [...archFlags, '-print-file-name=libc.a']);
-      if (p) resolvedByName.set('libc.a', p);
-    }
-    const libgccPath = queryCompilerLibPath(firstCompiler, [...archFlags, '-print-libgcc-file-name']);
-    if (libgccPath) resolvedByName.set('libgcc.a', libgccPath);
-    const libmPath = queryCompilerLibPath(firstCompiler, [...archFlags, '-print-file-name=libm.a']);
-    if (libmPath) resolvedByName.set('libm.a', libmPath);
-  }
-
-  // 3. Fallback search only for any archive not resolved above
-  if (resolvedByName.size < wantedNames.length) {
-    const searchDirs = new Set();
-    const linkTxt = path.join(buildDir, 'CMakeFiles', 'zephyr_final.dir', 'link.txt');
-    if (fs.existsSync(linkTxt)) {
-      const text = fs.readFileSync(linkTxt, 'utf8');
-      for (const m of text.matchAll(/(\/[^\s'"]+\/(?:libc|libm|libgcc)\.a)/g)) {
-        const name = path.basename(m[1]);
-        if (!resolvedByName.has(name) && fs.existsSync(m[1])) resolvedByName.set(name, m[1]);
-      }
-      for (const m of text.matchAll(/-L([^\s'"]+)/g)) {
-        if (fs.existsSync(m[1])) searchDirs.add(m[1]);
-      }
-    }
-    for (const dir of searchDirs) {
-      for (const name of wantedNames) {
-        if (resolvedByName.has(name)) continue;
-        const full = path.join(dir, name);
-        if (fs.existsSync(full)) resolvedByName.set(name, full);
-      }
-    }
-  }
-
-  const out = [];
-  for (const name of wantedNames) {
-    const found = resolvedByName.get(name);
-    if (found) {
-      out.push({
-        name,
-        data: fs.readFileSync(found),
-        meta: { abi: 'cortex-m-picolibc', archFlags: archFlags.join(' ') },
-      });
-    }
-  }
-  return out;
 }
 
 function sanitizeFlagsForClang(flags) {
@@ -848,31 +684,6 @@ function collectGeneratedDir(files, dirPath, virtualPrefix) {
   }
 }
 
-function findNativeObjectForSource(buildDir, sourceVirtual) {
-  const rel = sourceVirtual.replace(/^\/+/, '');
-  const baseName = path.basename(rel);
-  const stack = [path.join(buildDir, 'zephyr')];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (!fs.existsSync(cur)) continue;
-    let entries;
-    try {
-      entries = fs.readdirSync(cur, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const ent of entries) {
-      const full = path.join(cur, ent.name);
-      if (ent.isDirectory()) {
-        stack.push(full);
-      } else if (ent.name === `${baseName}.obj` || ent.name === `${baseName}.o`) {
-        return full;
-      }
-    }
-  }
-  return null;
-}
-
 function collectSdkSources(workspace, parsedEntries, buildDir, mapToVirtual, externalIncMappings = []) {
   const files = {};
   const scannedDirs = new Set();
@@ -945,264 +756,7 @@ function collectSdkSources(workspace, parsedEntries, buildDir, mapToVirtual, ext
   return { files: sorted, pythonFileCount: Object.keys(pythonFiles).length };
 }
 
-function materializeVirtualFiles(rootDir, fileMap) {
-  for (const [vPath, content] of Object.entries(fileMap)) {
-    const dest = path.join(rootDir, vPath.replace(/^\/+/, ''));
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    fs.writeFileSync(dest, content, 'utf8');
-  }
-}
-
-async function runPrewarmBatch(taskFilePath) {
-  const { WASI } = await import('node:wasi');
-  const task = JSON.parse(fs.readFileSync(taskFilePath, 'utf8'));
-  const wasmBytes = fs.readFileSync(task.wasmPath);
-  const wasmModule = await WebAssembly.compile(wasmBytes);
-  const results = [];
-
-  for (const rule of task.batchRules) {
-    const isAsm = /\.(S|s)$/.test(rule.source);
-    const outName = rule.outName;
-    const args = [
-      'clang',
-      '--target=thumbv7em-none-eabihf',
-      ...task.resourceDirArgs,
-      ...sanitizeFlagsForClang(task.commonFlags),
-      ...sanitizeFlagsForClang(rule.flags),
-      ...task.commonDefines,
-      ...rule.defines,
-      ...task.commonIncludes.map((inc) => `-I${inc}`),
-      ...rule.includes.map((inc) => `-I${inc}`),
-      ...(isAsm ? ['-x', 'assembler-with-cpp'] : []),
-      '-c',
-      rule.source,
-      '-o',
-      '-',
-    ];
-
-    const outFile = path.join(task.objDir, outName);
-    const outFd = fs.openSync(outFile, 'w');
-    const wasi = new WASI({
-      version: 'preview1',
-      args,
-      stdout: outFd,
-      returnOnExit: true,
-      preopens: {
-        '/workspace': path.join(task.tempRoot, 'workspace'),
-        '/sdk': path.join(task.tempRoot, 'sdk'),
-        '/objs': task.objDir,
-        '/tmp': task.tmpDir,
-        ...(task.resourceDirArgs.length ? { '/clang': path.join(task.tempRoot, 'clang') } : {}),
-      },
-    });
-
-    const instance = await WebAssembly.instantiate(wasmModule, {
-      wasi_snapshot_preview1: wasi.wasiImport,
-    });
-
-    let ok = false;
-    let exitCode = 1;
-    try {
-      exitCode = wasi.start(instance);
-    } catch {
-      ok = false;
-    } finally {
-      fs.closeSync(outFd);
-    }
-    if (exitCode === 0 && fs.existsSync(outFile)) {
-      const stat = fs.statSync(outFile);
-      if (stat.size >= 4) {
-        const hdr = Buffer.alloc(4);
-        const rfd = fs.openSync(outFile, 'r');
-        fs.readSync(rfd, hdr, 0, 4, 0);
-        fs.closeSync(rfd);
-        ok = hdr[0] === 0x7f && hdr[1] === 0x45 && hdr[2] === 0x4c && hdr[3] === 0x46;
-      }
-    }
-    if (!ok && fs.existsSync(outFile)) {
-      fs.unlinkSync(outFile);
-    }
-    results.push({
-      source: rule.source,
-      outName,
-      ok,
-      exitCode,
-      kind: isAsm ? 'wasm-asm' : 'wasm-c',
-    });
-  }
-
-  fs.writeFileSync(`${taskFilePath}.out`, JSON.stringify(results), 'utf8');
-}
-
-async function prewarmObjectsWithWasm({ wasmPath, clangResPath, buildDir, sourceRules, commonFlags, commonDefines, commonIncludes, sdkFiles }) {
-  const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mambo-prewarm-'));
-  const objDir = path.join(tempRoot, 'objs');
-  const tmpDir = path.join(tempRoot, 'tmp');
-  const batchDir = path.join(tempRoot, 'batches');
-  fs.mkdirSync(objDir, { recursive: true });
-  fs.mkdirSync(tmpDir, { recursive: true });
-  fs.mkdirSync(batchDir, { recursive: true });
-
-  try {
-    materializeVirtualFiles(tempRoot, sdkFiles);
-
-    let resourceDirArgs = [];
-    if (clangResPath && fs.existsSync(clangResPath)) {
-      const bundle = JSON.parse(zlib.gunzipSync(fs.readFileSync(clangResPath)).toString('utf8'));
-      const rawFiles = bundle.files && typeof bundle.files === 'object' ? bundle.files : bundle;
-      const ver = bundle.resourceVersion || 'resource';
-      const resMount = path.join(tempRoot, 'clang', ver);
-      let incSubdir = `/clang/${ver}/include`;
-      for (const [rel, content] of Object.entries(rawFiles)) {
-        if (typeof content !== 'string') continue;
-        const cleanRel = rel.replace(/^clang-res\//, '').replace(/^\/+/, '');
-        const dest = path.join(resMount, cleanRel);
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, content, 'utf8');
-      }
-      if (!fs.existsSync(path.join(resMount, 'include', 'stddef.h'))) {
-        incSubdir = `/clang/${ver}`;
-      }
-      resourceDirArgs = ['-resource-dir', `/clang/${ver}`, '-isystem', incSubdir];
-    }
-
-    const dedupedRules = [];
-    const seen = new Set();
-    for (const rule of sourceRules) {
-      const isAsm = /\.(S|s)$/.test(rule.source);
-      const isC = rule.source.endsWith('.c');
-      if ((!isC && !isAsm) || seen.has(rule.source)) continue;
-      seen.add(rule.source);
-      const outName = `${sha256Hex(Buffer.from(rule.source)).slice(0, 16)}.o`;
-      dedupedRules.push({ ...rule, outName, isAsm });
-    }
-
-    const ruleBySource = new Map(dedupedRules.map((r) => [r.source, r]));
-    const cRulesForWasm = dedupedRules.filter((r) => !r.isAsm);
-    const batchResultMap = new Map();
-
-    // Run WASI clang in isolated child processes per batch so 4GB Wasm guard pages are reclaimed cleanly.
-    // Assembly (.S/.s) files skip WASI driver because WASI cannot spawn an external assembler subprocess.
-    for (let i = 0; i < cRulesForWasm.length; i += PREWARM_BATCH_SIZE) {
-      const batchRules = cRulesForWasm.slice(i, i + PREWARM_BATCH_SIZE).map((r) => ({
-        source: r.source,
-        outName: r.outName,
-        flags: r.flags,
-        defines: r.defines,
-        includes: r.includes,
-      }));
-      const batchIdx = Math.floor(i / PREWARM_BATCH_SIZE);
-      const taskFile = path.join(batchDir, `batch-${batchIdx}.json`);
-      fs.writeFileSync(
-        taskFile,
-        JSON.stringify({
-          wasmPath,
-          tempRoot,
-          objDir,
-          tmpDir,
-          resourceDirArgs,
-          commonFlags,
-          commonDefines,
-          commonIncludes,
-          batchRules,
-        }),
-        'utf8',
-      );
-      const child = spawnSync(process.execPath, [SCRIPT_PATH, '--prewarm-batch', taskFile], {
-        encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
-      if (child.stderr && child.stderr.trim()) {
-        process.stderr.write(child.stderr);
-      }
-      const outFile = `${taskFile}.out`;
-      if (fs.existsSync(outFile)) {
-        const parsed = JSON.parse(fs.readFileSync(outFile, 'utf8'));
-        for (const res of parsed) {
-          batchResultMap.set(res.source, res);
-        }
-      } else if (child.status !== 0) {
-        console.warn(`[export_board_sdk] Prewarm batch ${batchIdx} exited abnormally (status=${child.status}, signal=${child.signal})`);
-      }
-    }
-
-    const entries = [];
-    let wasmCount = 0;
-    let fallbackCount = 0;
-
-    for (const rule of dedupedRules) {
-      const outFile = path.join(objDir, rule.outName);
-      const res = batchResultMap.get(rule.source);
-      let kind = rule.isAsm ? 'wasm-asm' : 'wasm-c';
-      let builtBytes = null;
-
-      if (!rule.isAsm && res?.ok === true && fs.existsSync(outFile)) {
-        const candidate = fs.readFileSync(outFile);
-        if (isCompleteArmRelocatableElf(candidate)) {
-          builtBytes = candidate;
-          wasmCount++;
-        }
-      }
-      if (!builtBytes) {
-        if (rule.outputReal && fs.existsSync(rule.outputReal)) {
-          builtBytes = fs.readFileSync(rule.outputReal);
-          kind = rule.isAsm ? 'native-asm-fallback' : 'native-obj-fallback';
-          fallbackCount++;
-        } else if (buildDir) {
-          const nativeObj = findNativeObjectForSource(buildDir, rule.source);
-          if (nativeObj) {
-            builtBytes = fs.readFileSync(nativeObj);
-            kind = rule.isAsm ? 'native-asm-fallback' : 'native-obj-fallback';
-            fallbackCount++;
-          }
-        }
-        if (!builtBytes) {
-          console.warn(`[export_board_sdk] Skipping prewarm for ${rule.source} (exit=${res?.exitCode ?? 'batch-crash'})`);
-          continue;
-        }
-      }
-
-      entries.push({
-        name: rule.outName,
-        data: builtBytes,
-        meta: {
-          source: rule.source,
-          flagsHash: ruleBySource.get(rule.source).flagsHash,
-          kind,
-        },
-      });
-    }
-
-    console.log(`[export_board_sdk] Prewarm summary: wasm=${wasmCount}, fallback=${fallbackCount}, total=${entries.length}`);
-    return entries;
-  } finally {
-    fs.rmSync(tempRoot, { recursive: true, force: true });
-  }
-}
-
-function isCompleteArmRelocatableElf(buf) {
-  if (!buf || buf.length < 52) return false;
-  if (buf[0] !== 0x7f || buf[1] !== 0x45 || buf[2] !== 0x4c || buf[3] !== 0x46) return false;
-  if (buf[4] !== 1 || buf[5] !== 1) return false; // ELFCLASS32, ELFDATA2LSB
-  if (buf.readUInt16LE(16) !== 1 || buf.readUInt16LE(18) !== 40) return false; // ET_REL, EM_ARM
-  const eShoff = buf.readUInt32LE(32);
-  const eShentsize = buf.readUInt16LE(46);
-  const eShnum = buf.readUInt16LE(48);
-  if (eShnum === 0 || eShoff < 52 || eShentsize < 40) return false;
-  if (eShoff + eShnum * eShentsize > buf.length) return false;
-  for (let i = 0; i < eShnum; i++) {
-    const sh = eShoff + i * eShentsize;
-    const shType = buf.readUInt32LE(sh + 4);
-    const shOffset = buf.readUInt32LE(sh + 16);
-    const shSize = buf.readUInt32LE(sh + 20);
-    if (shType !== 8 /* SHT_NOBITS */ && shSize > 0 && shOffset + shSize > buf.length) {
-      return false;
-    }
-  }
-  return true;
-}
-
-async function inferOptionalWhenAll(sourceVirtual) {
+function inferOptionalWhenAll(sourceVirtual) {
   if (/\/zephyr\/(?:lib\/net_buf|subsys\/net)\/buf(?:_simple)?\.c$/.test(sourceVirtual)) {
     return ['CONFIG_NET_BUF'];
   }
@@ -1216,22 +770,15 @@ async function inferOptionalWhenAll(sourceVirtual) {
 }
 
 async function main() {
-  if (process.argv[2] === '--prewarm-batch' && process.argv[3]) {
-    await runPrewarmBatch(process.argv[3]);
-    return;
-  }
-
   const args = parseArgs(process.argv);
   const workspace = path.resolve(args.workspace || '');
   const board = args.board;
   const outDir = path.resolve(args.out || '');
   const buildDir = path.resolve(args['build-dir'] || path.join(workspace, 'build'));
-  const wasmPath = args.wasm ? path.resolve(args.wasm) : null;
-  const clangResPath = args['clang-res'] ? path.resolve(args['clang-res']) : null;
 
   if (!args.workspace || !board || !args.out) {
     throw new Error(
-      'Usage: export_board_sdk.mjs --workspace <dir> --board <board> --out <dir> [--build-dir <dir>] [--wasm <llvm-arm.wasm>] [--clang-res <clang-res-bundle.json.gz>]',
+      'Usage: export_board_sdk.mjs --workspace <dir> --board <board> --out <dir> [--build-dir <dir>]',
     );
   }
 
@@ -1281,8 +828,7 @@ async function main() {
   const commonDefSet = new Set(commonDefines);
   const commonIncSet = new Set(rawCommonIncludes);
 
-  // Keep outputReal only in-memory for prewarm fallback; never leak host absolute paths to manifest.json
-  const prewarmRules = lowLevelEntries.map((e) => {
+  const sourceRules = lowLevelEntries.map((e) => {
     const flags = sanitizeFlagsForClang(e.flags.filter((f) => !commonFlagSet.has(f)));
     const defines = e.defines.filter((d) => !commonDefSet.has(d));
     const includes = e.includes
@@ -1303,18 +849,8 @@ async function main() {
       includes,
       ...(whenAll ? { whenAll } : {}),
       flagsHash,
-      outputReal: e.outputReal,
     };
   });
-  const sourceRules = prewarmRules.map(({ outputReal: _omit, ...publicRule }) => publicRule);
-
-  // Tier 1: ISA ABI runtime archives
-  const runtimeEntries = collectRuntimeArchives(buildDir, compileCommands);
-  const tier1Meta = writeGzipDeterministic(
-    path.join(outDir, 'isa-runtime.bin.gz'),
-    packBinaryContainer(runtimeEntries),
-  );
-
   // Tier 2: Transparent SDK headers + generated headers + .config/zephyr.dts/linker.cmd + low-level sources + west/Zephyr Python internals
   const { files: sdkFiles, pythonFileCount } = collectSdkSources(
     workspace,
@@ -1328,26 +864,6 @@ async function main() {
     JSON.stringify({ schemaVersion: 1, board, fileCount: Object.keys(sdkFiles).length, pythonFileCount, files: sdkFiles }),
   );
 
-  // Tier 3: Prewarmed low-level object cache
-  let prewarmedEntries = [];
-  if (wasmPath && fs.existsSync(wasmPath)) {
-    prewarmedEntries = await prewarmObjectsWithWasm({
-      wasmPath,
-      clangResPath,
-      buildDir,
-      sourceRules: prewarmRules,
-      commonFlags,
-      commonDefines,
-      commonIncludes,
-      sdkFiles,
-    });
-  } else {
-    console.log('[export_board_sdk] No --wasm provided; emitting empty prewarmed-objs.bin.gz placeholder.');
-  }
-  const tier3Meta = writeGzipDeterministic(
-    path.join(outDir, 'prewarmed-objs.bin.gz'),
-    packBinaryContainer(prewarmedEntries),
-  );
 
   const mamboRepoDir = fs.existsSync(path.join(workspace, 'mambo', '.git')) ? path.join(workspace, 'mambo') : workspace;
   const manifest = {
@@ -1359,7 +875,6 @@ async function main() {
     flashBase: boardInfo.flashBase,
     mamboCommit: getGitHead(mamboRepoDir),
     zephyrCommit: getGitHead(path.join(workspace, 'zephyr')),
-    tier1Archives: runtimeEntries.map((r) => r.name),
     linkerScript: '/sdk/build/zephyr/linker.cmd',
     linkerFlags: [
       '--gc-sections',
@@ -1386,28 +901,18 @@ async function main() {
     commonIncludes,
     sourceRules,
     tiers: {
-      isaRuntime: {
-        file: 'isa-runtime.bin.gz',
-        archives: runtimeEntries.map((r) => r.name),
-        ...tier1Meta,
-      },
       sdkSources: {
         file: 'sdk-sources.json.gz',
         fileCount: Object.keys(sdkFiles).length,
         pythonFileCount,
         ...tier2Meta,
       },
-      prewarmedObjs: {
-        file: 'prewarmed-objs.bin.gz',
-        objectCount: prewarmedEntries.length,
-        ...tier3Meta,
-      },
     },
   };
 
   fs.writeFileSync(path.join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8');
   console.log(
-    `[export_board_sdk] Exported ${board}: runtime=${runtimeEntries.length} archives (${(tier1Meta.size / 1024).toFixed(1)} KB), sources=${Object.keys(sdkFiles).length} files (py=${pythonFileCount}) (${(tier2Meta.size / 1024 / 1024).toFixed(2)} MB), prewarmed=${prewarmedEntries.length} objs (${(tier3Meta.size / 1024 / 1024).toFixed(2)} MB)`,
+    `[export_board_sdk] Exported ${board}: ${Object.keys(sdkFiles).length} editor files (py=${pythonFileCount})`,
   );
 }
 

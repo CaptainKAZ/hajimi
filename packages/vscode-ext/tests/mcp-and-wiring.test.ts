@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import esbuild from 'esbuild';
 import { MAMBO_CLI_TOOLS } from '../../cli/src/tool-catalog.ts';
 
@@ -254,6 +254,7 @@ class MockMarkdownString {
 function createVscodeHarness() {
   const registeredCommands = new Map<string, (...args: unknown[]) => unknown>();
   const registeredWebviewViews = new Map<string, unknown>();
+  const retainedViews = new Set<string>();
   const registeredTreeViews = new Map<string, unknown>();
   const contextValues = new Map<string, unknown>();
   const warningPrompts: Array<{ message: string; items: string[] }> = [];
@@ -408,7 +409,8 @@ function createVscodeHarness() {
       },
       onDidCloseTerminal: () => new MockDisposable(),
       onDidChangeActiveTextEditor: () => new MockDisposable(),
-      registerWebviewViewProvider(viewType: string, provider: unknown) {
+      registerWebviewViewProvider(viewType: string, provider: unknown, options?: { webviewOptions?: { retainContextWhenHidden?: boolean } }) {
+        if (options?.webviewOptions?.retainContextWhenHidden) retainedViews.add(viewType);
         registeredWebviewViews.set(viewType, provider);
         return new MockDisposable(() => {
           registeredWebviewViews.delete(viewType);
@@ -494,6 +496,7 @@ function createVscodeHarness() {
     mockVscode,
     registeredCommands,
     registeredWebviewViews,
+    retainedViews,
     registeredTreeViews,
     contextValues,
     warningPrompts,
@@ -741,6 +744,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
       );
     }
     assert.ok(harness.registeredWebviewViews.has('hajimi.sidebar'), '激活后应注册 hajimi.sidebar');
+    assert.ok(harness.retainedViews.has('hajimi.sidebar'));
     assert.ok(harness.registeredWebviewViews.has('hajimi.liveWatch'), '激活后应注册 hajimi.liveWatch');
     assert.ok(harness.registeredTreeViews.has('hajimi.peripherals'), '激活后应注册 hajimi.peripherals');
 
@@ -1246,7 +1250,7 @@ test('8. 工具描述 (#22) 与 ai-connect.txt 契约 (#12) 及 CLI 打包/SKILL
   assert.ok(fs.existsSync(cliDistTypes), 'packages/cli/dist/index.d.ts 必须存在');
   assert.ok(fs.existsSync(cliDistBin), 'packages/cli/dist/cli.js 必须存在');
 
-  const cliExports = (await import(cliDistIndex)) as {
+  const cliExports = (await import(pathToFileURL(cliDistIndex).href)) as {
     MamboStdioMcpServer: new (bridge: unknown) => { readSkillResource(): Promise<string> };
     MAMBO_CLI_TOOLS: readonly unknown[];
   };
@@ -1444,6 +1448,46 @@ test('12. 启动挂载竞态: 恢复的 SDK 标签页等待 Overlay 挂载完成
   assert.doesNotMatch(fsSrc, /'zephyr\/'|'modules\/'|'sdk\/generated'/, 'hajimi-fs-provider.ts 不应写死覆盖层目录名');
 });
 
+test('工作区种子批量写入，重复加载跳过未变文件并保留本地编辑', async () => {
+  const harness = createVscodeHarness();
+  const { MamboFsProvider } = loadBundledModule<typeof import('../src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
+    harness.mockVscode
+  );
+  const workspace = new MamboFsProvider();
+  const batches: string[][] = [];
+  const db = {
+    transaction() {
+      const paths: string[] = [];
+      batches.push(paths);
+      const tx = {
+        objectStore: () => ({ put: (record: { path: string }) => paths.push(record.path) }),
+        oncomplete: () => {},
+      };
+      queueMicrotask(() => tx.oncomplete());
+      return tx;
+    },
+  };
+  Object.assign(workspace, { db });
+  const seed = {
+    'main.c': { content: 'original', sha: 'v1' },
+    'app.conf': { content: 'CONFIG_LOG=y', sha: 'config' },
+  };
+  await workspace.applySeedEntries(seed);
+  assert.deepEqual(batches, [['main.c', 'app.conf']]);
+  await workspace.applySeedEntries(seed);
+  assert.equal(batches.length, 1);
+  await workspace.writeTextFile('main.c', 'local');
+  const report = await workspace.applySeedEntries({
+    'main.c': { content: 'upstream', sha: 'v2' },
+    'app.conf': 'CONFIG_LOG=n',
+  });
+  assert.deepEqual(report.conflicts, [{ path: 'main.c', baseSha: 'v1', seedSha: 'v2' }]);
+  assert.equal(workspace.readTextFile('main.c'), 'local');
+  assert.equal(workspace.readTextFile('app.conf'), 'CONFIG_LOG=n');
+  assert.deepEqual(batches.at(-1), ['app.conf']);
+});
+
 const WEBVIEW_TARGETS: Array<[string, string]> = [
   ['sidebar-view.ts', 'MamboSidebarViewProvider'],
   ['build-analyzer-view.ts', 'MamboBuildAnalyzerPanel'],
@@ -1482,6 +1526,9 @@ function renderWebviewForTest(file: string, className: string): { html: string; 
   });
   const self = new Proxy(Object.create(Cls.prototype), {
     get(target, prop, receiver) {
+      if (file === 'sidebar-view.ts' && prop === 'handlers') {
+        return { getState: () => ({ apps: ['demo</script>'], app: 'demo</script>', board: 'dm_mc02' }) };
+      }
       if (prop in target) return Reflect.get(target, prop, receiver);
       return stub;
     },
@@ -1562,6 +1609,8 @@ test('14. 全部 Webview 在模拟 DOM 中运行无运行时异常，点击每�
       assert.ok(posted.length > 0, `${file} 脚本未运行到发送首条消息（可能在加载期中断）`);
 
       if (file === 'sidebar-view.ts') {
+        assert.equal(win.document.querySelector('select#app')?.value, 'demo</script>');
+        assert.equal(win.document.querySelector('select#board')?.value, 'dm_mc02');
         // 推送一份真实形态的状态，覆盖渲染分支
         win.dispatchEvent(
           new win.MessageEvent('message', {
@@ -1637,4 +1686,26 @@ test('14. 全部 Webview 在模拟 DOM 中运行无运行时异常，点击每�
       await win.happyDOM.close();
     }
   }
+});
+
+test('flash timeout is longer, explicit deadlines win, and timeouts never replay a write', async t => {
+  const { MamboWsBridge } = await import(pathToFileURL(path.join(ideRoot, 'packages/cli/dist/index.js')).href);
+  const bridge = new MamboWsBridge();
+  const sent: string[] = [];
+  t.mock.method(bridge, 'selectSession', () => ({
+    meta: { sessionId: 'test' },
+    sendText: (text: string) => sent.push(text),
+  }));
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const flash = { name: 'hajimi_west_flash' };
+  const pending = bridge.forwardRequest('tools/call', flash);
+  const read = bridge.forwardRequest('tools/call', { name: 'hajimi_hw_status' });
+  const custom = bridge.forwardRequest('tools/call', flash, { timeoutMs: 150000 });
+  t.mock.timers.tick(60000);
+  await assert.rejects(read, /60000ms/);
+  t.mock.timers.tick(90000);
+  await assert.rejects(custom, /150000ms.*hajimi_hw_status/);
+  t.mock.timers.tick(150000);
+  await assert.rejects(pending, /300000ms.*hajimi_hw_status/);
+  assert.equal(sent.length, 3);
 });

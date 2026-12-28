@@ -662,6 +662,8 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     if (this.initialized) return;
     this.initialized = true;
 
+    // 下载与本地恢复并行，合并仍须等待脏文件加载完成。
+    const seed = this.fetchSeed(seedUrl).catch(() => undefined);
     await this.openIndexedDb();
     if (this.db) {
       this.mode = 'indexeddb';
@@ -669,9 +671,10 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
     }
 
     // 首开自动挂载同源 workspace-seed.json.gz；已有缓存则走脏文件保护增量同步
-    if (typeof globalThis.fetch === 'function') {
+    const payload = await seed;
+    if (payload) {
       try {
-        await this.syncUpstreamSeed(seedUrl);
+        await this.applySeedEntries(payload.files ?? {});
       } catch {
         // 离线或无 seed 文件时保持空/缓存工作区不崩溃
       }
@@ -727,11 +730,17 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   }
 
   private async persistRecord(record: StoredFileRecord): Promise<void> {
-    if (!this.db) return;
+    await this.persistRecords([record]);
+  }
+
+  private async persistRecords(records: StoredFileRecord[]): Promise<void> {
+    if (!this.db || !records.length) return;
     await new Promise<void>((resolve, reject) => {
       const tx = this.db!.transaction(IDB_STORE, 'readwrite');
-      tx.objectStore(IDB_STORE).put(record);
+      const store = tx.objectStore(IDB_STORE);
+      for (const record of records) store.put(record);
       tx.oncomplete = () => resolve();
+      tx.onabort = () => reject(tx.error ?? new Error('IndexedDB write aborted'));
       tx.onerror = () => reject(tx.error ?? new Error('IndexedDB write error'));
     });
   }
@@ -750,20 +759,25 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
    * 同步上游 workspace-seed.json.gz，严格执行脏文件保护（baseSha + isDirty）
    */
   async syncUpstreamSeed(seedUrl: string): Promise<SeedSyncReport> {
+    const payload = await this.fetchSeed(seedUrl);
+    return this.applySeedEntries(payload.files ?? {});
+  }
+
+  private async fetchSeed(seedUrl: string): Promise<SeedPayload> {
     const resp = await fetch(seedUrl);
     if (!resp.ok) {
       throw new Error(`Seed fetch failed: HTTP ${resp.status}`);
     }
     const buf = await resp.arrayBuffer();
     const jsonText = seedUrl.endsWith('.gz') ? await gunzipToString(buf) : textDecoder.decode(buf);
-    const payload = JSON.parse(jsonText) as SeedPayload;
-    return this.applySeedEntries(payload.files ?? {});
+    return JSON.parse(jsonText) as SeedPayload;
   }
 
   async applySeedEntries(
     entries: Record<string, string | { content: string; sha?: string; encoding?: 'utf8' | 'base64' }>
   ): Promise<SeedSyncReport> {
     const report: SeedSyncReport = { updated: [], added: [], skippedDirty: [], conflicts: [] };
+    const changes = new Map<string, StoredFileRecord>();
     const events: vscode.FileChangeEvent[] = [];
     const now = Date.now();
 
@@ -771,6 +785,13 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
       const path = normalizeMamboPath(rawPath);
       if (!path) continue;
 
+      if (typeof rawEntry === 'object' && rawEntry.sha) {
+        const cached = changes.get(path) ?? this.files.get(path);
+        if (cached?.baseSha === rawEntry.sha) {
+          if (cached.isDirty) report.skippedDirty.push(path);
+          continue;
+        }
+      }
       const contentBytes =
         typeof rawEntry === 'string'
           ? textEncoder.encode(rawEntry)
@@ -782,51 +803,41 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
           ? rawEntry.sha
           : await computeSha256Hex(contentBytes);
 
-      const existing = this.files.get(path);
-      if (!existing) {
-        const rec: StoredFileRecord = {
-          path,
-          content: contentBytes,
-          baseContent: contentBytes.slice(),
-          baseSha: seedSha,
-          isDirty: false,
-          mtime: now,
-          ctime: now,
-        };
-        this.files.set(path, rec);
-        this.registerParentDirs(path);
-        await this.persistRecord(rec);
-        report.added.push(path);
-        events.push({ type: vscode.FileChangeType.Created, uri: this.toUri(path) });
-        continue;
-      }
+      const existing = changes.get(path) ?? this.files.get(path);
+      if (existing?.baseSha === seedSha && !existing.isDirty) continue;
+      changes.set(path, {
+        path,
+        content: contentBytes,
+        baseContent: contentBytes.slice(),
+        baseSha: seedSha,
+        isDirty: false,
+        mtime: now,
+        ctime: existing?.ctime ?? now,
+      });
+    }
 
-      if (existing.isDirty) {
+    // 旧种子计算哈希时可能有本地编辑，提交前按最新状态判断冲突。
+    const writes: StoredFileRecord[] = [];
+    for (const [path, record] of changes) {
+      const existing = this.files.get(path);
+      if (existing?.isDirty) {
         report.skippedDirty.push(path);
-        if (existing.baseSha !== seedSha) {
-          report.conflicts.push({ path, baseSha: existing.baseSha, seedSha });
+        if (existing.baseSha !== record.baseSha) {
+          report.conflicts.push({ path, baseSha: existing.baseSha, seedSha: record.baseSha });
         }
         continue;
       }
-
-      if (existing.baseSha !== seedSha) {
-        const rec: StoredFileRecord = {
-          path,
-          content: contentBytes,
-          baseContent: contentBytes.slice(),
-          baseSha: seedSha,
-          isDirty: false,
-          mtime: now,
-          ctime: existing.ctime,
-        };
-        this.files.set(path, rec);
-        this.registerParentDirs(path);
-        await this.persistRecord(rec);
-        report.updated.push(path);
-        events.push({ type: vscode.FileChangeType.Changed, uri: this.toUri(path) });
-      }
+      this.files.set(path, record);
+      this.registerParentDirs(path);
+      writes.push(record);
+      if (existing) report.updated.push(path);
+      else report.added.push(path);
+      events.push({
+        type: existing ? vscode.FileChangeType.Changed : vscode.FileChangeType.Created,
+        uri: this.toUri(path),
+      });
     }
-
+    await this.persistRecords(writes);
     if (events.length > 0) {
       this._onDidChangeFile.fire(events);
     }

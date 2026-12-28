@@ -8,7 +8,6 @@ import test from 'node:test';
 import {
   AIRCR_SYSRESETREQ,
   BOARD_SPECS,
-  BUILD_OUTPUT_PATHS,
   CORTEX_M_DEBUG_REGS,
   CORTEX_M_FAULT_REGS,
   CortexMHardwareDebug,
@@ -23,10 +22,8 @@ import {
   DHCSR_DBGKEY,
   DHCSR_S_HALT,
   DHCSR_S_REGRDY,
-  MamboCompilerPipeline,
   ObjectCache,
   PyodideConfigScheduler,
-  applyUserDebugFlags,
   buildArmMProfileTargetXml,
   buildBoardMemoryMapXml,
   computeConfigFingerprint,
@@ -668,112 +665,6 @@ test('ST-Link 与 CMSIS-DAP 调试传输适配器正确映射底层读写方法'
     'dap.writeMem32Block:20000000:8',
     'dap.close',
   ]);
-});
-
-// ==================== 5. compiler-pipeline Debug 模式与默认 -g ====================
-
-test('compiler-pipeline: 默认给用户源码补 -g，debug: true 降级优化为 -Og 且不影响 SDK 标志', async () => {
-  assert.deepEqual(applyUserDebugFlags(['-O2', '-Wall'], false), ['-O2', '-Wall', '-g']);
-  assert.deepEqual(applyUserDebugFlags(['-O2', '-g2'], false), ['-O2', '-g2']);
-  assert.deepEqual(applyUserDebugFlags(['-Os', '-Wall'], true), ['-Og', '-Wall', '-g']);
-  assert.deepEqual(applyUserDebugFlags(['-O3', '-g0'], true), ['-Og', '-g']);
-
-  const scheduler = new PyodideConfigScheduler();
-  const baseInput = {
-    board: 'robomaster_board_c' as const,
-    boardDts: '/ {};',
-    boardDefconfig: 'CONFIG_ARM=y\n',
-    prjConf: '',
-  };
-  const fp = await computeConfigFingerprint(baseInput);
-  scheduler.seedBaseline(fp, {
-    zephyrDts: '/ {};',
-    devicetreeGeneratedH: '#define DT_OK 1\n',
-    dotConfig: 'CONFIG_ARM=y\n',
-    autoconfH: '#define CONFIG_ARM 1\n',
-    kconfigValues: { CONFIG_ARM: true },
-  });
-
-  const pipeline = new MamboCompilerPipeline({
-    toolchain: {
-      async runClang() {
-        return { exitCode: 0, stdout: '', stderr: '', files: {} };
-      },
-      async runLld() {
-        return { exitCode: 0, stdout: '', stderr: '', files: {} };
-      },
-      async runObjcopy() {
-        return { exitCode: 0, stdout: '', stderr: '', files: {} };
-      },
-      async runSize() {
-        return { exitCode: 0, stdout: '', stderr: '', files: {} };
-      },
-    },
-    codegen: scheduler,
-    objectCache: new ObjectCache({ forceMemory: true }),
-    manifests: {
-      robomaster_board_c: {
-        board: 'robomaster_board_c',
-        tier1Archives: [],
-        commonFlags: ['-O2'],
-        commonDefines: ['__ZEPHYR__'],
-        includeDirs: ['include'],
-        linkerScriptPath: 'linker.cmd',
-        sources: [{ path: 'kernel/init.c', whenAll: ['CONFIG_ARM'] }],
-      },
-      robomaster_board_a: {
-        board: 'robomaster_board_a',
-        tier1Archives: [],
-        commonFlags: [],
-        commonDefines: [],
-        includeDirs: [],
-        linkerScriptPath: 'linker.cmd',
-        sources: [],
-      },
-      dm_mc02: {
-        board: 'dm_mc02',
-        tier1Archives: [],
-        commonFlags: [],
-        commonDefines: [],
-        includeDirs: [],
-        linkerScriptPath: 'linker.cmd',
-        sources: [],
-      },
-    },
-  });
-
-  const baseProject = {
-    board: 'robomaster_board_c' as const,
-    dryRun: true,
-    sdkFiles: {
-      'mambo/boards/dji/robomaster_board_c/robomaster_board_c.dts': '/ {};',
-      'mambo/boards/dji/robomaster_board_c/robomaster_board_c_defconfig': 'CONFIG_ARM=y\n',
-      'kernel/init.c': 'void kinit(void) {}\n',
-      'linker.cmd': 'SECTIONS {}',
-    },
-    appFiles: {
-      'src/main.c': 'int main(void) { return 0; }\n',
-    },
-  };
-
-  // 普通构建：user 源码自带 -g 且保留 -O2；SDK 源码不追加 -g
-  const normal = await pipeline.build(baseProject);
-  const normalUser = normal.compileCommands.find((c) => c.file === 'src/main.c')!;
-  const normalSdk = normal.compileCommands.find((c) => c.file === 'kernel/init.c')!;
-  assert.ok(normalUser.arguments.includes('-O2'));
-  assert.ok(normalUser.arguments.includes('-g'));
-  assert.ok(normalSdk.arguments.includes('-O2'));
-  assert.ok(!normalSdk.arguments.includes('-g'));
-
-  // Debug 构建：user 源码 -O2 -> -Og 并附带 -g；SDK 源码仍保持 -O2
-  const dbg = await pipeline.build({ ...baseProject, debug: true });
-  const dbgUser = dbg.compileCommands.find((c) => c.file === 'src/main.c')!;
-  const dbgSdk = dbg.compileCommands.find((c) => c.file === 'kernel/init.c')!;
-  assert.ok(dbgUser.arguments.includes('-Og'));
-  assert.ok(!dbgUser.arguments.includes('-O2'));
-  assert.ok(dbgUser.arguments.includes('-g'));
-  assert.ok(dbgSdk.arguments.includes('-O2'));
-  assert.ok(dbg.buildOutputs[BUILD_OUTPUT_PATHS.westTrace]);
 });
 
 // ==================== 6. gdb-wasm-host 资产加载测试 ====================

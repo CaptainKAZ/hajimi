@@ -107,7 +107,7 @@ const INDEX_PREFIXES = [
 ];
 
 const MAX_OVERLAY_INDEX_FILES = 4000;
-const OVERLAY_INDEX_BATCH_SIZE = 20;
+const INDEX_SLICE_MS = 12;
 
 const C_LANGUAGE_SELECTOR: vscode.DocumentSelector = [
   { language: 'c' },
@@ -624,7 +624,12 @@ export class CSymbolIndexer
     });
   }
 
-  private async indexOverlaySdkFilesBatched(): Promise<number> {
+  refreshAfterSdkMount(): void {
+    // 保留启动时建立的符号表，分时用新加载的 Tree-sitter 更新语法树。
+    this.overlayIndexPromise = this.indexOverlaySdkFilesBatched(true);
+  }
+
+  private async indexOverlaySdkFilesBatched(refreshWorkspace = false): Promise<number> {
     const overlay = this.fs.getZephyrOverlay();
     if (!overlay) return 0;
 
@@ -634,6 +639,21 @@ export class CSymbolIndexer
     }
 
     const gen = ++this.overlayIndexGeneration;
+    let sliceStart = Date.now();
+    if (refreshWorkspace && this.lspEngine.isUsingTreeSitter()) {
+      for (const path of this.fs.listAllPaths()) {
+        if (!this.isIndexTarget(path)) continue;
+        if (Date.now() - sliceStart >= INDEX_SLICE_MS) {
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          if (gen !== this.overlayIndexGeneration) return 0;
+          sliceStart = Date.now();
+        }
+        if (!this.fs.hasFile(path)) continue;
+        const content = await this.resolveDocumentContent(path);
+        if (gen !== this.overlayIndexGeneration) return 0;
+        this.lspEngine.indexFile(path, content);
+      }
+    }
 
     // 若本地 build/ 尚无生成配置，优先用 Overlay 中的 sdk/generated/{.config,zephyr.dts,autoconf.h} 补齐
     await this.loadGeneratedConfigsWithOverlayFallback();
@@ -675,28 +695,23 @@ export class CSymbolIndexer
       return indexedCount;
     }
 
-    for (let i = 0; i < pending.length; i += OVERLAY_INDEX_BATCH_SIZE) {
-      if (gen !== this.overlayIndexGeneration) return indexedCount;
-      const batch = pending.slice(i, i + OVERLAY_INDEX_BATCH_SIZE);
-      for (const item of batch) {
-        try {
-          const text = await overlay.readText(item.path);
-          if (gen !== this.overlayIndexGeneration) return indexedCount;
-          if (text !== null) {
-            this.lspEngine.indexFile(item.path, text);
-            if (!item.overridden) {
-              this.indexedReadonlyOverlayPaths.add(item.path);
-            } else {
-              this.indexedReadonlyOverlayPaths.delete(item.path);
-            }
-            indexedCount++;
-          }
-        } catch {
-          // 忽略单个文件解码或读取异常
-        }
-      }
-      if (i + OVERLAY_INDEX_BATCH_SIZE < pending.length) {
+    for (const item of pending) {
+      if (Date.now() - sliceStart >= INDEX_SLICE_MS) {
         await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        if (gen !== this.overlayIndexGeneration) return indexedCount;
+        sliceStart = Date.now();
+      }
+      try {
+        const text = await overlay.readText(item.path);
+        if (gen !== this.overlayIndexGeneration) return indexedCount;
+        if (text !== null) {
+          this.lspEngine.indexFile(item.path, text);
+          if (item.overridden) this.indexedReadonlyOverlayPaths.delete(item.path);
+          else this.indexedReadonlyOverlayPaths.add(item.path);
+          indexedCount++;
+        }
+      } catch {
+        // 忽略单个文件解码或读取异常
       }
     }
 

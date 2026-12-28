@@ -106,7 +106,7 @@ const DEFAULT_PWA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
  * 可选「完整 SDK」离线资产目录（位于 assets/ 下）。唯一声明点：
  * 构建期据此生成 assets-manifest.json 的 fullSdkAssetFiles，Service Worker 运行时只消费该清单。
  */
-const FULL_SDK_ASSET_DIRS = ['pyodide', 'zephyr-offline'];
+const FULL_SDK_ASSET_DIRS = ['pyodide', 'zephyr-offline', 'west-wasm'];
 
 const AUXILIARY_TOOLCHAIN_FILES = [
   'web-tree-sitter.js',
@@ -1316,7 +1316,8 @@ function buildWorkspaceSeed(repoRoot, outFile, siteCommit) {
   walk(rootResolved);
   const sorted = {};
   for (const key of Object.keys(files).sort()) {
-    sorted[key] = files[key];
+    const content = files[key];
+    sorted[key] = { content, sha: sha256Buffer(Buffer.from(content, 'utf8')) };
   }
 
   const seed = {
@@ -1437,6 +1438,9 @@ ${AI_AGENT_DISCOVERY_HEAD_TAGS}
   <link rel="apple-touch-icon" href="./assets/icon-192.png" />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./out/vs/workbench/workbench.web.main.internal.css" />
+  <link rel="modulepreload" href="./out/vs/workbench/workbench.web.main.internal.js" />
+  <link rel="preload" href="./extensions/${mamboDir}/dist/web/extension.js" as="fetch" crossorigin fetchpriority="low" />
+  <link rel="preload" href="./assets/workspace-seed.json.gz" as="fetch" crossorigin fetchpriority="low" />
   <style>
     html, body {
       margin: 0;
@@ -2379,6 +2383,16 @@ function main() {
   const outAssetsDir = path.join(outDir, 'assets');
   fs.mkdirSync(outAssetsDir, { recursive: true });
   const seedMeta = buildWorkspaceSeed(repoRoot, path.join(outAssetsDir, 'workspace-seed.json.gz'), siteCommit);
+  // All channels use the same build runtime, including standalone local previews.
+  const sdk = path.join(assetsDir, 'west-wasm');
+  if (!fs.existsSync(sdk)) {
+    const prepare = fileURLToPath(new URL('../sdk/wasm/build.sh', import.meta.url));
+    execFileSync('bash', [prepare, assetsDir], { stdio: 'inherit' });
+  }
+  for (const file of ['bootstrap.js', 'ide-worker.js', 'cm.wasm', 'ninja.wasm',
+    'llvm.wasm.gz', 'module-paths.json', 'boards.json', 'zeph.json.gz', 'family.json.gz', 'h7.json.gz']) {
+    if (!fs.statSync(path.join(sdk, file)).size) throw Error('Empty West SDK asset: ' + file);
+  }
   copyAssetsTree(assetsDir, outAssetsDir);
   copyAuxiliaryToolchainAssets(toolchainDir, outAssetsDir);
   const sdkIndex = writeSdkIndex(outAssetsDir);

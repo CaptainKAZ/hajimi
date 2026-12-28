@@ -19,6 +19,8 @@ export interface DeepLinkParams {
 }
 
 export interface BuildOptions {
+  sysbuild?: boolean;
+  cmakeArgs?: string[];
   app: string;
   board: SupportedBoardId;
   pristine?: boolean;
@@ -157,6 +159,9 @@ export interface RtosThreadSnapshot {
 }
 
 export interface MamboCoreAdapter {
+  cancelBuild?(): boolean;
+  cleanBuild?(): Promise<void>;
+  listBuildBoards?(): Promise<Record<string, string>>;
   buildFirmware?(options: BuildOptions, fsFiles: Map<string, string>): Promise<BuildArtifactResult>;
   flashFirmware?(options: {
     board: SupportedBoardId;
