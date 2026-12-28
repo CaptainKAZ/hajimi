@@ -81,7 +81,8 @@ export function boardRequest(
   }
   return {
     board: options.board,
-    jobs: options.jobs,
+    // Scheduling policy belongs to the IDE, outside SDK and firmware cache keys.
+    jobs: options.jobs ?? Math.min(globalThis.navigator?.hardwareConcurrency || 1, 16),
     app: options.app,
     overrides: patches,
     flags,

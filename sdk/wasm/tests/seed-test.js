@@ -12,9 +12,11 @@ export async function test() {
   const run = async (mode, tag, pristine = false) => {
     const log = [];
     const r = await adapter.buildFirmware({
-      board, app: 'new-app', pristine, onLog: line => log.push(line),
+      board, app: 'new-app', pristine, jobs: mode === 'incremental' ? 8 : undefined, onLog: line => log.push(line),
     }, files);
     console.log('LAB seed', board, r.durationMs, r.stdout.slice(0, 230));
+    const jobs = mode === 'incremental' ? 8 : Math.min(navigator.hardwareConcurrency || 1, 16);
+    if (!log.some(line => line.includes('Ninja -j' + jobs + ' '))) throw Error('Unexpected job count');
     if (!r.success || !r.stdout.includes('[sdk] ' + mode) ||
         !new TextDecoder().decode(r.binBytes).includes(tag))
       throw Error(log.join('\n').slice(-1600) + r.stdout.slice(-500));

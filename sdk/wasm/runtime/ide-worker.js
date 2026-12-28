@@ -150,7 +150,7 @@ async function run(project) {
   llvmModule().catch(() => {});
   try {
     const cores = navigator.hardwareConcurrency || 1;
-    const jobs = project.jobs ?? Math.min(cores, 16);
+    const jobs = project.jobs ?? Math.min(cores, 12);
     if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) throw Error('Invalid Ninja parallelism');
     project.progress('Ninja -j' + jobs + ' · 浏览器报告 ' + cores + ' 个逻辑线程');
     const { outputs, configured, plan } = await build(true, jobs, python, false, {

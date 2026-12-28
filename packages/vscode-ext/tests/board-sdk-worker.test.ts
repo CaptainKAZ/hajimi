@@ -22,6 +22,7 @@ test('Board SDK normalizes overlay aliases without editing application inputs', 
     'modules/lib/a.h': 'a',
   });
   assert.deepEqual(Object.keys(app), ['CMakeLists.txt']);
+  assert.equal(req.jobs, Math.min(globalThis.navigator?.hardwareConcurrency || 1, 16));
   assert.equal(req.flags.length, 2);
   assert.equal(req.pristine, true);
   assert.equal(req.files['.hajimi-extra.conf'], 'CONFIG_CAN=y');
