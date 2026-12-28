@@ -49,10 +49,10 @@
 
 The roadmap is tracked with GitHub Issues labeled [`roadmap`](https://github.com/CaptainKAZ/hajimi/issues?q=is%3Aissue+label%3Aroadmap):
 
-- **Dynamic board registry** — drive board list, MCU, default runner and memory regions from Board SDK `manifest.json` instead of hardcoded board IDs.
-- **ESP32 RISC-V (Phase 1 / 2)** — ESP32-C6 / C3 build + Type-C WebSerial flashing + serial plotting, then built-in USB-JTAG + RISC-V Debug Spec + GDB.
-- **Mech Studio** — zero-code mechanism tuning mode for mechanical engineers with motor binding, live-compiled real drivers, control cards, taught soft limits and five hardware safety guards.
-- **Blockly motion scripting** — block-based motion sequences executed live in the browser or compiled to Mambo C for offline runs.
+- **[Dynamic board registration and west/Zephyr compatibility](https://github.com/CaptainKAZ/hajimi/issues/33)** — HAJIMI 2.0 supports full source builds, incremental builds and multi-image sysbuild in the browser with Python West, CMake and Ninja. Next, discover and register boards from source, verify first builds on new boards and compare results for custom modules, snippets and generation scripts against native west.
+- **[ESP32 support](https://github.com/CaptainKAZ/hajimi/issues/34)** — a dedicated architecture track on the shared browser build runtime, covering ESP32-family compilation, flashing, serial output and debugging; architecture scope, phases and acceptance criteria live inside the Roadmap Issue.
+- **[Mech Studio](https://github.com/CaptainKAZ/hajimi/issues/36)** — zero-code mechanism tuning mode for mechanical engineers with motor binding, live-compiled real drivers, control cards, taught soft limits and five hardware safety guards.
+- **[Blockly motion scripting](https://github.com/CaptainKAZ/hajimi/issues/37)** — block-based motion sequences executed live in the browser or compiled to Mambo C for offline runs.
 
 ---
 
