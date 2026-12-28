@@ -220,6 +220,7 @@ flowchart LR
     - `Pre-commit`（SPDX、LF 换行、尾随空白静态规范检查）、`Target Console`（目标板彩色日志与 Zephyr Shell 控制台）、`分享现场包`（导出 `.mambo-repro.json` 或 `?repro=` 短链）、`导入现场包`（SHA-256 校验与 Diff 确认还原）、`离线 PWA 预缓存`（一键预下载同源工作台、扩展、Perfetto UI、工具链与 Board SDK 供无网赛场使用，附实时进度条）。
   - **折叠区「高级构建与硬件设置」**：
     - **优化等级**：默认跟随 Zephyr，可指定 `Og`、`O0`、`O2` 或 `Os` 覆盖应用目标。
+    - **`-j N`**：指定 Ninja 并行度（1～32），例如 `west build -j 8 template`。自动模式依据浏览器报告的逻辑线程数，最多 16 路。修改并行度不会让缓存失效。
     - **`--opt-all`**：将所选优化等级同时应用于 Zephyr、HAL 与驱动。
     - **烧录控制**：`100% 回读校验 (--verify)`（关闭时附加 `--no-verify`）与 `烧录后自动复位 (--reset)`（关闭时保持停核并附加 `--no-reset`）。
     - **配置扩展与安全**：`Extra Overlay (.overlay)`、`Extra Conf (.conf)` 与 `Agent 硬件控制授权`（`prompt` / `session_trust`）。
@@ -245,7 +246,7 @@ flowchart TD
 Web IDE 提供两类互补的终端与命令行能力：
 
 1. **`HAJIMI West` 交互终端（`vscode.Pseudoterminal`）**
-   - `west build [-b <board>] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all|--no-opt-all] [--tracing|--no-tracing] [-v|--verbose] [--dry-run|-n] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]`
+   - `west build [-b <board>] [-j N] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all|--no-opt-all] [--tracing|--no-tracing] [-v|--verbose] [--dry-run|-n] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app]`
      - `--debug` 启用 `-Og -g`，`--opt` 显式覆盖优化等级，`--opt-all` 同时调整内核与驱动，`--tracing` 开启 SystemView。用 `-- -DCONFIG_MAIN_STACK_SIZE=4096` 传递额外 CMake 参数。
      - `-v` 逐条回显 `[CACHE HIT]` / `[WASI CLANG]`、`ld.lld`、`llvm-objcopy`、`llvm-size` 完整命令行；
      - `--dry-run` 秒级干跑展开 CMake 递归源文件、宏定义、SDK 覆写清单与计划链接命令；
@@ -675,8 +676,8 @@ const res = await navigator.modelContext.callTool('hajimi_hw_status', {});
 
 Build & Flash、构建按钮、终端和 MCP 共享 [hajimi-wasm-sdk](../sdk/wasm/README.md)。浏览器需要 WebAssembly JSPI、Worker 和完整的 `assets/west-wasm/`。缺失能力会报错。可选 Board SDK 仅为编辑器提供头文件和源码索引。
 
-- 首次构建执行 Python West、CMake、Ninja、Clang/LLD，包括从源码编译 Picolibc。通过 `build/compile_commands.json`、`build/build.ninja` 与 `build/build.log` 检查实际命令。
-- 同一应用只改已有 C/汇编文件时复用 Ninja 图。成功快照按板卡和应用保存在 IndexedDB，SDK 版本、参数、覆写和输入变化会触发校验。存储配额不足时仅复用内存状态。
+- 首次打开 IDE 会在后台获取当前板卡的预热包。匹配标准模板时，`seeded` 表示复用了 CI 的 Ninja 构建目录，应用源码、ISR 和链接仍在本机执行。自定义工程会重新配置，Picolibc 仅复用命令和依赖都匹配的对象。无匹配包、摘要错误或 `--pristine` 均可现场全编。通过 `build/compile_commands.json`、`build/build.ninja` 与 `build/build.log` 检查实际命令。
+- 同一应用只改已有 C/汇编文件或 `src/`、`include/` 下有依赖记录的头文件时复用 Ninja 图。新增、删除文件或修改未跟踪的头文件会重新配置。成功快照按板卡和应用保存在 IndexedDB，SDK 版本、参数、覆写和输入变化会触发校验。存储配额不足时仅复用内存状态。
 - `west boards` 展示 SDK 目录。应用可以提供 `boards/<vendor>/<name>/board.yml` 及对应 DTS、Kconfig 等文件。当前源码包面向 STM32F4/H7，新增目标仅编译，硬件操作仍限定在已配置探针与内存布局的板卡。
 - `west build --dry-run` 运行配置与 Ninja 计划，不输出新固件。Ctrl+C 可中断当前构建。`west clean` 清空站点 Ninja 缓存和当前工作区构建目录。
 

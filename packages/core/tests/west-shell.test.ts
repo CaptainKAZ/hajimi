@@ -834,10 +834,14 @@ test('west build (--opt / --opt-all / -Os)、west flash (--speed / --no-verify /
   });
 
   // 1. west build --opt O0 --opt-all 与简写 -Os
-  const b1 = await terminal.runCommand('west build -b robomaster_board_c --opt O0 --opt-all template', false);
+  const b1 = await terminal.runCommand('west build -j 12 -b robomaster_board_c --opt O0 --opt-all template', false);
   assert.equal(b1.exitCode, 0);
   assert.equal(buildCalls[0].optLevel, 'O0');
   assert.equal(buildCalls[0].optAll, true);
+  assert.equal(buildCalls[0].jobs, 12);
+  for (const flag of ['-j0', '-j 33', '--jobs=abc', '-j']) {
+    assert.notEqual((await terminal.runCommand('west build ' + flag, false)).exitCode, 0);
+  }
 
   const b2 = await terminal.runCommand('west build -Os template', false);
   assert.equal(b2.exitCode, 0);

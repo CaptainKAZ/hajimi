@@ -22,9 +22,31 @@ test('Board SDK normalizes overlay aliases without editing application inputs', 
     'modules/lib/a.h': 'a',
   });
   assert.deepEqual(Object.keys(app), ['CMakeLists.txt']);
+  assert.equal(req.jobs, Math.min(globalThis.navigator?.hardwareConcurrency || 1, 16));
   assert.equal(req.flags.length, 2);
   assert.equal(req.pristine, true);
   assert.equal(req.files['.hajimi-extra.conf'], 'CONFIG_CAN=y');
+});
+
+test('Picolibc reuse checks command, generated headers and depfiles', () => {
+  const cwd = '/work/build';
+  const src = '/work/modules/lib/picolibc/a.c';
+  const obj = cwd + '/modules/picolibc/a.obj';
+  const config = cwd + '/autoconf.h';
+  const byte = new Uint8Array([7]);
+  const words = ['-Os', '-c', '-MF', obj + '.d', '-o', obj, src];
+  const seed = {
+    entries: new Map([[obj, [src, config]]]),
+    actions: { [obj]: JSON.stringify([cwd, words]) },
+    snapshot: { [obj]: byte, [obj + '.d']: byte, [config]: byte },
+  };
+  const files = { [src]: byte, [config]: byte.slice() };
+  const cache = hotObjects(undefined, undefined, seed);
+  assert.ok(cache.lookup(cwd, words, files));
+  assert.equal(cache.lookup(cwd, ['-Og', ...words.slice(1)], files), undefined);
+  assert.equal(cache.lookup(cwd, words, { ...files, [config]: new Uint8Array([8]) }), undefined);
+  assert.equal(cache.lookup(cwd, words, { [src]: byte }), undefined);
+  assert.deepEqual(cache.stats(), { compiled: 0, hits: 1 });
 });
 
 test('Ninja restore drops unknown objects, changed inputs and generated ISR outputs', () => {

@@ -17,6 +17,12 @@ export function llvmModule() {
   return (modulePromise ??= WebAssembly.compileStreaming(fetchLlvm()));
 }
 export async function arm(tool, args, cwd, files, mount) {
+  // Clang's driver accepts these linker options but diagnoses them for each
+  // compile-only invocation. Keep them intact for driver queries and links.
+  if (tool === 'clang' && !args[0]?.startsWith('-cc1') &&
+      args.some((a) => ['-c', '-S', '-E'].includes(a))) {
+    args = args.filter((a) => !['--rtlib=libgcc', '-nostartfiles', '-fuse-ld=lld'].includes(a));
+  }
   const wasmModule = mount?.wasmModule ?? (await llvmModule());
   const relativeOutput = (flag) => {
     const i = args.indexOf(flag);
@@ -109,6 +115,11 @@ export async function arm(tool, args, cwd, files, mount) {
       if (!path.startsWith('work/')) outputs[cwd + '/' + path] = b;
       else if (outputPaths || !files['/' + path]) outputs['/' + path] = b;
     }
+    // These three linker-created ELF metadata tables aren't application
+    // orphans. Preserve warnings about real input sections and all errors.
+    if (tool === 'ld.lld') {
+      stderr = stderr.replace(/^ld\.lld: warning: <internal>:\(\.(symtab|shstrtab|strtab)\) is being placed in '\.\1'\r?\n/gm, '');
+    }
     if (!mount?.quiet)
       console.log(
         'LAB llvm',
@@ -119,7 +130,7 @@ export async function arm(tool, args, cwd, files, mount) {
       );
     return { code: 0, stdout, stderr, files: outputs };
   } catch (e) {
-    console.log('LAB fail', String(e), stderr.slice(0, 400));
+    if (!mount?.quiet) console.log('LAB fail', String(e), stderr.slice(0, 400));
     return { code: 1, stdout, stderr: stderr || String(e) };
   }
 }

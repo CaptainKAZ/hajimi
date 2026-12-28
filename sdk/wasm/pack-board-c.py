@@ -75,6 +75,13 @@ for folder in [
     collect(root, folder, (f for f in root.rglob("*")
             if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in"}
             and (not f.name.startswith("stm32f4") or f.name.startswith(("stm32f4xx", "stm32f407")))))
+# Z_GENERIC_SECTION stringifies its argument. GCC's external assembler strips
+# nested quotes, while Clang's integrated assembler keeps them in the ELF name.
+for header in ("rtio.h", "sqe.h"):
+    name = "/work/zephyr/include/zephyr/rtio/" + header
+    for section in (".dtcm_bss", ".dtcm_data"):
+        files[name] = files[name].replace(f'Z_GENERIC_SECTION("{section}")',
+                                          f'Z_GENERIC_SECTION({section})')
 # The syscall scanner visits headers outside the enabled driver source set.
 for folder in ["drivers", "subsys/net"]:
     collect(zephyr, "zephyr", (zephyr / folder).rglob("*.h"))

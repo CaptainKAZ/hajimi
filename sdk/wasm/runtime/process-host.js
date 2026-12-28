@@ -173,6 +173,9 @@ export function dispatch(request, fs, probeRoots, python) {
     if (!query && !id) tree(fs, '/usr/share', inputs);
     return import('./arm.js').then(async ({ arm }) => {
       const result = await arm(tool, request.argv.slice(1), cwd, inputs, {
+        // CMake consumes the exit code and diagnostics of feature checks.
+        quiet: id || query || argv.includes('CXX-DetectStdlib.h') ||
+          argv.some((a) => a.endsWith('/CXX-DetectStdlib.h')),
         board: true,
       });
       if (clangVersion && result.code === 0) clangVersions.set(fs, result);

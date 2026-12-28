@@ -14,10 +14,12 @@ export type BoardRequest = {
   verbose: boolean;
   compressed: boolean;
   revision: string;
+  seedHash?: string;
+  jobs?: number;
 };
 type Result = {
   plan?: string;
-  mode: 'dry-run' | 'incremental' | 'full' | 'unchanged' | 'prewarmed';
+  mode: 'seeded' | 'dry-run' | 'incremental' | 'full' | 'unchanged' | 'prewarmed';
   outputs: Record<string, Uint8Array>;
   compiled: number;
   hits: number;
@@ -79,6 +81,8 @@ export function boardRequest(
   }
   return {
     board: options.board,
+    // Scheduling policy belongs to the IDE, outside SDK and firmware cache keys.
+    jobs: options.jobs ?? Math.min(globalThis.navigator?.hardwareConcurrency || 1, 16),
     app: options.app,
     overrides: patches,
     flags,

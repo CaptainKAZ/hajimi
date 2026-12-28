@@ -1339,6 +1339,13 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     await this.boardWorker.clear();
   }
 
+  async preloadBuildSeed(board: SupportedBoardId): Promise<void> {
+    const path = 'west-wasm/seed-' + board + '.json.gz';
+    if (!(await this.getAssetsManifest())?.fileHashes?.[path]) return;
+    const r = await fetch(joinUrl(this.assetsBaseUrl, path), { cache: 'force-cache' });
+    if (r.ok) await r.arrayBuffer();
+  }
+
   async listBuildBoards(): Promise<Record<string, string>> {
     const response = await fetch(joinUrl(this.assetsBaseUrl, 'west-wasm/boards.json'));
     if (!response.ok) throw Error('Cannot read West board catalog: ' + response.status);
@@ -1423,7 +1430,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
       {
         const revision = await sha256Hex(
           Object.keys(assets)
-            .filter((p) => p.startsWith('west-wasm/'))
+            .filter((p) => p.startsWith('west-wasm/') &&
+              !p.startsWith('west-wasm/seed-') && p !== 'west-wasm/VERSION')
             .sort()
             .map((p) => p + '=' + assets[p].sha256 + '\n')
         );
@@ -1435,6 +1443,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           extraOverlay,
           revision
         );
+        request.seedHash = assets['west-wasm/seed-' + options.board + '.json.gz']?.sha256;
         options.onLog?.('[sdk] Python West / CMake / Ninja Wasm · ' + options.board);
         const built = await this.boardWorker.build(
           joinUrl(this.assetsBaseUrl, 'west-wasm/ide-worker.js'),

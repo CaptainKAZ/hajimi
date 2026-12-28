@@ -1815,7 +1815,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
         '\x1b[36mHAJIMI Web Shell (just-bash POSIX Sandbox + Wasm LLVM/binutils + On-Demand Pyodide)\x1b[0m',
         '',
         '1. Embedded Build, Inspection & Multi-Repo:',
-        '   west build [-b <board>] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
+        '   west build [-b <board>] [-j N] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
         '   west trace [--mode swd|ring|sysview] [--duration <3|3s|3000ms>] [--app <app>] [--watch <sym1,sym2>]',
         '   west inspect [--json] [build|cmake|kconfig|dts|linker|sdk|python|env]',
         '   west which <subcommand>                              Locate Python source for a west command',
@@ -1849,7 +1849,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       '\x1b[36mHAJIMI Web Shell (just-bash POSIX 沙盒 + Wasm LLVM/binutils + 按需 Pyodide)\x1b[0m',
       '',
       '1. 嵌入式构建、全透明检视与分仓协作:',
-      '   west build [-b <board>] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
+      '   west build [-b <board>] [-j N] [--sysbuild] [-p] [--debug] [--opt default|Og|O0|O2|Os | -O0|-Og|-O2|-Os] [--opt-all] [--tracing] [-v] [--dry-run] [app]',
       '   west trace [--mode swd|ring|sysview] [--duration <3|3s|3000ms>] [--app <app>] [--watch <sym1,sym2>]',
       '   west inspect [--json] [build|cmake|kconfig|dts|linker|sdk|python|env]',
       '   west which <subcommand>                              定位 west 子命令对应的 Python 源码',
@@ -2718,7 +2718,7 @@ except BaseException:
 
     if (sub === 'build') {
       const buildUsage =
-        'usage: west build [-b <board>] [--sysbuild] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app] [-- -DKEY=value ...]\n';
+        'usage: west build [-b <board>] [-j N] [--sysbuild] [-p|--pristine] [--debug|-g] [--opt <default|Og|O0|O2|Os> | -O0|-Og|-O2|-Os] [--opt-all] [--tracing|--no-tracing] [-v] [--dry-run] [--extra-dtc-overlay <file>] [--extra-conf <file>] [app] [-- -DKEY=value ...]\n';
       if (args.includes('-h') || args.includes('--help')) {
         return { stdout: buildUsage, stderr: '', exitCode: 0 };
       }
@@ -2734,6 +2734,7 @@ except BaseException:
       let tracingSpecified = false;
       let sysbuild = false;
       const cmakeArgs: string[] = [];
+      let jobs: number | undefined;
       let dryRun = false;
       let extraOverlay = '';
       let extraConf = '';
@@ -2771,6 +2772,11 @@ except BaseException:
           tracingSpecified = true;
         } else if (a === '-v' || a === '--verbose') {
           verbose = true;
+        } else if (a === '-j' || a === '--jobs' || /^-j\d/.test(a) || a.startsWith('--jobs=')) {
+          const value = a === '-j' || a === '--jobs' ? args[++i] : a.replace(/^(?:-j|--jobs=)/, '');
+          if (!/^[1-9]\d*$/.test(value ?? '') || Number(value) > 32)
+            return { stdout: '', stderr: '[west build] -j 需要 1 到 32 的整数。', exitCode: 1 };
+          jobs = Number(value);
         } else if (a === '--sysbuild' || a === '--no-sysbuild') {
           sysbuild = a === '--sysbuild';
         } else if (a === '--dry-run' || a === '-n') {
@@ -2821,6 +2827,7 @@ except BaseException:
           dryRun,
           sysbuild,
           cmakeArgs,
+          jobs,
           extraOverlay,
           extraConf,
           externalRepoInfo: mountedRepo

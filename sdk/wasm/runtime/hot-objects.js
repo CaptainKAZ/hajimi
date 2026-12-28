@@ -9,8 +9,20 @@ function absolute(cwd, path) {
   }
   return '/' + parts.join('/');
 }
-export function hotObjects(previous = new Map()) {
+export function hotObjects(previous = new Map(), actions, seed) {
   const entries = new Map();
+  const compared = new Map();
+  function matches(path, files) {
+    // SDK sources are immutable within a verified pack. Generated files must
+    // match byte for byte. Never trust the seed application's own inputs.
+    if (path.startsWith('/work/mambo/hajimi_app/') || !files[path]) return false;
+    if (!path.startsWith('/work/build/')) return true;
+    const a = seed.snapshot[path], b = files[path];
+    if (compared.get(path) === b) return true;
+    if (!a || a.length !== b.length || !a.every((v, i) => v === b[i])) return false;
+    compared.set(path, b);
+    return true;
+  }
   let compiled = 0,
     hits = 0;
   return {
@@ -39,6 +51,21 @@ export function hotObjects(previous = new Map()) {
         }
       }
     },
+    lookup: seed ? (cwd, words, files) => {
+      const obj = absolute(cwd, words[words.indexOf('-o') + 1]);
+      const dep = absolute(cwd, words[words.indexOf('-MF') + 1]);
+      const inputs = seed.entries.get(obj);
+      // Restrict cross-graph reuse to SDK-owned Picolibc translation units.
+      if (!obj.startsWith('/work/build/modules/picolibc/') ||
+          !words.at(-1).startsWith('/work/modules/lib/picolibc/') ||
+          seed.actions[obj] !== JSON.stringify([cwd, words]) ||
+          !inputs?.every((p) => matches(p, files)) ||
+          !seed.snapshot[obj] || !seed.snapshot[dep]) return;
+      entries.set(obj, inputs);
+      hits++;
+      return { code: 0, stdout: '', stderr: '',
+        files: { [obj]: seed.snapshot[obj], [dep]: seed.snapshot[dep] } };
+    } : undefined,
     stats() {
       return { hits, compiled };
     },
@@ -59,7 +86,9 @@ export function hotObjects(previous = new Map()) {
         paths.some((p) => !files[p])
       )
         return;
-      entries.set(absolute(cwd, words[words.indexOf('-o') + 1]), paths);
+      const obj = absolute(cwd, words[words.indexOf('-o') + 1]);
+      entries.set(obj, paths);
+      if (actions) actions[obj] = JSON.stringify([cwd, words]);
     },
   };
 }

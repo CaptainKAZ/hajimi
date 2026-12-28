@@ -27,7 +27,10 @@ function edits(old, project) {
   for (const path of files) {
     if (!Object.hasOwn(old.files, path)) return;
     if (old.files[path] === project.files[path]) continue;
-    if (!/\.(c|S)$/.test(path)) return;
+    if (!/\.(c|S|h|hpp|inc|inl)$/.test(path)) return;
+    // Config and generated headers may be inputs to Python or CMake too.
+    if (!/\.(c|S)$/.test(path) && (!/^(src|include)\//.test(path) ||
+        ![...old.entries.values()].some((deps) => deps.includes(project.root + '/' + path)))) return;
     changed.add(path);
   }
   return changed;
@@ -58,6 +61,35 @@ async function checkpoint(project, value) {
     db?.close();
   }
 }
+async function readSeed(project) {
+  if (!project.seedHash || project.pristine || project.sysbuild || project.dryRun ||
+      project.flags?.length || Object.keys(project.overrides ?? {}).length ||
+      !/^[a-z0-9_-]+$/i.test(project.board)) return;
+  try {
+    const url = new URL('./seed-' + project.board + '.json.gz', import.meta.url);
+    const response = await fetch(url, { cache: 'force-cache', signal: AbortSignal.timeout(15000) });
+    if (!response.ok) throw Error('HTTP ' + response.status);
+    const bytes = await response.arrayBuffer();
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    if (hex !== project.seedHash) throw Error('SHA-256 mismatch');
+    const seed = await new Response(new Blob([bytes]).stream()
+      .pipeThrough(new DecompressionStream('gzip'))).json();
+    if (!project.revision || seed.revision !== project.revision) throw Error('SDK revision mismatch');
+    if (seed.board !== project.board) throw Error('Board mismatch');
+    for (const [p, value] of Object.entries(seed.snapshot)) {
+      if (!p.startsWith('/work/build/')) throw Error('Invalid seed path');
+      seed.snapshot[p] = Uint8Array.fromBase64
+        ? Uint8Array.fromBase64(value)
+        : Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
+    }
+    seed.entries = new Map(seed.entries);
+    seed.id = project.id;
+    return seed;
+  } catch (err) {
+    project.progress('预热包不可用，执行正常构建: ' + err);
+  }
+}
 async function run(project) {
   const start = performance.now();
   if (!project.files['CMakeLists.txt'])
@@ -85,7 +117,7 @@ async function run(project) {
       ? await checkpoint(project)
       : undefined;
   const old = saved ?? state;
-  const changed = project.dryRun ? undefined : edits(old, project);
+  let changed = project.dryRun ? undefined : edits(old, project);
   if (changed && changed.size === 0) {
     return {
       outputs: old.outputs,
@@ -95,16 +127,32 @@ async function run(project) {
       ms: performance.now() - start,
     };
   }
-  const base = changed ? old : undefined;
+  let base = changed ? old : undefined;
+  const seed = !base && await readSeed(project);
+  if (seed) {
+    changed = edits(seed, project);
+    if (changed) {
+      // Never ship a sample application's firmware. Recompile application sources,
+      // regenerate ISR tables and link, even for an unmodified stock template.
+      for (const path of Object.keys(project.files))
+        if (/\.(c|S)$/.test(path)) changed.add(path);
+      base = seed;
+      project.progress('复用板卡 Ninja 预热快照');
+    } else project.progress('重新配置，按编译命令与依赖验证预热对象');
+  }
   if (state && base !== state) {
     state.python?.close();
     state = undefined;
   }
   const python = base?.python ?? pythonSession();
-  const cache = hotObjects(base?.entries);
+  const actions = project.exportSeed ? {} : undefined;
+  const cache = hotObjects(base?.entries, actions, !base && seed);
   llvmModule().catch(() => {});
   try {
-    const jobs = navigator.hardwareConcurrency >= 16 ? 16 : 8;
+    const cores = navigator.hardwareConcurrency || 1;
+    const jobs = project.jobs ?? Math.min(cores, 12);
+    if (!Number.isInteger(jobs) || jobs < 1 || jobs > 32) throw Error('Invalid Ninja parallelism');
+    project.progress('Ninja -j' + jobs + ' · 浏览器报告 ' + cores + ' 个逻辑线程');
     const { outputs, configured, plan } = await build(true, jobs, python, false, {
       ...project,
       previous: base?.configured,
@@ -128,11 +176,15 @@ async function run(project) {
       plan: configured.plan,
     };
     project.progress('保存构建快照');
+    if (actions) {
+      python.close();
+      return { seed: { ...data, outputs: undefined, id: undefined, actions, board: project.board, revision: project.revision } };
+    }
     await checkpoint(project, data);
     state = { ...data, configured, python };
     return {
       outputs,
-      mode: changed ? 'incremental' : 'full',
+      mode: seed && base === seed ? 'seeded' : changed ? 'incremental' : 'full',
       ...cache.stats(),
       ms: performance.now() - start,
     };
