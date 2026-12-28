@@ -30,3 +30,11 @@ if [[ -n "${WEST_ORACLE:-}" ]]; then
   bash "$src/tests/native.sh" "${gcc%gcc}"
 fi
 JOBS="${JOBS:-4}" bash "$src/build-process.sh" --stage-sdk "$assets"
+# Use the actual browser compiler and virtual paths, never native GCC objects.
+python3 -m pip install playwright==1.58.0
+if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
+  python3 -m playwright install --with-deps chromium
+else
+  python3 -m playwright install chromium
+fi
+timeout 1800 python3 "$src/seed.py" "$assets/west-wasm" "$work/workspace/mambo/template"

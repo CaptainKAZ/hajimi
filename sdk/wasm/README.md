@@ -44,6 +44,12 @@ MAMBO_REPO_ROOT="$out/mambo" bash sdk/wasm/tests/check.sh "$out/installed/west-w
 
 双镜像示例见 [sysbuild-test.js](tests/sysbuild-test.js)。MCUboot 已纳入模块解析和部分源码打包。尚需板级 Flash 分区、镜像配置、imgtool 及其依赖、签名与产物处理和启动验证。不要把私钥打包进公共 SDK。
 
+## 构建预热
+
+`build.sh` 需要可运行 Chromium 的 Linux 环境。它会安装 Playwright 和 Chromium，以打包后的同一套 Wasm 编译器构建锁定的 Mambo template，生成每板独立的 `seed-<board>.json.gz`。使用 `python3 sdk/wasm/seed.py <west-wasm目录> <mambo/template目录> [板卡...]` 可重建。包中包括构建图、生成文件、对象、依赖和编译命令，请只用公开模板生成。
+
+浏览器对照资源清单校验包的 SHA-256 和 SDK 内容指纹，再比较应用输入。仅已跟踪的应用源码和头文件改动可以使用旧图。跨图只复用 SDK 自带 Picolibc，必须逐项匹配命令、依赖和生成头。修改 SDK 源码、使用 sysbuild、额外配置参数或 pristine 时跳过预热。应用级 `--opt` 修改 app 目标，`--opt-all` 扩大到 Zephyr 的全局编译选项。两者最终以编译命令为准。
+
 ## 验收范围
 
 CI 用原生 West/GCC 生成 template 对照，检查选定的配置、生成头、设备树 chosen、CPU/Thumb、链接脚本、ARM ELF、复位向量与关键符号。编译器、地址、时间戳和机器码允许不同。测试覆盖 plotter_demo、SystemView、应用内板卡和模块。烧录和上电行为仍需真机验证。

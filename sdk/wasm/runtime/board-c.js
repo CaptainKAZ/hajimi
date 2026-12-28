@@ -130,7 +130,7 @@ async function configure(jobs, python, project, args, env, cwd) {
     cwd ?? '/work',
     input,
     [],
-    jobs > 1
+    python
       ? ['/work/clang-res', '/work/gcc', '/work/modules/lib/picolibc/cmake']
       : undefined,
     python,

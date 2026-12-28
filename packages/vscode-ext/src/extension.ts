@@ -747,6 +747,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     const task = (async () => {
       try {
         const core = getCoreAdapter();
+        void core?.preloadBuildSeed?.(board).catch(() => {});
         if (!core?.getSdkOverlayBundle) return;
         const bundle = await core.getSdkOverlayBundle(board);
         if (gen !== overlayMountGen) return;

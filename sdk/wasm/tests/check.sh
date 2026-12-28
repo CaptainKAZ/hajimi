@@ -54,10 +54,11 @@ run() {
   local log="$PWD/$1-${2:-default}.log"
   timeout 1200 "${BROWSER_PYTHON:-python3}" -u "$tests/browser.py" "$@" >"$log" 2>&1 ||
     { tail -100 "$log"; exit 1; }
-  grep -E 'LAB (advanced|adapter measured|measured|sysbuild test)|^\{.isolated' "$log"
+  grep -E 'LAB (seed|advanced|adapter measured|measured|sysbuild test)|^\{.isolated' "$log"
 }
 for board in robomaster_board_c robomaster_board_a dm_mc02; do
   run adapter-test "$board"
+  run seed-test "$board"
 done
 run advanced-test
 run python-overlay-test

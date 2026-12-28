@@ -14,10 +14,12 @@ export type BoardRequest = {
   verbose: boolean;
   compressed: boolean;
   revision: string;
+  seedHash?: string;
+  jobs?: number;
 };
 type Result = {
   plan?: string;
-  mode: 'dry-run' | 'incremental' | 'full' | 'unchanged' | 'prewarmed';
+  mode: 'seeded' | 'dry-run' | 'incremental' | 'full' | 'unchanged' | 'prewarmed';
   outputs: Record<string, Uint8Array>;
   compiled: number;
   hits: number;
@@ -79,6 +81,7 @@ export function boardRequest(
   }
   return {
     board: options.board,
+    jobs: options.jobs,
     app: options.app,
     overrides: patches,
     flags,

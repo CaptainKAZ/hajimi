@@ -96,7 +96,7 @@ export async function ninja(
   ]);
   if (cache) root = flatMapToFileTree(files);
   const pending = new Map();
-  const workers = [4, 8, 16].find((n) => argv.includes('-j' + n)) ?? 0;
+  const workers = Number(argv.find((arg) => /^-j[1-9]\d*$/.test(arg))?.slice(2) ?? 0);
   function start(id, ptr, len) {
     const cmd = d.decode(
       new Uint8Array(w.inst.exports.memory.buffer, ptr, len),
@@ -383,8 +383,11 @@ export async function ninja(
       words.includes('-c') &&
       words.includes('-MF') &&
       words.includes('-o');
+    const hit = track && cache.lookup?.(cwd, words, files);
     let r;
-    if (
+    if (hit) {
+      r = hit;
+    } else if (
       tool === 'llvm-ar' &&
       words[0] === 'rcs' &&
       words.length >= 3 &&
@@ -475,6 +478,7 @@ export async function ninja(
       const args = words.filter((a) => a !== '-fuse-ld=lld');
       const plan = await arm(tool, ['-###', ...args], cwd, files, {
         board: !!workers || scopedProbe,
+        quiet: scopedProbe,
         root,
       });
       const jobs = plan.stderr.split('\n').filter((s) => /^\s*"/.test(s));
@@ -486,12 +490,13 @@ export async function ninja(
       console.log('LAB link', JSON.stringify(flags));
       r = await arm('ld.lld', flags, cwd, files, {
         board: !!workers || scopedProbe,
+        quiet: scopedProbe,
         root,
       });
     } else {
-      r = await arm(tool, words, cwd, files, { board: !!workers, root });
+      r = await arm(tool, words, cwd, files, { board: !!workers, root, quiet: scopedProbe });
     }
-    if (track && r.code === 0) cache.record(cwd, words, files, r.files);
+    if (track && !hit && r.code === 0) cache.record(cwd, words, files, r.files);
     for (const [p, b] of Object.entries(r.files || {})) {
       put(p, b);
       files[p] = b;
