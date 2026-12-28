@@ -948,10 +948,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         await terminal.runCommand(buildFlashCommand(), true);
         break;
       case 'buildAndFlash': {
-        const buildRes = await terminal.runCommand(buildWestCommand(), true);
-        if (buildRes.exitCode === 0) {
-          await terminal.runCommand(buildFlashCommand(), true);
-        }
+        await terminal.runCommand(`${buildWestCommand()} && ${buildFlashCommand()}`, true);
         break;
       }
       case 'debug': {
@@ -1450,39 +1447,41 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       if (state.extraOverlay.trim()) parts.push('--extra-dtc-overlay', state.extraOverlay.trim());
       if (state.extraConf.trim()) parts.push('--extra-conf', state.extraConf.trim());
       parts.push(opts.app);
-      const buildRes = await terminal.runCommand(parts.join(' '), true);
-      if (buildRes.exitCode !== 0) {
-        throw new Error('调试前构建失败，请查看 HAJIMI West 终端错误输出。');
-      }
-      let flashed = false;
-      if (opts.flashBeforeDebug) {
-        updateProbeStatusBar('flashing');
-        try {
-          const flashParts = ['west', 'flash', '--board', opts.board, '-r', opts.runner];
-          if (state.swdSpeedKhz > 0) flashParts.push('--speed', formatSwdSpeedArg(state.swdSpeedKhz));
-          if (!state.flashVerify) flashParts.push('--no-verify');
-          // Web GDB Launch 前置门禁已弹出断电确认模态框，此处免重复弹出第二次
-          const flashRes = await arbiter.withPowerDisconnectedConfirmed(() =>
-            terminal.runCommand(flashParts.join(' '), true)
-          );
-          if (flashRes.exitCode !== 0) {
-            const detail = (flashRes.output || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ');
-            throw new Error(
-              detail
-                ? `调试前烧录失败: ${detail}`
-                : '调试前烧录失败，请检查 ST-Link / CMSIS-DAP 连接与授权状态。'
-            );
-          }
-          flashed = true;
-        } finally {
-          updateProbeStatusBar(debugSessionActive ? 'debugging' : 'idle');
+      return terminal.firmwareSequence(async (run) => {
+        const buildRes = await run(parts.join(' '), true);
+        if (buildRes.exitCode !== 0) {
+          throw new Error('调试前构建失败，请查看 HAJIMI West 终端错误输出。');
         }
-      }
-      const elfBytes = terminal.getLastBuild()?.elfBytes ?? fs.readBinaryFile(elfPath);
-      if (elfBytes && elfBytes.byteLength > 0) {
-        lastBuiltElfByApp.set(normApp, { elfBytes, app: normApp, board: opts.board, tracing: state.tracing });
-      }
-      return { elfBytes, elfPath, flashed };
+        let flashed = false;
+        if (opts.flashBeforeDebug) {
+          updateProbeStatusBar('flashing');
+          try {
+            const flashParts = ['west', 'flash', '--board', opts.board, '-r', opts.runner];
+            if (state.swdSpeedKhz > 0) flashParts.push('--speed', formatSwdSpeedArg(state.swdSpeedKhz));
+            if (!state.flashVerify) flashParts.push('--no-verify');
+            // Web GDB Launch 前置门禁已弹出断电确认模态框，此处免重复弹出第二次
+            const flashRes = await arbiter.withPowerDisconnectedConfirmed(() =>
+              run(flashParts.join(' '), true)
+            );
+            if (flashRes.exitCode !== 0) {
+              const detail = (flashRes.output || '').trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' | ');
+              throw new Error(
+                detail
+                  ? `调试前烧录失败: ${detail}`
+                  : '调试前烧录失败，请检查 ST-Link / CMSIS-DAP 连接与授权状态。'
+              );
+            }
+            flashed = true;
+          } finally {
+            updateProbeStatusBar(debugSessionActive ? 'debugging' : 'idle');
+          }
+        }
+        const elfBytes = terminal.getLastBuild()?.elfBytes ?? fs.readBinaryFile(elfPath);
+        if (elfBytes && elfBytes.byteLength > 0) {
+          lastBuiltElfByApp.set(normApp, { elfBytes, app: normApp, board: opts.board, tracing: state.tracing });
+        }
+        return { elfBytes, elfPath, flashed };
+      });
     },
     openRspSession: async (opts) => {
       const core = getCoreAdapter();
@@ -1928,35 +1927,37 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     if (state.extraConf.trim()) buildParts.push('--extra-conf', state.extraConf.trim());
     buildParts.push(normApp);
 
-    const buildRes = await terminal.runCommand(buildParts.join(' '), true);
-    if (buildRes.exitCode !== 0) {
-      void vscode.window.showErrorMessage(`应用 "${normApp}" 编译失败，请查看 HAJIMI West 终端输出。`);
-      return { proceed: false };
-    }
+    return terminal.firmwareSequence(async (run) => {
+      const buildRes = await run(buildParts.join(' '), true);
+      if (buildRes.exitCode !== 0) {
+        void vscode.window.showErrorMessage(`应用 "${normApp}" 编译失败，请查看 HAJIMI West 终端输出。`);
+        return { proceed: false };
+      }
 
-    const builtElf =
-      terminal.getLastBuild()?.elfBytes ??
-      (fs.hasFile('build/zephyr/zephyr.elf') ? fs.readBinaryFile('build/zephyr/zephyr.elf') : undefined);
-    if (builtElf && builtElf.byteLength > 0) {
-      lastBuiltElfByApp.set(normApp, {
-        elfBytes: builtElf,
-        app: normApp,
-        board: opts.board,
-        tracing: Boolean(opts.requireTracing || state.tracing),
-      });
-    }
+      const builtElf =
+        terminal.getLastBuild()?.elfBytes ??
+        (fs.hasFile('build/zephyr/zephyr.elf') ? fs.readBinaryFile('build/zephyr/zephyr.elf') : undefined);
+      if (builtElf && builtElf.byteLength > 0) {
+        lastBuiltElfByApp.set(normApp, {
+          elfBytes: builtElf,
+          app: normApp,
+          board: opts.board,
+          tracing: Boolean(opts.requireTracing || state.tracing),
+        });
+      }
 
-    const flashParts = ['west', 'flash', '--board', opts.board, '-r', state.runner];
-    if (state.swdSpeedKhz > 0) flashParts.push('--speed', formatSwdSpeedArg(state.swdSpeedKhz));
-    if (!state.flashVerify) flashParts.push('--no-verify');
-    if (!state.flashReset) flashParts.push('--no-reset');
-    const flashRes = await terminal.runCommand(flashParts.join(' '), true);
-    if (flashRes.exitCode !== 0) {
-      void vscode.window.showErrorMessage(`固件烧录未完成，已中止启动 ${opts.toolLabel}。`);
-      return { proceed: false };
-    }
+      const flashParts = ['west', 'flash', '--board', opts.board, '-r', state.runner];
+      if (state.swdSpeedKhz > 0) flashParts.push('--speed', formatSwdSpeedArg(state.swdSpeedKhz));
+      if (!state.flashVerify) flashParts.push('--no-verify');
+      if (!state.flashReset) flashParts.push('--no-reset');
+      const flashRes = await run(flashParts.join(' '), true);
+      if (flashRes.exitCode !== 0) {
+        void vscode.window.showErrorMessage(`固件烧录未完成，已中止启动 ${opts.toolLabel}。`);
+        return { proceed: false };
+      }
 
-    return { proceed: true, elfBytes: builtElf ?? getLastBuiltElf(normApp)?.elfBytes };
+      return { proceed: true, elfBytes: builtElf ?? getLastBuiltElf(normApp)?.elfBytes };
+    });
   };
 
   const perfettoView = new PerfettoTraceViewProvider({
@@ -3973,6 +3974,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   const sidebar = new MamboSidebarViewProvider({
     getState: () => ({
       ...state,
+      firmwareBusy: arbiter.firmwareBusy,
       workspaceMode: fs.getWorkspaceMode(),
       dirtyCount: fs.getDirtyFiles().length,
       sdkOverrideCount: fs.listSdkOverrides().length,
@@ -3998,6 +4000,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     onAction: runAction,
   });
   sidebarRef = sidebar;
+  arbiter.onFirmwareBusy = () => sidebar.pushState();
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(MamboSidebarViewProvider.viewType, sidebar, {
       webviewOptions: { retainContextWhenHidden: true },

@@ -29,10 +29,13 @@ export async function test() {
     );
     const start = performance.now();
     const wall = Date.now();
+    const progress = [];
     const r = await adapter.buildFirmware(
-      { app: 'demo', board, onLog: (s) => console.log('LAB adapter', s) },
+      { app: 'demo', board, onLog: (s) => progress.push(s) },
       files,
     );
+    if (mode === 'full' && r.success && !progress.some((s) => /\[1\/\d+\]/.test(s)))
+      throw Error('Missing live Ninja output');
     const elapsed = Math.round(performance.now() - start);
     console.log('LAB clocks', mode, elapsed, Date.now() - wall);
     if (!r.success || !r.stdout.includes('[sdk] ' + mode))

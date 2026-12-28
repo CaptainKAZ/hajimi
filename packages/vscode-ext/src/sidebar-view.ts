@@ -159,8 +159,8 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
       }
       if (msg.type === 'action' && typeof msg.action === 'string') {
         if (VALID_SIDEBAR_ACTIONS.has(msg.action)) {
-          await this.handlers.onAction(msg.action as SidebarAction);
-          this.pushState();
+          try { await this.handlers.onAction(msg.action as SidebarAction); }
+          finally { this.pushState(); }
         }
       }
     });
@@ -815,11 +815,21 @@ export class MamboSidebarViewProvider implements vscode.WebviewViewProvider {
           if (els.pwaPrecacheBox) els.pwaPrecacheBox.hidden = false;
           if (els.pwaPrecacheStats) els.pwaPrecacheStats.textContent = '正在连接离线服务...';
         }
+        if (['build', 'flash', 'buildAndFlash', 'dryRunBuild'].includes(btn.dataset.action)) setFirmwareBusy(true);
         vscode.postMessage({ type: 'action', action: btn.dataset.action });
       });
     });
 
+    function setFirmwareBusy(busy) {
+      document.querySelectorAll('button[data-action]').forEach((btn) => {
+        if (['build', 'flash', 'buildAndFlash', 'dryRunBuild', 'debug'].includes(btn.dataset.action)) {
+          btn.disabled = busy;
+          if (btn.dataset.action === 'buildAndFlash') btn.textContent = busy ? '固件任务进行中…' : 'Build & Flash';
+        }
+      });
+    }
     function renderState(st) {
+      setFirmwareBusy(Boolean(st.firmwareBusy));
       const apps = Array.isArray(st.apps) ? st.apps : [];
       if (els.app.options.length !== apps.length || Array.from(els.app.options).some((o, i) => o.value !== apps[i])) {
         els.app.textContent = '';

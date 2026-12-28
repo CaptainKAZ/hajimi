@@ -78,6 +78,8 @@ async function run(project) {
     project.flags,
     project.overrides,
   ]);
+  project.progress = (message) => postMessage({ progress: message });
+  project.progress('检查 Ninja 快照');
   const saved =
     !project.pristine && state?.id !== project.id
       ? await checkpoint(project)
@@ -125,6 +127,7 @@ async function run(project) {
       dirs: configured.r.dirs,
       plan: configured.plan,
     };
+    project.progress('保存构建快照');
     await checkpoint(project, data);
     state = { ...data, configured, python };
     return {

@@ -1,5 +1,35 @@
 # Changelog
 
+## [2.0.0](https://github.com/CaptainKAZ/hajimi/compare/v1.1.0...v2.0.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* Browser firmware builds require hajimi-wasm-sdk, JSPI and Workers. Remove MamboCompilerPipeline and precompiled Board SDK objects.
+
+### Features
+
+* HAJIMI 2.0 全面切换 Python West 浏览器构建，移除旧编译管线 ([#57](https://github.com/CaptainKAZ/hajimi/issues/57)) ([7427b21](https://github.com/CaptainKAZ/hajimi/commit/7427b21b131d9bb954d1a023e3db07e17a12f961))
+* Python West 驱动浏览器 Zephyr 全编、增量编译与多镜像 sysbuild ([#52](https://github.com/CaptainKAZ/hajimi/issues/52)) ([741349e](https://github.com/CaptainKAZ/hajimi/commit/741349e43890639d16808e7e4c71b099245efea0))
+
+
+### Bug Fixes
+
+* **core:** read DPIDR before ABORT after SWD line reset ([#53](https://github.com/CaptainKAZ/hajimi/issues/53)) ([4b95eff](https://github.com/CaptainKAZ/hajimi/commit/4b95eff24a4fda3d8ee65cfe607c3eae73601882))
+* **core:** 按实际数据长度发送完整的 144 位 SWJ 切换序列 ([#55](https://github.com/CaptainKAZ/hajimi/issues/55)) ([031f999](https://github.com/CaptainKAZ/hajimi/commit/031f999f7c14902470737dc6ee456cc8f0d62729))
+* Pages 只部署正式站，停用 Alpha 和 Beta 发布 ([#59](https://github.com/CaptainKAZ/hajimi/issues/59)) ([b8c169d](https://github.com/CaptainKAZ/hajimi/commit/b8c169ded4f30a81514ff49af0d66aeb96070799))
+* 显示 MCP 烧录进度并拒绝重复烧录请求 ([#56](https://github.com/CaptainKAZ/hajimi/issues/56)) ([b642e5c](https://github.com/CaptainKAZ/hajimi/commit/b642e5c6a2e7da67aeb2aa20815ae866af6306b1))
+
+
+### Performance Improvements
+
+* **web:** 缩短 Control Panel 首开与切回等待，优化工作区加载 ([#54](https://github.com/CaptainKAZ/hajimi/issues/54)) ([0611ce3](https://github.com/CaptainKAZ/hajimi/commit/0611ce3bfdf351c825258c984b113e74f2c671f4))
+
+
+### Documentation
+
+* **agents:** add repository guide and align PWA documentation ([#45](https://github.com/CaptainKAZ/hajimi/issues/45)) ([102631e](https://github.com/CaptainKAZ/hajimi/commit/102631e8b95af261caf8092ceb8ca7638dd69aa9))
+
 ## [1.1.0](https://github.com/CaptainKAZ/hajimi/compare/v1.0.0...v1.1.0) (2026-12-22)
 
 

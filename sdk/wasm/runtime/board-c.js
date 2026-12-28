@@ -193,6 +193,7 @@ export async function build(full, jobs, python, exporting, project = {}) {
       project,
       await configure(jobs, python, project),
     );
+  project.progress?.(project.previous ? '恢复增量构建图' : '加载 West、CMake、工具链和板卡源码');
   const [west, input] = await Promise.all([
     project.previous?.west ??
       import('./west-entry.js').then((m) => m.westSession()),
@@ -202,6 +203,7 @@ export async function build(full, jobs, python, exporting, project = {}) {
   ]);
   project.input = input;
   let configured = project.previous;
+  project.progress?.(project.snapshot ? 'West 恢复构建快照' : 'West / CMake 配置与代码生成');
   const result = await west(
     project,
     toolchainFlags(project),
@@ -264,6 +266,18 @@ async function execute(full, jobs, python, exporting, project, configured) {
       r.files,
       new Set([...project.changed].map((path) => project.root + '/' + path)),
     );
+  project.progress?.('Ninja 编译与链接');
+  // Batch complete Ninja lines for the extension host without sampling them.
+  let buffer = '', lastFlush = 0;
+  const report = (text, error) => {
+    buffer += text;
+    if (!error && buffer.length < 32768 && performance.now() - lastFlush < 80) return;
+    const end = buffer.lastIndexOf('\n');
+    if (end < 0) return;
+    project.progress(buffer.slice(0, end));
+    buffer = buffer.slice(end + 1);
+    lastFlush = performance.now();
+  };
   const built = await ninja(
     ['ninja', ...(project.verbose ? ['-v'] : []), '-j' + (project.sysbuild ? 1 : jobs), ...(full ? [] : targets)],
     [],
@@ -274,7 +288,9 @@ async function execute(full, jobs, python, exporting, project, configured) {
     false,
     project.cache,
     project.sysbuild ? jobs : undefined,
+    project.progress ? report : undefined,
   );
+  if (buffer) project.progress?.(buffer.trimEnd());
   if (built.code) throw Error(built.stderr + built.stdout.slice(Math.max(0, built.stdout.lastIndexOf('FAILED:'))).slice(0, 12000));
   const images = {};
   if (project.sysbuild) {

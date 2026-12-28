@@ -91,10 +91,13 @@ test('cancellation and worker crashes release the queue and start a fresh interp
   const start = () => service.build('https://example.org/ide-worker.js',
     boardRequest(options, files, {}, undefined, undefined, 'rev'));
   const first = start();
-  const second = start();
+  await assert.rejects(start(), /未排队/);
+  assert.equal(instances.length, 1);
   await Promise.resolve();
   assert.equal(service.cancel(), true);
   await assert.rejects(first, /cancelled/);
+  const second = start();
+  await Promise.resolve();
   assert.equal(instances.length, 2);
   instances[1].onerror!({ message: 'crashed' });
   await assert.rejects(second, /crashed/);
