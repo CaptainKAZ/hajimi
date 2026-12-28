@@ -220,7 +220,7 @@ flowchart LR
     - `Pre-commit`（SPDX、LF 换行、尾随空白静态规范检查）、`Target Console`（目标板彩色日志与 Zephyr Shell 控制台）、`分享现场包`（导出 `.mambo-repro.json` 或 `?repro=` 短链）、`导入现场包`（SHA-256 校验与 Diff 确认还原）、`离线 PWA 预缓存`（一键预下载同源工作台、扩展、Perfetto UI、工具链与 Board SDK 供无网赛场使用，附实时进度条）。
   - **折叠区「高级构建与硬件设置」**：
     - **优化等级**：默认跟随 Zephyr，可指定 `Og`、`O0`、`O2` 或 `Os` 覆盖应用目标。
-    - **`-j N`**：指定 Ninja 并行度（1～32），例如 `west build -j 8 template`。自动模式依据浏览器报告的逻辑线程数，最多 12 路。修改并行度不会让缓存失效。
+    - **`-j N`**：指定 Ninja 并行度（1～32），例如 `west build -j 8 template`。自动模式依据浏览器报告的逻辑线程数，最多 16 路。修改并行度不会让缓存失效。
     - **`--opt-all`**：将所选优化等级同时应用于 Zephyr、HAL 与驱动。
     - **烧录控制**：`100% 回读校验 (--verify)`（关闭时附加 `--no-verify`）与 `烧录后自动复位 (--reset)`（关闭时保持停核并附加 `--no-reset`）。
     - **配置扩展与安全**：`Extra Overlay (.overlay)`、`Extra Conf (.conf)` 与 `Agent 硬件控制授权`（`prompt` / `session_trust`）。
