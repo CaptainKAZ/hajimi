@@ -45,14 +45,9 @@
 
 ---
 
-## Roadmap
+## [Roadmap](https://github.com/CaptainKAZ/hajimi/issues/38)
 
-The roadmap is tracked with GitHub Issues labeled [`roadmap`](https://github.com/CaptainKAZ/hajimi/issues?q=is%3Aissue+label%3Aroadmap):
-
-- **[Dynamic board registration and west/Zephyr compatibility](https://github.com/CaptainKAZ/hajimi/issues/33)** — HAJIMI 2.0 supports full source builds, incremental builds and multi-image sysbuild in the browser with Python West, CMake and Ninja. Next, discover and register boards from source, verify first builds on new boards and compare results for custom modules, snippets and generation scripts against native west.
-- **[ESP32 support](https://github.com/CaptainKAZ/hajimi/issues/34)** — a dedicated architecture track on the shared browser build runtime, covering ESP32-family compilation, flashing, serial output and debugging; architecture scope, phases and acceptance criteria live inside the Roadmap Issue.
-- **[Mech Studio](https://github.com/CaptainKAZ/hajimi/issues/36)** — zero-code mechanism tuning mode for mechanical engineers with motor binding, live-compiled real drivers, control cards, taught soft limits and five hardware safety guards.
-- **[Blockly motion scripting](https://github.com/CaptainKAZ/hajimi/issues/37)** — block-based motion sequences executed live in the browser or compiled to Mambo C for offline runs.
+[View all open roadmap issues](https://github.com/CaptainKAZ/hajimi/issues?q=is%3Aissue+is%3Aopen+label%3Aroadmap)
 
 ---
 
