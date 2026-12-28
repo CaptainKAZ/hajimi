@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.1.0](https://github.com/CaptainKAZ/hajimi/compare/v2.0.0...v2.1.0) (2026-12-28)
+
+
+### Features
+
+* prewarm browser West builds, track header edits and tune Ninja jobs ([#62](https://github.com/CaptainKAZ/hajimi/issues/62)) ([6414664](https://github.com/CaptainKAZ/hajimi/commit/64146642bf5bab0019792c031fb8790d4bb8072e))
+
+
+### Bug Fixes
+
+* **mcp:** bound plotter status queries and preserve driver flash results ([#58](https://github.com/CaptainKAZ/hajimi/issues/58)) ([db2d1e7](https://github.com/CaptainKAZ/hajimi/commit/db2d1e7e5e737e49b4d8fc527dd05a74725eb16e))
+* 互斥执行构建与烧录并实时输出可重定向的 Ninja 日志 ([#60](https://github.com/CaptainKAZ/hajimi/issues/60)) ([8ab380b](https://github.com/CaptainKAZ/hajimi/commit/8ab380b76a5452acda93a3380c14969a4cb617c5))
+
+
+### Documentation
+
+* link both README roadmaps directly to the tracking issue ([#64](https://github.com/CaptainKAZ/hajimi/issues/64)) ([02cc992](https://github.com/CaptainKAZ/hajimi/commit/02cc9928fd149a306d5ab2cf0de0198e9513f9ce))
+* **roadmap:** align board discovery and west compatibility plans with HAJIMI 2.0 ([#48](https://github.com/CaptainKAZ/hajimi/issues/48)) ([7d71c43](https://github.com/CaptainKAZ/hajimi/commit/7d71c437a162e8ba542061c6acf84eb5aeedd116))
+
 ## [2.0.0](https://github.com/CaptainKAZ/hajimi/compare/v1.1.0...v2.0.0) (2026-12-25)
 
 
