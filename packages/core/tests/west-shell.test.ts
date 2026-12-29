@@ -243,6 +243,27 @@ test('firmware sequence excludes duplicate commands, other terminals and direct 
   assert.equal((await peer.runCommand('west clean', false)).exitCode, 0);
 });
 
+test('west spinner only writes to the PTY and clears before the prompt', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const writes: string[] = [];
+  const { terminal } = createFixture({
+    async listBuildBoards() {
+      t.mock.timers.tick(625);
+      return { robomaster_board_c: 'f4' };
+    },
+  });
+  terminal.onDidWrite((s: string) => writes.push(s));
+  const res = await terminal.runCommand('west boards > boards.log', false);
+  assert.equal(res.exitCode, 0);
+  assert.ok(writes.join('').includes('\r/\r|\r\\\r-\r\x1b[K'));
+  const count = writes.length;
+  t.mock.timers.tick(500);
+  assert.equal(writes.length, count);
+  const saved = await terminal.runCommand('cat boards.log', false);
+  assert.match(saved.output, /robomaster_board_c/);
+  assert.doesNotMatch(saved.output + res.output, /\r|\x1b\[K/);
+});
+
 test('west build routes complete progress through bash redirection, errors and pipes', async () => {
   let fail = false;
   const { terminal, fs } = createFixture({
