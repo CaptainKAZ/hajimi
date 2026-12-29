@@ -243,7 +243,7 @@ test('firmware sequence excludes duplicate commands, other terminals and direct 
   assert.equal((await peer.runCommand('west clean', false)).exitCode, 0);
 });
 
-test('west spinner only writes to the PTY and clears before the prompt', async (t) => {
+test('west spinner uses short emoji without cursor overlap, only writes to the PTY and clears before the prompt', async (t) => {
   t.mock.timers.enable({ apis: ['setInterval'] });
   const writes: string[] = [];
   const { terminal } = createFixture({
@@ -256,8 +256,13 @@ test('west spinner only writes to the PTY and clears before the prompt', async (
   const res = await terminal.runCommand('west boards > boards.log', false);
   assert.equal(res.exitCode, 0);
   const display = writes.join('');
-  assert.ok(display.includes('boards.log\x1b7\x1b[36m⠋\x1b8'));
-  assert.ok(display.includes('⠸\x1b8\x1b[K\r\n'));
+  const { WEST_EMOJI_SPINNERS } = westMod;
+  const allEmojis = new Set(WEST_EMOJI_SPINNERS.flat());
+  const firstFrameMatch = /boards\.log\x1b7\x1b\[\?25l ([^\s\x1b]+)/u.exec(display);
+  assert.ok(firstFrameMatch, `Expected non-overlapping emoji spinner start sequence in: ${JSON.stringify(display)}`);
+  assert.ok(allEmojis.has(firstFrameMatch[1]), `Unexpected spinner glyph: ${firstFrameMatch[1]}`);
+  assert.ok(!/[⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏]/.test(display), 'Braille spinner glyphs should no longer appear');
+  assert.ok(display.includes('\x1b8\x1b[K\x1b[?25h\r\n'), 'Spinner must restore cursor position, clear glyph, and re-show cursor');
   const count = writes.length;
   t.mock.timers.tick(500);
   assert.equal(writes.length, count);

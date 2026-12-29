@@ -995,7 +995,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     variant: SdkVariant,
     onLog?: (line: string) => void,
     report?: (message: string) => void,
-    onIndex?: (paths: string[]) => void
+    onIndex?: (paths: string[], zephyrCommit?: string) => void
   ): Promise<LoadedBoardSdkSources> {
     const cacheKey: SdkCacheKey = `${board}:${variant}`;
     let cached = this.sdkSourcesCache.get(cacheKey);
@@ -1014,7 +1014,9 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         }
         const rawManifest = (await manifestResp.json()) as RawManifest;
         const manifest = normalizeManifest(rawManifest, board);
-        if (Array.isArray(rawManifest.overlayPaths)) onIndex?.(rawManifest.overlayPaths);
+        if (Array.isArray(rawManifest.overlayPaths)) {
+          onIndex?.(rawManifest.overlayPaths, rawManifest.zephyrCommit ?? undefined);
+        }
 
         const sourcesRel = `sdk/${sdkDir}/sdk-sources.json.gz`;
         const sourcesUrl = joinUrl(this.assetsBaseUrl, sourcesRel);
@@ -1101,7 +1103,10 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   }
 
   // Board sources are used only for editor metadata, never for firmware.
-  private ensureBoardSdk(board: SupportedBoardId, onIndex?: (paths: string[]) => void): Promise<LoadedBoardSdkBundle> {
+  private ensureBoardSdk(
+    board: SupportedBoardId,
+    onIndex?: (paths: string[], zephyrCommit?: string) => void
+  ): Promise<LoadedBoardSdkBundle> {
     const key: SdkCacheKey = `${board}:standard`;
     let pending = this.sdkCache.get(key);
     if (!pending) {
@@ -1127,7 +1132,10 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     return (await this.ensureBoardSdk(board)).meta;
   }
 
-  async getSdkOverlayBundle(board: SupportedBoardId, onIndex?: (paths: string[]) => void): Promise<{
+  async getSdkOverlayBundle(
+    board: SupportedBoardId,
+    onIndex?: (paths: string[], zephyrCommit?: string) => void
+  ): Promise<{
     sdkFiles: Record<string, string | Uint8Array>;
     zephyrCommit?: string;
     includeDirs: string[];

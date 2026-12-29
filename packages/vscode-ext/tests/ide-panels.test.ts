@@ -467,10 +467,95 @@ test('3. Build Analyzer: Squarified Treemap 算法、内存 Δ 胶囊、栈风�
     app: 'samples/gimbal',
     board: 'robomaster_board_c' as const,
     boardDisplayName: 'DJI Board C (STM32F407IG)',
+    architecture: {
+      socName: 'STM32F407XG',
+      familyName: 'STM32F4 系列（32-bit 多层 AHB 总线矩阵 + 核心专属 D-Bus CCM）',
+      referenceSource: 'ST RM0090 Fig. 1 System architecture',
+      cpuCore: 'Cortex-M4F',
+      corePorts: ['I-Bus', 'D-Bus', 'S-Bus'],
+      cpuClockHz: 168_000_000,
+      busClockHz: 168_000_000,
+      cacheSummary: 'ART Accelerator (I/D-Cache + Prefetch)',
+      dmaTopologySummary: 'DMA1/DMA2 接入 AHB 矩阵；CCM 仅直连 CPU D-Bus，不可 DMA',
+    },
     regions: [
-      { name: 'FLASH', kind: 'flash' as const, usedBytes: 184320, totalBytes: 1048576, deltaBytes: 1024 },
-      { name: 'SRAM', kind: 'ram' as const, usedBytes: 65536, totalBytes: 131072, deltaBytes: -512 },
-      { name: 'CCM', kind: 'ram' as const, usedBytes: 16384, totalBytes: 65536, deltaBytes: 0 },
+      {
+        name: 'FLASH',
+        kind: 'flash' as const,
+        baseAddress: 0x08000000,
+        usedBytes: 184320,
+        totalBytes: 1048576,
+        deltaBytes: 1024,
+        hierarchy: {
+          tier: 1 as const,
+          tierLabel: 'L1 主存与高速总线',
+          corePort: 'I-Code + D-Code (ART)',
+          busName: 'FLASH_IF (128-bit ART)',
+          speedSummary: '168 MHz · ART 0-Wait 等效',
+          accessPerm: 'RX' as const,
+          executable: true,
+          dBusOnly: false,
+          cachePolicy: 'art-accel' as const,
+          cacheLabel: 'ART 预取命中等效 0-Wait',
+          dmaReachability: 'full' as const,
+          dmaControllers: ['DMA2'],
+          generalPeripheralDmaAccessible: true,
+          dmaLabel: 'DMA2 可达',
+        },
+        breakdown: {
+          codeBytes: 150000,
+          rodataBytes: 30000,
+          dataBytes: 0,
+          bssBytes: 0,
+          noinitBytes: 0,
+          lmaInitBytes: 4320,
+          otherBytes: 0,
+          functionCount: 210,
+          objectCount: 45,
+        },
+        moduleBreakdown: [
+          { path: 'zephyr/kernel', label: 'kernel', bytes: 68000, codeBytes: 60000, dataBytes: 8000 },
+          { path: 'samples/gimbal', label: 'gimbal', bytes: 42000, codeBytes: 36000, dataBytes: 6000 },
+        ],
+      },
+      { name: 'SRAM', kind: 'ram' as const, baseAddress: 0x20000000, usedBytes: 65536, totalBytes: 131072, deltaBytes: -512 },
+      {
+        name: 'CCM',
+        kind: 'ram' as const,
+        baseAddress: 0x10000000,
+        usedBytes: 16384,
+        totalBytes: 65536,
+        deltaBytes: 0,
+        hierarchy: {
+          tier: 0 as const,
+          tierLabel: 'L0 核内 / 核心直连（0-Wait 最快）',
+          corePort: '仅 CPU D-Bus',
+          busName: '核心直连（不入 AHB 矩阵）',
+          speedSummary: '168 MHz · 0-Wait 单周期',
+          accessPerm: 'RW' as const,
+          executable: false,
+          dBusOnly: true,
+          cachePolicy: 'bypass' as const,
+          cacheLabel: '0-Wait 核心直连无需缓存',
+          dmaReachability: 'none' as const,
+          dmaControllers: [],
+          generalPeripheralDmaAccessible: false,
+          dmaLabel: '不可 DMA（未接入总线矩阵）',
+        },
+        breakdown: {
+          codeBytes: 0,
+          rodataBytes: 0,
+          dataBytes: 0,
+          bssBytes: 16384,
+          noinitBytes: 0,
+          lmaInitBytes: 0,
+          otherBytes: 0,
+          functionCount: 0,
+          objectCount: 4,
+        },
+        moduleBreakdown: [{ path: 'samples/gimbal', label: 'gimbal', bytes: 16384, codeBytes: 0, dataBytes: 16384 }],
+        diagnostics: ['CCM 不可 DMA 测试告警'],
+      },
     ],
     modules: [
       { path: 'samples/gimbal', flashBytes: 42000, ramBytes: 18000, flashDeltaBytes: 512 },
@@ -482,11 +567,27 @@ test('3. Build Analyzer: Squarified Treemap 算法、内存 Δ 胶囊、栈风�
         name: 'imu_eskf_update',
         section: '.text',
         region: 'flash' as const,
+        regionName: 'FLASH',
+        symbolKind: 'function' as const,
+        contentRole: 'function' as const,
         modulePath: 'samples/gimbal',
         sizeBytes: 4860,
         deltaBytes: 256,
         file: 'samples/gimbal/src/imu.c',
         line: 88,
+      },
+      {
+        name: 'g_eskf_cov_matrix',
+        section: '.ccm_bss',
+        region: 'ram' as const,
+        regionName: 'CCM',
+        symbolKind: 'object' as const,
+        contentRole: 'bss' as const,
+        modulePath: 'samples/gimbal',
+        sizeBytes: 8192,
+        deltaBytes: 0,
+        file: 'samples/gimbal/src/imu.c',
+        line: 24,
       },
     ],
     stacks: [
@@ -538,6 +639,19 @@ test('3. Build Analyzer: Squarified Treemap 算法、内存 Δ 胶囊、栈风�
   assert.ok(panel.webview.html.includes('栈水位与静态栈风险'));
 
   const st = latestState(panel.webview);
+  const stReport = st.report as {
+    architecture: { familyName: string; referenceSource: string };
+    regions: Array<{ name: string; hierarchy?: { dBusOnly: boolean; tier: number } }>;
+  };
+  assert.match(stReport.architecture.familyName, /STM32F4/);
+  assert.match(stReport.architecture.referenceSource, /RM0090/);
+  const treemap = st.treemap as { byRegion: Record<string, Array<{ path: string; value: number }>> };
+  assert.equal(treemap.byRegion.CCM.length, 1);
+  assert.equal(treemap.byRegion.CCM[0].path, 'samples/gimbal');
+  const ccmState = stReport.regions.find((r) => r.name === 'CCM')!;
+  assert.equal(ccmState.hierarchy?.tier, 0);
+  assert.equal(ccmState.hierarchy?.dBusOnly, true);
+
   const stacks = st.stacks as Array<{ name: string; highRisk: boolean; percent: number }>;
   assert.equal(stacks[0].name, 'imu_thread');
   assert.equal(stacks[0].highRisk, true);

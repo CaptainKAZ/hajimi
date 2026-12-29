@@ -561,9 +561,26 @@ export class ZephyrTreeOverlay {
     return this.zephyrCommit;
   }
 
-  // Only publish directory entries. File reads continue waiting for real bytes.
-  previewSdkPaths(paths: string[]): void {
+  /**
+   * 预置顶层只读目录占位（如 `modules`、`zephyr`），使 Explorer 首帧即可渲染顶层目录节点，
+   * 无需等待远端清单或大型源码包下载完成。
+   */
+  public seedRootPlaceholders(roots: readonly string[] = ['modules', 'zephyr']): void {
     if (this.board) return;
+    for (const raw of roots) {
+      const canon = normalizeSdkOverlayPath(raw);
+      if (canon && this.isOverlayPath(canon)) {
+        this.registerDirInDirIndex(canon);
+      }
+    }
+  }
+
+  // Only publish directory entries. File reads continue waiting for real bytes.
+  previewSdkPaths(paths: string[], zephyrCommit?: string): void {
+    if (this.board) return;
+    if (zephyrCommit?.trim() && !this.zephyrCommit) {
+      this.zephyrCommit = zephyrCommit.trim();
+    }
     this.dirChildren.clear();
     for (const path of paths) {
       const canon = normalizeSdkOverlayPath(path);
@@ -1300,6 +1317,25 @@ export class ZephyrTreeOverlay {
       }
     }
     return added;
+  }
+
+  private registerDirInDirIndex(dirPath: string): void {
+    const parts = dirPath.split('/').filter(Boolean);
+    if (parts.length === 0) return;
+    let parent = '';
+    for (const seg of parts) {
+      let map = this.dirChildren.get(parent);
+      if (!map) {
+        map = new Map<string, 'file' | 'directory'>();
+        this.dirChildren.set(parent, map);
+      }
+      map.set(seg, 'directory');
+      const nextParent = parent ? `${parent}/${seg}` : seg;
+      if (!this.dirChildren.has(nextParent)) {
+        this.dirChildren.set(nextParent, new Map());
+      }
+      parent = nextParent;
+    }
   }
 
   private registerPathInDirIndex(filePath: string): void {

@@ -126,3 +126,85 @@ test('cancellation and worker crashes release the queue and start a fresh interp
   assert.ok(instances.every((w) => w.terminated));
   assert.equal(service.cancel(), false);
 });
+
+test('cross-graph SDK prewarm reuses unaffected Zephyr/HAL units across autoconf.h diffs and recompiles affected or overridden ones', () => {
+  const enc = new TextEncoder();
+  const cwd = '/work/build';
+  const autoconf = cwd + '/zephyr/include/generated/zephyr/autoconf.h';
+  const dtGen = cwd + '/zephyr/include/generated/zephyr/devicetree_generated.h';
+  const halSrc = '/work/modules/hal/stm32/drivers/stm32f4xx_hal_can.c';
+  const halObj = cwd + '/modules/hal_stm32/stm32f4xx_hal_can.c.obj';
+  const kernSrc = '/work/zephyr/kernel/init.c';
+  const kernObj = cwd + '/zephyr/kernel/CMakeFiles/kernel.dir/init.c.obj';
+  const logSrc = '/work/zephyr/subsys/logging/log_core.c';
+  const logObj = cwd + '/zephyr/subsys/logging/log_core.c.obj';
+  const appSrc = '/work/mambo/hajimi_app/src/main.c';
+  const appObj = cwd + '/CMakeFiles/app.dir/src/main.c.obj';
+
+  const mkWords = (o: string, s: string) => ['-Os', '-imacros', autoconf, '-c', '-MF', o + '.d', '-o', o, s];
+  const halWords = mkWords(halObj, halSrc);
+  const kernWords = mkWords(kernObj, kernSrc);
+  const logWords = mkWords(logObj, logSrc);
+  const appWords = mkWords(appObj, appSrc);
+
+  const oldAutoconf = enc.encode('#define CONFIG_ARM 1\n#define CONFIG_MAIN_STACK_SIZE 2048\n#define CONFIG_LOG_BACKEND_RTT 1\n');
+  const newAutoconf = enc.encode('#define CONFIG_ARM 1\n#define CONFIG_MAIN_STACK_SIZE 4096\n#define CONFIG_LOG_BACKEND_UART 1\n');
+  const dtBytes = enc.encode('#define DT_CHOSEN_zephyr_flash 1\n');
+  const objPayload = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+
+  const seed = {
+    entries: new Map([
+      [halObj, [halSrc, autoconf, dtGen]],
+      [kernObj, [kernSrc, autoconf, dtGen]],
+      [logObj, [logSrc, autoconf, dtGen]],
+      [appObj, [appSrc, autoconf, dtGen]],
+    ]),
+    actions: {
+      [halObj]: JSON.stringify([cwd, halWords]),
+      [kernObj]: JSON.stringify([cwd, kernWords]),
+      [logObj]: JSON.stringify([cwd, logWords]),
+      [appObj]: JSON.stringify([cwd, appWords]),
+    },
+    snapshot: {
+      [autoconf]: oldAutoconf,
+      [dtGen]: dtBytes,
+      [halObj]: objPayload,
+      [halObj + '.d']: objPayload,
+      [kernObj]: objPayload,
+      [kernObj + '.d']: objPayload,
+      [logObj]: objPayload,
+      [logObj + '.d']: objPayload,
+      [appObj]: objPayload,
+      [appObj + '.d']: objPayload,
+    },
+  };
+
+  const files = {
+    [autoconf]: newAutoconf,
+    [dtGen]: dtBytes,
+    [halSrc]: enc.encode('#ifdef CONFIG_ARM\nint hal_can(void) { return 0; }\n#endif\n'),
+    [kernSrc]: enc.encode('int stack = CONFIG_MAIN_STACK_SIZE;\n'),
+    [logSrc]: enc.encode('int backend = UTIL_CAT(CONFIG_LOG_BACKEND_, UART);\n'),
+    [appSrc]: enc.encode('int main(void) { return 0; }\n'),
+  };
+
+  // 1) 无 override 时：hal_can 仅引用未变更的 CONFIG_ARM -> 安全复用；
+  //    init.c 引用了变更的 CONFIG_MAIN_STACK_SIZE -> 重编；
+  //    log_core.c 使用前缀拼接 CONFIG_LOG_BACKEND_ -> 重编；
+  //    app/src/main.c 为用户源码 -> 永不复用。
+  const cache = hotObjects(undefined, undefined, seed, {});
+  assert.ok(cache.lookup!(cwd, halWords, files), 'Unaffected HAL unit should reuse prewarmed .obj');
+  assert.equal(cache.lookup!(cwd, kernWords, files), undefined, 'Unit referencing changed CONFIG_* must recompile');
+  assert.equal(cache.lookup!(cwd, logWords, files), undefined, 'Unit pasting CONFIG_ prefix matching delta must recompile');
+  assert.equal(cache.lookup!(cwd, appWords, files), undefined, 'Application source must never reuse seed object');
+
+  // 2) 当用户通过 SDK Override 解锁修改了 hal_can.c 时，拒绝预热复用
+  const overriddenCache = hotObjects(undefined, undefined, seed, {
+    'modules/hal/stm32/drivers/stm32f4xx_hal_can.c': 'override',
+  });
+  assert.equal(overriddenCache.lookup!(cwd, halWords, files), undefined, 'Overridden SDK file must recompile');
+
+  // 3) 当 devicetree_generated.h 变化时，依赖它的单元全部重编
+  const dtChangedFiles = { ...files, [dtGen]: enc.encode('#define DT_CHOSEN_zephyr_flash 2\n') };
+  assert.equal(cache.lookup!(cwd, halWords, dtChangedFiles), undefined);
+});

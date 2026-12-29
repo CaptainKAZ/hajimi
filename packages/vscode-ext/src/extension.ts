@@ -9,7 +9,7 @@ import {
   ZephyrTreeOverlay,
   analyzeDeviceTreePinout,
   analyzeFirmwareBuild,
-  zephyrMemoryRegions,
+  parseZephyrMemoryContext,
   applyKconfigEditsToPrjConf,
   createReproBundle,
   decodeReproFromUrlParam,
@@ -352,14 +352,39 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       : vscode.Uri.joinPath(assetsBaseUri, 'workspace-seed.json.gz').toString();
 
   const fs = new MamboFsProvider();
-  await fs.initialize(resolvedSeedUrl);
+  const fsInitPromise = fs.initialize(resolvedSeedUrl);
 
   // 1.2 PR #5：挂载 Zephyr / HAL / sdk/generated 两级只读懒加载树与 SDK Override 管理器（优先走同源完整离线源码分片）
+  // 首屏立即注入顶层目录占位，并与 workspace-seed.json.gz 并行预取板卡 SDK 目录索引与构建预热包
   const zephyrOverlay = new ZephyrTreeOverlay(undefined, `${assetsBaseUrl}zephyr-offline/`);
+  zephyrOverlay.seedRootPlaceholders();
   fs.attachZephyrOverlay(zephyrOverlay);
 
   // Default real @hajimi/core adapter (can still be overridden by tests via setCoreAdapter)
-  coreAdapter = new DefaultMamboCoreAdapter({ assetsBaseUrl, fs });
+  const defaultCoreAdapter = new DefaultMamboCoreAdapter({ assetsBaseUrl, fs });
+  coreAdapter = defaultCoreAdapter;
+
+  let earlyIndexDone: (() => void) | undefined;
+  const earlyIndexPromise = new Promise<void>((resolve) => {
+    earlyIndexDone = resolve;
+  });
+  fs.registerStartupIndexMount(earlyIndexPromise);
+  void defaultCoreAdapter.preloadBuildSeed(state.board).catch(() => {});
+  const earlyOverlayBoard = state.board;
+  let earlyOverlayBundlePromise: ReturnType<DefaultMamboCoreAdapter['getSdkOverlayBundle']> | null =
+    defaultCoreAdapter.getSdkOverlayBundle(earlyOverlayBoard, (paths, commit) => {
+      if (!zephyrOverlay.getBoard()) {
+        zephyrOverlay.previewSdkPaths(paths, commit);
+        fs.fireOverlayChanged();
+      }
+      earlyIndexDone?.();
+    });
+  void earlyOverlayBundlePromise.then(
+    () => earlyIndexDone?.(),
+    () => earlyIndexDone?.()
+  );
+
+  await fsInitPromise;
 
   // 1.3 PR #7：多探针序列号记忆与快速切换注册表（与 context.globalState 双向持久化）
   const probeRegistry = ProbeRegistry.fromJSON(
@@ -746,16 +771,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       return overlayMountInFlight.promise;
     }
     const gen = ++overlayMountGen;
+    let markIndexReady: (() => void) | undefined;
+    const indexReadyPromise = new Promise<void>((resolve) => {
+      markIndexReady = resolve;
+    });
+    fs.registerStartupIndexMount(indexReadyPromise);
     const task = (async () => {
       try {
         const core = getCoreAdapter();
         void core?.preloadBuildSeed?.(board).catch(() => {});
         if (!core?.getSdkOverlayBundle) return;
-        const bundle = await core.getSdkOverlayBundle(board, (paths) => {
-          if (gen !== overlayMountGen || zephyrOverlay.getBoard()) return;
-          zephyrOverlay.previewSdkPaths(paths);
-          fs.fireOverlayChanged();
-        });
+        const canReuseEarly =
+          !force &&
+          core === defaultCoreAdapter &&
+          board === earlyOverlayBoard &&
+          earlyOverlayBundlePromise !== null;
+        const pendingBundle = canReuseEarly
+          ? earlyOverlayBundlePromise!
+          : core.getSdkOverlayBundle(board, (paths, commit) => {
+              if (gen === overlayMountGen && !zephyrOverlay.getBoard()) {
+                zephyrOverlay.previewSdkPaths(paths, commit);
+                fs.fireOverlayChanged();
+              }
+              markIndexReady?.();
+            });
+        if (canReuseEarly) {
+          earlyOverlayBundlePromise = null;
+        }
+        const bundle = await pendingBundle;
+        markIndexReady?.();
         if (gen !== overlayMountGen) return;
         zephyrOverlay.mountSdkSources(board, bundle.sdkFiles, bundle.zephyrCommit);
         overlayMountedBoard = board;
@@ -766,6 +810,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       } catch {
         // 离线或无预打包 SDK 时静默降级，不阻塞 IDE 启动
       } finally {
+        markIndexReady?.();
         if (overlayMountInFlight?.board === board && gen === overlayMountGen) {
           overlayMountInFlight = null;
         }
@@ -2600,10 +2645,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       return fs.hasFile(path) ? fs.readTextFile(path) : '';
     };
     const buildConfig = readBuild('.config');
+    const memoryContext = parseZephyrMemoryContext(readBuild('zephyr.dts'), buildConfig);
     const coreReport = analyzeFirmwareBuild({
-      customRegions: zephyrMemoryRegions(readBuild('zephyr.dts'), buildConfig),
+      memoryContext,
+      customRegions: memoryContext.regions,
       dataCacheLineBytes: /^CONFIG_DCACHE=y$/m.test(buildConfig)
-        ? Number(buildConfig.match(/^CONFIG_DCACHE_LINE_SIZE=(\d+)/m)?.[1]) || undefined : undefined,
+        ? Number(buildConfig.match(/^CONFIG_DCACHE_LINE_SIZE=(\d+)/m)?.[1]) || memoryContext.dcacheLineBytes
+        : undefined,
       board,
       elfBytes,
       mapText,
@@ -2616,12 +2664,41 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     });
     previousCoreBuildReport = coreReport;
 
+    // 既保留全局 Top 符号，也为每个具体存储区保底收录前 40 个函数与前 40 个数据符号，避免小容量分区被大容量 Flash 挤空
+    const selectedSymbols: typeof coreReport.allSymbols = [];
+    const seenSymKeys = new Set<string>();
+    const pushSym = (s: (typeof coreReport.allSymbols)[number]) => {
+      const k = `${s.region}:${s.section}:${s.address}:${s.name}`;
+      if (seenSymKeys.has(k)) return;
+      seenSymKeys.add(k);
+      selectedSymbols.push(s);
+    };
+    for (const s of coreReport.topSymbols) pushSym(s);
+    const perRegionFuncCount = new Map<string, number>();
+    const perRegionObjCount = new Map<string, number>();
+    for (const s of coreReport.allSymbols) {
+      if (s.type === 'function') {
+        const n = perRegionFuncCount.get(s.region) ?? 0;
+        if (n < 40) {
+          perRegionFuncCount.set(s.region, n + 1);
+          pushSym(s);
+        }
+      } else {
+        const n = perRegionObjCount.get(s.region) ?? 0;
+        if (n < 40) {
+          perRegionObjCount.set(s.region, n + 1);
+          pushSym(s);
+        }
+      }
+    }
+
     const boardMeta = SUPPORTED_BOARDS[board];
     const uiReport: UiBuildAnalysisReport = {
       app: state.app,
       board,
       boardDisplayName: boardMeta?.displayName ?? board,
       generatedAt: new Date().toISOString(),
+      architecture: coreReport.architecture,
       regions: coreReport.regions.map((r) => ({
         name: r.name,
         kind: r.kind,
@@ -2630,14 +2707,22 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         deltaBytes: r.deltaBytes,
         baseAddress: r.base,
         sections: r.sections,
+        hierarchy: r.hierarchy,
+        breakdown: r.breakdown,
+        moduleBreakdown: r.moduleBreakdown,
+        diagnostics: r.diagnostics,
       })),
       modules: flattenTreemapModules(coreReport.flashTreemap, coreReport.ramTreemap),
-      symbols: coreReport.topSymbols.map((s) => {
+      symbols: selectedSymbols.map((s) => {
         const loc = findSymbolSourceLocation(s.name);
         return {
           name: s.name,
           section: s.section,
           region: s.memoryKind,
+          regionName: s.region,
+          symbolKind: s.type,
+          contentRole: s.contentRole,
+          addressHex: s.addressHex,
           modulePath: s.modulePath,
           sizeBytes: s.size,
           deltaBytes: s.deltaBytes,

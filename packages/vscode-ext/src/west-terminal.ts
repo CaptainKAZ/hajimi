@@ -53,6 +53,21 @@ const textDecoder = new TextDecoder();
 
 export type TerminalLocale = 'zh' | 'en';
 
+/**
+ * 短款单字符 Emoji 终端加载动画帧集（精选自 unicode-spinners `emoji` 分类），
+ * 配合前导空格与光标隐藏/后置渲染，避免块状光标遮挡字符。
+ */
+export const WEST_EMOJI_SPINNERS: readonly (readonly string[])[] = [
+  ['🌑', '🌒', '🌓', '🌔', '🌕', '🌖', '🌗', '🌘'], // moon
+  ['🌍', '🌎', '🌏'], // earth
+  ['🕛', '🕐', '🕑', '🕒', '🕓', '🕔', '🕕', '🕖', '🕗', '🕘', '🕙', '🕚'], // clock
+  ['⌛', '⏳'], // hourglass
+  ['🙈', '🙉', '🙊'], // monkey
+  ['🔸', '🔶', '🔸'], // orange-pulse
+  ['🔹', '🔷', '🔹'], // blue-pulse
+  ['🔈', '🔉', '🔊'], // speaker
+];
+
 export function detectTerminalLocale(overrideLang?: string): TerminalLocale {
   const nav = (globalThis as { navigator?: { language?: string; languages?: readonly string[] } }).navigator;
   const vscodeLang = (vscode.env as { language?: string } | undefined)?.language;
@@ -1281,15 +1296,24 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
 
   private startSpinner(): void {
     if (this.spinner !== undefined || !this.running) return;
+    const frames =
+      WEST_EMOJI_SPINNERS[Math.floor(Math.random() * WEST_EMOJI_SPINNERS.length)] ??
+      WEST_EMOJI_SPINNERS[0];
     let frame = 0;
     this.idleTicks = 0;
     // PTY only. Never send animation frames to bash, logs or captured output.
+    // Save end-of-line cursor position once (\x1b7), hide cursor (\x1b[?25l), and
+    // render a leading space + emoji without restoring cursor over cell 0 so the
+    // terminal block cursor never overlaps the spinner glyph.
     this.spinner = setInterval(() => {
       if (++this.idleTicks < 2) return;
       if (!this.pendingNewline) return;
-      const frames = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
+      const glyph = frames[frame++ % frames.length];
+      const seq = this.spinnerVisible
+        ? `\x1b8\x1b[K ${glyph}`
+        : `\x1b7\x1b[?25l ${glyph}`;
       this.spinnerVisible = true;
-      this.writeEmitter.fire('\x1b7\x1b[36m' + frames[frame++ % frames.length] + '\x1b8');
+      this.writeEmitter.fire(seq);
     }, 125);
   }
 
@@ -1301,8 +1325,10 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
 
   private emit(text: string, hold = false): void {
     this.idleTicks = 0;
-    // Keep the cursor at the actual end of the line, even with CJK or ANSI.
-    const prefix = (this.spinnerVisible ? '\x1b[K' : '') + (this.pendingNewline ? '\r\n' : '');
+    // Restore saved end-of-line position, clear the trailing emoji spinner, and re-show cursor.
+    const prefix =
+      (this.spinnerVisible ? '\x1b8\x1b[K\x1b[?25h' : '') +
+      (this.pendingNewline ? '\r\n' : '');
     this.spinnerVisible = false;
     this.pendingNewline = (hold || this.spinner !== undefined) && text.endsWith('\n');
     if (this.pendingNewline) text = text.slice(0, -1);

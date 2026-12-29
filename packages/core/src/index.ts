@@ -34,3 +34,4 @@ export * from './target-console.ts';
 export * from './probe-registry.ts';
 export * from './repro-bundle.ts';
 export * from './zephyr-memory.ts';
+export * from './stm32-bus-architecture.ts';

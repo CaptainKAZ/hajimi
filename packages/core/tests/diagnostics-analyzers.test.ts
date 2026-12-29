@@ -11,6 +11,11 @@ import {
   parseStackUsageFiles,
 } from '../src/build-analyzer.ts';
 import {
+  resolveArchitectureOverview,
+  resolveRegionHierarchy,
+} from '../src/stm32-bus-architecture.ts';
+import { parseZephyrMemoryContext } from '../src/zephyr-memory.ts';
+import {
   CORTEX_M_CRASH_REGS,
   inspectCortexMCrash,
   inspectCortexMCrashOffline,
@@ -1324,4 +1329,226 @@ test('14. kconfig-dts-browser: Pyodide 缺失上游文件时安全降级为增�
   assert.match(dtH, /#define DT_N_NODELABEL_custom_imu_EXISTS 1/);
   assert.match(dtH, /#define DT_N_NODELABEL_custom_imu_P_spi_max_frequency 10000000/);
   assert.match(dtH, /#define DT_N_NODELABEL_custom_imu_P_label "BMI088_CUSTOM"/);
+});
+
+test('23. STM32 静态存储层级、D-Bus 专属 CCM 辨析、区域内容拆解与静态风险诊断', () => {
+  // 1) STM32F407 (RM0090): st,stm32-ccm 识别 + D-Bus-only + 非可执行 + 不可 DMA
+  const f4Dts = `
+/dts-v1/;
+/ {
+	compatible = "dji,robomaster-board-c", "st,stm32f407Xg", "st,stm32f407", "st,stm32f4";
+	chosen {
+		zephyr,flash = &flash0;
+		zephyr,sram = &sram0;
+		zephyr,ccm = &ccm0;
+	};
+	cpus {
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m4f";
+		};
+	};
+	rcc: rcc@40023800 {
+		clock-frequency = <DT_FREQ_M(168)>;
+		ahb-prescaler = <1>;
+	};
+	flash0: flash@8000000 {
+		compatible = "soc-nv-flash";
+		reg = <0x08000000 DT_SIZE_K(1024)>;
+	};
+	sram0: memory@20000000 {
+		compatible = "mmio-sram";
+		reg = <0x20000000 DT_SIZE_K(128)>;
+	};
+	ccm0: memory@10000000 {
+		compatible = "zephyr,memory-region", "st,stm32-ccm";
+		reg = <0x10000000 DT_SIZE_K(64)>;
+		zephyr,memory-region = "CCM";
+	};
+};
+`;
+  const f4Cfg = 'CONFIG_SOC="stm32f407xg"\nCONFIG_SOC_SERIES="stm32f4x"\nCONFIG_CPU_CORTEX_M4=y\n';
+  const f4Ctx = parseZephyrMemoryContext(f4Dts, f4Cfg);
+  assert.ok(f4Ctx);
+  assert.equal(f4Ctx.cpuClockHz, 168_000_000);
+  assert.deepEqual(
+    f4Ctx.regions.map((r) => `${r.name}:${r.kind}`),
+    ['FLASH:flash', 'CCM:ram', 'sram0:ram']
+  );
+
+  // 构造在 F4 CCM 中误放可执行函数与 *dma* 缓冲区的 ELF
+  const f4Elf = buildValidArmElf32Fixture(
+    [
+      { name: '.text', type: 1, flags: 0x6, vaddr: 0x08000000, size: 0x400 },
+      { name: '.rodata', type: 1, flags: 0x2, vaddr: 0x08000400, size: 0x100 },
+      { name: '.data', type: 1, flags: 0x3, vaddr: 0x20000000, lma: 0x08000500, size: 0x80 },
+      { name: '.bss', type: 8, flags: 0x3, vaddr: 0x20000080, size: 0x200 },
+      { name: '.ccm_fast', type: 1, flags: 0x7, vaddr: 0x10000000, lma: 0x08000580, size: 0x120 },
+    ],
+    [
+      { name: 'main', value: 0x08000001, size: 0x400, type: 2, sectionName: '.text' },
+      { name: 'pid_gains', value: 0x08000400, size: 0x100, type: 1, sectionName: '.rodata' },
+      { name: 'motor_cfg', value: 0x20000000, size: 0x80, type: 1, sectionName: '.data' },
+      { name: 'chassis_state', value: 0x20000080, size: 0x200, type: 1, sectionName: '.bss' },
+      { name: 'ccm_illegal_isr', value: 0x10000001, size: 0x80, type: 2, sectionName: '.ccm_fast' },
+      { name: 'spi_tx_dma_buf', value: 0x10000080, size: 0xa0, type: 1, sectionName: '.ccm_fast' },
+    ]
+  );
+
+  const f4Report = analyzeFirmwareBuild({
+    board: 'robomaster_board_c',
+    elfBytes: f4Elf,
+    customRegions: f4Ctx.regions,
+    memoryContext: f4Ctx,
+  });
+  assert.ok(f4Report.architecture);
+  assert.match(f4Report.architecture.referenceSource, /RM0090/);
+
+  const f4Flash = f4Report.regions.find((r) => r.name === 'FLASH')!;
+  assert.equal(f4Flash.breakdown.codeBytes, 0x400);
+  assert.equal(f4Flash.breakdown.rodataBytes, 0x100);
+  assert.equal(f4Flash.breakdown.lmaInitBytes, 0x80 + 0x120);
+  assert.equal(f4Flash.breakdown.functionCount, 1);
+  assert.equal(f4Flash.breakdown.objectCount, 1);
+
+  const f4Ccm = f4Report.regions.find((r) => r.name === 'CCM')!;
+  assert.equal(f4Ccm.hierarchy.tier, 0);
+  assert.equal(f4Ccm.hierarchy.dBusOnly, true);
+  assert.equal(f4Ccm.hierarchy.executable, false);
+  assert.equal(f4Ccm.hierarchy.dmaReachability, 'none');
+  assert.equal(f4Ccm.hierarchy.generalPeripheralDmaAccessible, false);
+  assert.ok(f4Ccm.diagnostics.some((d) => /取指|可执行|IACCVIOL|D-Bus/i.test(d)), `Expected non-exec diagnostic in: ${JSON.stringify(f4Ccm.diagnostics)}`);
+  assert.ok(f4Ccm.diagnostics.some((d) => /DMA/i.test(d)), `Expected DMA diagnostic in: ${JSON.stringify(f4Ccm.diagnostics)}`);
+
+  // 2) STM32G474 (RM0440): 同样在 0x10000000 的 CCM SRAM 却是 I/D-Code + S-Bus AHB 全连通 (RWX + DMA)
+  const g4Ctx = parseZephyrMemoryContext(
+    f4Dts.replace('"st,stm32f407Xg", "st,stm32f407", "st,stm32f4"', '"st,stm32g474Xe", "st,stm32g4"'),
+    'CONFIG_SOC="stm32g474xe"\nCONFIG_SOC_SERIES="stm32g4x"\n'
+  )!;
+  const g4CcmSpec = g4Ctx.regions.find((r) => r.name === 'CCM')!;
+  const g4CcmHierarchy = resolveRegionHierarchy(g4CcmSpec, g4Ctx);
+  assert.equal(g4CcmHierarchy.tier, 0);
+  assert.equal(g4CcmHierarchy.dBusOnly, false);
+  assert.equal(g4CcmHierarchy.executable, true);
+  assert.equal(g4CcmHierarchy.dmaReachability, 'full');
+  assert.equal(g4CcmHierarchy.generalPeripheralDmaAccessible, true);
+
+  // 3) STM32H723 (RM0468): L0 ITCM/DTCM (MDMA only) -> L1 AXI_SRAM -> L2 D2 NOCACHE & D3 BDMA
+  const h7Dts = `
+/dts-v1/;
+/ {
+	compatible = "damiao,mc02", "st,stm32h723Xg", "st,stm32h7";
+	chosen {
+		zephyr,flash = &flash0;
+		zephyr,dtcm = &dtcm;
+		zephyr,itcm = &itcm;
+		zephyr,sram = &sram0;
+	};
+	cpus {
+		cpu0: cpu@0 {
+			compatible = "arm,cortex-m7";
+			d-cache-line-size = <32>;
+		};
+	};
+	rcc: rcc@58024400 {
+		clock-frequency = <DT_FREQ_M(480)>;
+		d1cpre = <1>;
+		hpre = <2>;
+	};
+	itcm: memory@0 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x00000000 DT_SIZE_K(64)>;
+		zephyr,memory-region = "ITCM";
+	};
+	flash0: flash@8000000 {
+		compatible = "soc-nv-flash";
+		reg = <0x08000000 DT_SIZE_K(1024)>;
+	};
+	dtcm: memory@20000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x20000000 DT_SIZE_K(128)>;
+		zephyr,memory-region = "DTCM";
+	};
+	sram0: memory@24000000 {
+		compatible = "mmio-sram";
+		reg = <0x24000000 DT_SIZE_K(320)>;
+	};
+	sram3: memory@30004000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x30004000 DT_SIZE_K(16)>;
+		zephyr,memory-region = "SRAM3_NOCACHE";
+		zephyr,memory-attr = <( DT_MEM_ARM(ATTR_MPU_RAM_NOCACHE) )>;
+	};
+	sram4: memory@38000000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x38000000 DT_SIZE_K(16)>;
+		zephyr,memory-region = "SRAM4";
+	};
+};
+`;
+  const h7Cfg = [
+    'CONFIG_SOC="stm32h723xg"',
+    'CONFIG_SOC_SERIES="stm32h7x"',
+    'CONFIG_CPU_CORTEX_M7=y',
+    'CONFIG_ICACHE=y',
+    'CONFIG_DCACHE=y',
+    'CONFIG_ARM_MPU=y',
+  ].join('\n');
+  const h7Ctx = parseZephyrMemoryContext(h7Dts, h7Cfg)!;
+  assert.equal(h7Ctx.cpuClockHz, 480_000_000);
+  assert.equal(h7Ctx.busClockHz, 240_000_000);
+  assert.equal(h7Ctx.dcacheEnabled, true);
+
+  const h7Elf = buildValidArmElf32Fixture(
+    [
+      { name: '.dtcm_bss', type: 8, flags: 0x3, vaddr: 0x20000000, size: 0x40 },
+      { name: '.nocache_dma', type: 8, flags: 0x3, vaddr: 0x30004000, size: 0x40 },
+    ],
+    [
+      { name: 'uart_rx_dma_buf', value: 0x20000000, size: 32, type: 1, sectionName: '.dtcm_bss' },
+      // 非 32B 对齐但位于 ATTR_MPU_RAM_NOCACHE 区域，不应误报 D-Cache 对齐警告
+      { name: 'eth_rx_dma_desc', value: 0x30004004, size: 20, type: 1, sectionName: '.nocache_dma' },
+    ]
+  );
+  const h7Report = analyzeFirmwareBuild({
+    board: 'dm_mc02',
+    elfBytes: h7Elf,
+    dataCacheLineBytes: 32,
+    customRegions: h7Ctx.regions,
+    memoryContext: h7Ctx,
+  });
+  const h7Dtcm = h7Report.regions.find((r) => r.name === 'DTCM')!;
+  const h7Axi = h7Report.regions.find((r) => r.base === 0x24000000)!;
+  const h7Nocache = h7Report.regions.find((r) => r.name === 'SRAM3_NOCACHE')!;
+  const h7Sram4 = h7Report.regions.find((r) => r.name === 'SRAM4')!;
+
+  assert.equal(h7Dtcm.hierarchy.tier, 0);
+  assert.equal(h7Dtcm.hierarchy.dmaReachability, 'restricted');
+  assert.equal(h7Dtcm.hierarchy.generalPeripheralDmaAccessible, false);
+  assert.ok(h7Dtcm.diagnostics.some((d) => /DMA/i.test(d)));
+  assert.equal(h7Axi.hierarchy.tier, 1);
+  assert.equal(h7Axi.hierarchy.dmaReachability, 'full');
+  assert.equal(h7Nocache.hierarchy.tier, 2);
+  assert.equal(h7Nocache.hierarchy.cachePolicy, 'nocache-mpu');
+  assert.equal(h7Nocache.sections[0]?.dmaCandidates, undefined);
+  assert.equal(h7Sram4.hierarchy.tier, 2);
+  assert.equal(h7Sram4.hierarchy.dmaReachability, 'full');
+  assert.ok(h7Sram4.hierarchy.dmaControllers.includes('BDMA'));
+  assert.equal(h7Axi.hierarchy.dmaControllers.includes('BDMA'), false);
+
+  // 4) 非 STM32 通用芯片静态回退（不硬编码芯片型号）
+  const genericCtx = parseZephyrMemoryContext(
+    `/dts-v1/;
+/ {
+	compatible = "nordic,nrf52840-dk-nrf52840", "nordic,nrf52840";
+	chosen { zephyr,flash = &flash0; zephyr,sram = &sram0; };
+	flash0: flash@0 { compatible = "soc-nv-flash"; reg = <0x00000000 DT_SIZE_K(1024)>; };
+	sram0: memory@20000000 { compatible = "mmio-sram"; reg = <0x20000000 DT_SIZE_K(256)>; };
+};`,
+    'CONFIG_SOC="nrf52840"\nCONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC=64000000\n'
+  )!;
+  const genericOverview = resolveArchitectureOverview(genericCtx);
+  assert.match(genericOverview.referenceSource, /Zephyr DTS/i);
+  assert.equal(genericOverview.cpuClockHz, 64_000_000);
+  const genericRam = resolveRegionHierarchy(genericCtx.regions[1], genericCtx);
+  assert.equal(genericRam.tier, 1);
 });

@@ -1439,8 +1439,8 @@ ${AI_AGENT_DISCOVERY_HEAD_TAGS}
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="stylesheet" href="./out/vs/workbench/workbench.web.main.internal.css" />
   <link rel="modulepreload" href="./out/vs/workbench/workbench.web.main.internal.js" />
-  <link rel="preload" href="./extensions/${mamboDir}/dist/web/extension.js" as="fetch" crossorigin fetchpriority="low" />
-  <link rel="preload" href="./assets/workspace-seed.json.gz" as="fetch" crossorigin fetchpriority="low" />
+  <link rel="preload" href="./extensions/${mamboDir}/dist/web/extension.js" as="fetch" crossorigin />
+  <link rel="preload" href="./assets/workspace-seed.json.gz" as="fetch" crossorigin />
   <style>
     html, body {
       margin: 0;
