@@ -58,6 +58,7 @@ export interface MamboGdbDebugDeps {
     board: SupportedBoardId;
     app: string;
     debug: boolean;
+    report?: (message: string) => void;
     flashBeforeDebug?: boolean;
     runner: FlashRunnerId;
   }): Promise<{ elfBytes: Uint8Array; elfPath: string; flashed?: boolean }>;
@@ -1177,6 +1178,7 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
         app,
         runner,
         requestedElfPath,
+        isAttach,
         buildBeforeDebug: Boolean(config.buildBeforeDebug),
         flashBeforeDebug: Boolean(config.flashBeforeDebug),
       });
@@ -1366,30 +1368,41 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
     app: string;
     runner: FlashRunnerId;
     requestedElfPath: string;
+    isAttach: boolean;
     buildBeforeDebug: boolean;
     flashBeforeDebug: boolean;
   }): Promise<{ elfBytes: Uint8Array; flashed: boolean }> {
     const hasExisting = this.deps.fs.hasFile(opts.requestedElfPath);
+    if (opts.isAttach) {
+      const elfBytes = hasExisting ? this.deps.fs.readBinaryFile(opts.requestedElfPath) : undefined;
+      if (!elfBytes?.length) {
+        throw new Error(`Attach 缺少 ${opts.requestedElfPath}。请选择与板上固件匹配的 ELF，或用 F5 构建并调试。`);
+      }
+      this.emitOutput('console', `[HAJIMI GDB] Attach 只加载 ${opts.requestedElfPath}，不构建、不烧录。请确认 ELF 与板上固件匹配。\n`);
+      return { elfBytes, flashed: false };
+    }
     if (
       (opts.buildBeforeDebug || opts.flashBeforeDebug || !hasExisting) &&
       typeof this.deps.ensureBuiltElf === 'function'
     ) {
       this.emitOutput(
         'console',
-        `[HAJIMI GDB] 正在准备调试固件 (${opts.board} / ${opts.app}${opts.flashBeforeDebug ? ' + 烧录' : ''})...\n`
+        `[HAJIMI GDB] 正在准备调试固件 (${opts.board} / ${opts.app}${opts.flashBeforeDebug ? '，按需烧录' : ''})...\n`
       );
       const built = await this.deps.ensureBuiltElf({
         board: opts.board,
         app: opts.app,
         debug: true,
+        report: (line) => this.emitOutput('console', `[HAJIMI GDB] ${line}\n`),
         flashBeforeDebug: opts.flashBeforeDebug,
         runner: opts.runner,
       });
       if (built.elfBytes && built.elfBytes.byteLength > 0) {
+        if (built.flashed) this.emitOutput('console', '[HAJIMI GDB] 调试固件已烧录，正在加载本次 ELF。\n');
         if (built.flashed === false && opts.flashBeforeDebug) {
           this.emitOutput(
             'console',
-            `[HAJIMI GDB] 检测到板内固件已是最新 (${opts.app} / ${opts.board})，直接复用本地 ELF 跳过重复编译与烧录。\n`
+            `[HAJIMI GDB] BIN 与上次成功烧录的内容相同 (${opts.app} / ${opts.board})，跳过烧录，加载本次 ELF。\n`
           );
         }
         return {

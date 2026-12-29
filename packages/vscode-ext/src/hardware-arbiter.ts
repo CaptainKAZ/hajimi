@@ -148,6 +148,19 @@ export function classifyUsbError(error: unknown): UsbErrorClassification {
  * - 实现三级物理硬件安全门禁 (Level 0 / Level 1 / Level 2)。
  */
 export class HardwareArbiter {
+  private firmware?: { board: SupportedBoardId; runner: FlashRunnerId; bytes: Uint8Array };
+
+  forgetFirmware(): void {
+    this.firmware = undefined;
+  }
+
+  matchesFirmware(board: SupportedBoardId, runner: FlashRunnerId, bytes?: Uint8Array): boolean {
+    const last = this.firmware;
+    if (!last || last.board !== board || last.runner !== runner || !bytes?.length ||
+        bytes.length !== last.bytes.length) return false;
+    return last.bytes.every((byte, i) => byte === bytes[i]);
+  }
+
   private authMode: HardwareAuthMode = 'prompt';
   private firmwareOwner?: symbol;
   onFirmwareBusy?: (busy: boolean) => void;
@@ -486,6 +499,9 @@ export class HardwareArbiter {
       }
 
       active.phase = 'flashing';
+      // A failed write can leave a partially erased target.
+      this.forgetFirmware();
+      const image = params.binBytes?.length ? new Uint8Array(params.binBytes) : undefined;
       const flashRes = await core.flashFirmware({
         onDriverStart: () => { driverStarted = true; },
         board: params.board,
@@ -500,6 +516,9 @@ export class HardwareArbiter {
           params.onProgress?.(line);
         },
       });
+      if (flashRes.success && image) {
+        this.firmware = { board: params.board, runner: params.runner, bytes: image };
+      }
       recordResult(flashRes);
       this.usbAuthorized = flashRes.success || this.usbAuthorized;
 
