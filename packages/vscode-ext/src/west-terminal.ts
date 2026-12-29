@@ -1275,6 +1275,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   }
 
   private spinner?: ReturnType<typeof setInterval>;
+  private pendingNewline = false;
   private spinnerVisible = false;
   private idleTicks = 0;
 
@@ -1285,33 +1286,37 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     // PTY only. Never send animation frames to bash, logs or captured output.
     this.spinner = setInterval(() => {
       if (++this.idleTicks < 2) return;
+      if (!this.pendingNewline) return;
+      const frames = '⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏';
       this.spinnerVisible = true;
-      this.writeEmitter.fire('\r' + '/|\\-'[frame++ % 4]);
+      this.writeEmitter.fire('\x1b7\x1b[36m' + frames[frame++ % frames.length] + '\x1b8');
     }, 125);
   }
 
   private stopSpinner(): void {
     if (this.spinner !== undefined) clearInterval(this.spinner);
     this.spinner = undefined;
-    if (this.spinnerVisible) this.emit('');
+    if (this.spinnerVisible || this.pendingNewline) this.emit('');
   }
 
-  private emit(text: string): void {
+  private emit(text: string, hold = false): void {
     this.idleTicks = 0;
-    if (this.spinnerVisible) {
-      this.spinnerVisible = false;
-      text = '\r\x1b[K' + text;
-    }
-    this.writeEmitter.fire(text.replace(/\r?\n/g, '\r\n'));
+    // Keep the cursor at the actual end of the line, even with CJK or ANSI.
+    const prefix = (this.spinnerVisible ? '\x1b[K' : '') + (this.pendingNewline ? '\r\n' : '');
+    this.spinnerVisible = false;
+    this.pendingNewline = (hold || this.spinner !== undefined) && text.endsWith('\n');
+    if (this.pendingNewline) text = text.slice(0, -1);
+    text = prefix + text;
+    if (text) this.writeEmitter.fire(text.replace(/\r?\n/g, '\r\n'));
   }
 
-  private println(line = ''): void {
+  private println(line = '', hold = false): void {
     const clean = line.replace(/\x1b\[[0-9;]*m/g, '');
     this.lineCount++;
     this.recentLines.push(clean);
     if (this.recentLines.length > 500) this.recentLines.shift();
     this.atPrompt = false;
-    this.emit(`${line}\n`);
+    this.emit(`${line}\n`, hold);
   }
 
   private formatPrompt(): string {
@@ -1497,7 +1502,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
         this.cursorPos = 0;
         this.savedDraftLine = '';
         this.atPrompt = false;
-        this.emit('\n');
+        this.emit('\n', Boolean(cmd));
         if (cmd) {
           this.recordHistory(cmd);
           void this.executeInternal(cmd, false).finally(() => this.prompt());
@@ -1757,7 +1762,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     if (!this.atPrompt) {
       this.prompt();
     }
-    this.println(command);
+    this.println(command, true);
     const result = await this.executeInternal(command, true, owner);
     this.prompt();
     return result;

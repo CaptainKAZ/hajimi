@@ -255,7 +255,9 @@ test('west spinner only writes to the PTY and clears before the prompt', async (
   terminal.onDidWrite((s: string) => writes.push(s));
   const res = await terminal.runCommand('west boards > boards.log', false);
   assert.equal(res.exitCode, 0);
-  assert.ok(writes.join('').includes('\r/\r|\r\\\r-\r\x1b[K'));
+  const display = writes.join('');
+  assert.ok(display.includes('boards.log\x1b7\x1b[36m⠋\x1b8'));
+  assert.ok(display.includes('⠸\x1b8\x1b[K\r\n'));
   const count = writes.length;
   t.mock.timers.tick(500);
   assert.equal(writes.length, count);
