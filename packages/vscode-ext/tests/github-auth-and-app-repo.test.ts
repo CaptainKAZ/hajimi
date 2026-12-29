@@ -177,6 +177,9 @@ test('2. GitHubAuthManager Web 端一键跳预填页 + 校验保存 + 状态查�
 
   let changedCount = 0;
   const mockFetch: import('../src/github-auth.ts').FetchLike = async (url, init) => {
+    if (url.endsWith('/user/starred/CaptainKAZ/hajimi')) {
+      return { ok: true, status: 204, json: async () => null };
+    }
     assert.equal(url, 'https://api.github.com/user');
     assert.equal(init?.headers?.Authorization, 'Bearer ghp_validtoken1234567890abcd');
     return {
@@ -220,6 +223,36 @@ test('2. GitHubAuthManager Web 端一键跳预填页 + 校验保存 + 状态查�
   assert.equal(stAfter.loggedIn, false);
 });
 
+test('Star reminder is read-only, explicit-login only and shown once per account on 404', async () => {
+  const ctrl = createAuthMockVscode();
+  const auth = loadBundledModule<typeof import('../src/github-auth.ts')>(
+    'packages/vscode-ext/src/github-auth.ts', ctrl.mockVscode);
+  ctrl.setUiKind(1);
+  ctrl.setQuickPickResponse(items => items[0]);
+  const calls: string[] = [];
+  let status = 204;
+  const mgr = new auth.GitHubAuthManager(ctrl.createContext(), undefined, async (url, init) => {
+    calls.push(init?.method + ' ' + url);
+    return { ok: status === 204, status, json: async () => null };
+  });
+  const login = async (label: string) => {
+    ctrl.setAuthSession({ accessToken: 'test', account: { label }, scopes: ['repo'] });
+    assert.ok(await mgr.interactiveLogin());
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  for (status of [204, 403, 500]) await login('Alice');
+  const prompts = () => ctrl.infoMessages.filter(s => s.includes('Star')).length;
+  assert.equal(prompts(), 0);
+  status = 404;
+  await login('Alice');
+  await login('ALICE');
+  await login('Bob');
+  await mgr.getStatus();
+  assert.equal(prompts(), 2);
+  assert.deepEqual(calls, Array(5).fill('GET https://api.github.com/user/starred/CaptainKAZ/hajimi'));
+  assert.deepEqual(ctrl.openedUrls, []);
+});
+
 test('3. GitHubAuthManager 桌面版 VS Code 优先原生 OAuth，且 401 无效 Token 绝不写入 SecretStorage', async () => {
   const ctrl = createAuthMockVscode();
   const authMod = loadBundledModule<typeof import('../src/github-auth.ts')>(
@@ -238,7 +271,8 @@ test('3. GitHubAuthManager 桌面版 VS Code 优先原生 OAuth，且 401 无效
     assert.ok(String(items[0].label).includes('原生 GitHub 账号'), '桌面端首选项应为 VS Code 原生 OAuth');
     return items[0];
   });
-  const desktopMgr = new authMod.GitHubAuthManager(ctrl.createContext());
+  const desktopMgr = new authMod.GitHubAuthManager(ctrl.createContext(), undefined,
+    async () => ({ ok: true, status: 204, json: async () => null }));
   const oauthRes = await desktopMgr.interactiveLogin();
   assert.ok(oauthRes);
   assert.equal(oauthRes.source, 'vscode-oauth');
