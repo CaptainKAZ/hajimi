@@ -2137,8 +2137,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     if (quick.length > 0) {
       return { file: quick[0].file, line: quick[0].line + 1 };
     }
-    const wsHits = indexer.getLspEngine().searchWorkspaceSymbols(symbolName, 12);
-    const exact = wsHits.find((h) => h.name === symbolName) ?? wsHits[0];
+    const exact = indexer.getLspEngine().lookupSymbolLocation(symbolName);
     if (exact) {
       return { file: exact.path, line: exact.line + 1 };
     }
@@ -2578,10 +2577,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     if (!elfBytes && !mapText) return undefined;
 
     const stackUsageFiles: Record<string, string> = {};
-    for (const [p, text] of fs.getAllTextFiles().entries()) {
-      if (p.endsWith('.su')) {
-        stackUsageFiles[p] = text;
-      }
+    for (const p of fs.listAllPaths()) {
+      if (p.endsWith('.su')) stackUsageFiles[p] = fs.readTextFile(p);
     }
 
     const coreReport = analyzeFirmwareBuild({

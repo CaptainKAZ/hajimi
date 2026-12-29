@@ -2850,6 +2850,14 @@ export class CAstLspEngine {
 
   // ==================== 6. Workspace Symbols ====================
 
+  /** ELF names must match exactly. Avoid a workspace-wide fuzzy scan per symbol. */
+  public lookupSymbolLocation(name: string): { path: string; line: number } | undefined {
+    const matches = this.symbolsByName.get(name);
+    if (!matches?.length) return undefined;
+    const best = matches.find((s) => s.isDefinition) ?? matches[0];
+    return { path: best.path, line: best.line };
+  }
+
   public searchWorkspaceSymbols(query: string, limit = 50): LspWorkspaceSymbol[] {
     const scored: Array<{ item: LspWorkspaceSymbol; score: number }> = [];
 

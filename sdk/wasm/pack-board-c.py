@@ -66,6 +66,8 @@ for folder in [
     "zephyr/soc/st/stm32", "zephyr/subsys/logging", "zephyr/subsys/debug",
     "zephyr/subsys/tracing", "zephyr/subsys/portability", "mambo/lib", "mambo/include",
     "modules/lib/picolibc/cmake",
+    "modules/lib/cmsis-dsp/Source", "modules/lib/cmsis-dsp/Include",
+    "modules/lib/cmsis-dsp/PrivateInclude",
     "modules/hal/cmsis_6/CMSIS/Core/Include",
     "modules/hal/cmsis/CMSIS/Core/Include", "modules/hal/stm32/stm32cube/stm32f4xx",
     *("zephyr/drivers/" + name for name in
@@ -75,6 +77,20 @@ for folder in [
     collect(root, folder, (f for f in root.rglob("*")
             if f.suffix in {".c", ".h", ".S", ".ld", ".inc", ".in"}
             and (not f.name.startswith("stm32f4") or f.name.startswith(("stm32f4xx", "stm32f407")))))
+# Mambo 5125292: adapt callbacks to Zephyr's init_entry and usbd_class_api.
+# Leave the compiler's function pointer diagnostics enabled for all projects.
+plot = "/work/mambo/lib/ares/protocol/plotter/aresplot_protocol.c"
+if "void aresplot_auto_init(void)" in files[plot]:
+    before, callback = files[plot].split("void aresplot_auto_init(void)")
+    body, after = callback.split("}\nSYS_INIT(aresplot_auto_init,")
+    if body.count("return;") != 2 or "int ret = ares_bind_interface(" not in body:
+        raise ValueError("Review Mambo's changed aresplot_auto_init callback")
+    body = body.replace("return;", "return -ENODEV;", 1).replace("return;", "return ret;")
+    files[plot] = (before + "static int aresplot_auto_init(void)" + body +
+                   "\treturn 0;\n}\nSYS_INIT(aresplot_auto_init," + after)
+usb = "/work/mambo/lib/ares/interface/usb/usb_bulk.c"
+files[usb] = files[usb].replace("static void *ares_if_get_desc(",
+                                "static const void *ares_if_get_desc(")
 # Z_GENERIC_SECTION stringifies its argument. GCC's external assembler strips
 # nested quotes, while Clang's integrated assembler keeps them in the ELF name.
 for header in ("rtio.h", "sqe.h"):

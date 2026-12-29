@@ -9,6 +9,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
+test('ELF source lookup only resolves exact indexed symbols', () => {
+  const engine = new CAstLspEngine();
+  engine.indexFile('src/main.c', 'int motor_speed(void) { return 1; }\n');
+  assert.equal(engine.lookupSymbolLocation('motor_speed')?.line, 0);
+  assert.equal(engine.lookupSymbolLocation('motor'), undefined);
+});
+
 import {
   CAstLspEngine,
   type TreeSitterNodeLike,
