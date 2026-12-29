@@ -21,7 +21,8 @@ import hashlib, json, os
 from pathlib import Path
 mambo = Path(os.environ["MAMBO_REPO_ROOT"])
 samples = {}
-for app in [mambo / "template", mambo / "samples/communication/plotter_demo"]:
+for app in [mambo / "template", mambo / "samples/communication/plotter_demo",
+            mambo / "samples/communication/plotter_auto"]:
     samples[app.name] = {p.relative_to(app).as_posix(): p.read_text()
                          for p in app.rglob("*") if p.is_file() and not p.is_symlink()}
 # A new board supplied only by the application. No entry in the SDK catalog.
@@ -49,6 +50,9 @@ for p in (root / 'west-wasm').rglob('*'):
         files[str(p.relative_to(root))] = {'sha256': hashlib.sha256(p.read_bytes()).hexdigest()}
 (root / 'assets-manifest.json').write_text(json.dumps({'fileHashes': files}))
 PY
+if [[ ${2:-} == matrix ]]; then
+  exec "${BROWSER_PYTHON:-python3}" "$tests/matrix.py"
+fi
 run() {
   echo "Running $*"
   local log="$PWD/$1-${2:-default}.log"

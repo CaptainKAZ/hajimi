@@ -17,6 +17,7 @@ export async function test() {
     ['template', { debug: true, extraConf: 'CONFIG_MAIN_STACK_SIZE=4096' }],
     ['plotter_demo', { tracing: true, optLevel: 'O2', optAll: true, verbose: true,
       externalRepoInfo: { repo: 'ttwards/mambo', mountPrefix: 'samples' } }],
+    ['plotter_auto', {}],
     ['probe', { board: 'hajimi_probe' }],
   ]) {
     outputs.clear();

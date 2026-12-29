@@ -46,6 +46,19 @@ MAMBO_REPO_ROOT="$out/mambo" bash sdk/wasm/tests/check.sh "$out/installed/west-w
 
 ## CI 工具缓存
 
+### 示例与板卡全组合
+
+安装上述测试工具并设置 `MAMBO_REPO_ROOT` 后，执行
+`bash sdk/wasm/tests/check.sh "$out/installed/west-wasm" matrix`。
+扫描 Mambo 的 `samples/**` 中同时有 CMakeLists.txt 和 prj.conf 的应用，
+逐一与 `boards/**/board.yml` 对应的板卡配对。每组在独立 Chromium 中
+执行 pristine 构建，要求产生非空 BIN。日志和 results.json 保存在命令输出的目录。
+默认同时运行一个浏览器，每组 Ninja 使用 4 路，可用 MATRIX_WORKERS 和 MATRIX_JOBS 调节。
+缺失板级 overlay 或设备树节点也会记录为失败，最终返回非零状态。
+本测试不连接或烧录设备。
+
+### 工具缓存键
+
 SDK 和 Pages 源码构建通过 `HAJIMI_TOOL_CACHE` 复用 CMake、Ninja 的 Wasm 文件、JS 和模块表。缓存键包含平台、工具构建脚本、链接参数和补丁。源码归档仍校验并解压用于许可证收集。命中后校验 SHA-256，缺失或损坏时从源码编译。更改 IDE 调度、板卡或测试不会改变工具缓存键。GitHub Actions 的 PR 缓存有作用域限制，首次构建或缓存被清理后仍需要全编。
 
 浏览器回归按板卡及功能分六组并行。运行 `tests/check.sh <sdk目录>` 保留本地完整串行回归，也可追加单个板名、`advanced`、`sysbuild` 或 `hot`。
