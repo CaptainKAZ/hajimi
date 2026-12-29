@@ -34,7 +34,7 @@ MAMBO_REPO_ROOT="$out/mambo" bash sdk/wasm/tests/check.sh "$out/installed/west-w
 - `tests/` 用真实适配器和临时内存文件系统验证三板空目录全编、编辑与无修改、Python 覆写、双镜像、重启、错误恢复以及强制重编 BIN 一致性。测试禁止浏览器请求外网。CI 记录耗时，性能对比使用相同硬件和已准备好的 SDK。
 - [bench/](bench/README.md) 存放性能记录、原生对照和 Renode 验证工具。
 - [独立工作流](../../.github/workflows/hajimi-wasm-sdk.yml) 在相关 PR、main 变更、每周和手动触发时执行。只有 main 推送或在 main 手动运行且回归通过后，独立写权限任务才发布预发布包。PR 只产生 Actions 构件。
-- `python3 sdk/wasm/version.py` 从运行时、补丁、打包脚本、上游锁和 WASI 宿主源码计算版本。版本标识输入，文件摘要校验实际包。所有发布渠道优先安装匹配版本，缺少发布包时从源码构建。已有包校验失败会中止。构建入口共用同一 SDK，编辑器索引可独立部署。
+- `python3 sdk/wasm/version.py` 从运行时、补丁、打包脚本、Mambo 仓库及提交号和 WASI 宿主源码计算版本。仅更新 Plotter 等 IDE 依赖时，CI 跳过 SDK 打包与浏览器矩阵。版本标识输入，文件摘要校验实际包。所有发布渠道优先安装匹配版本，缺少发布包时从源码构建。已有包校验失败会中止。构建入口共用同一 SDK，编辑器索引可独立部署。
 
 ## West 模块与边界
 

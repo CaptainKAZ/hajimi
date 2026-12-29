@@ -36,7 +36,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  inputs:
+    runs-on: ubuntu-22.04
+    outputs:
+      build: ${{ steps.check.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          python3 sdk/wasm/tests/test_version.py
+          python3 sdk/wasm/tests/check_inputs.py >> "$GITHUB_OUTPUT"
+
   build:
+    needs: inputs
+    if: needs.inputs.outputs.build == 'true'
     runs-on: ubuntu-22.04
     timeout-minutes: 100
     outputs:
