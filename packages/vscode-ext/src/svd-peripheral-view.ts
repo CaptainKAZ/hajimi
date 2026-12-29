@@ -266,8 +266,15 @@ export class SvdPeripheralViewProvider
   /**
    * 加载并解析指定开发板的 CMSIS-SVD 定义。
    */
+  flashControl(board: SupportedBoardId): SvdRegister | undefined {
+    if (this.loadedBoard !== board) return;
+    return this.device?.peripherals.find(p => p.name === 'FLASH')?.registers
+      .find(r => r.name === 'ACR' || r.name === 'FLASH_ACR');
+  }
+
   async loadForBoard(board: SupportedBoardId): Promise<void> {
     this.loadedBoard = board;
+    this.device = null;
     this.loadError = null;
     this.regValues.clear();
     this.prevRegValues.clear();
@@ -277,6 +284,7 @@ export class SvdPeripheralViewProvider
 
     try {
       const svdText = await this.callbacks.loadSvdText(board);
+      if (this.loadedBoard !== board) return;
       if (!svdText) {
         this.device = null;
         this.loadError = `未找到开发板 ${board} 的 CMSIS-SVD 文件`;

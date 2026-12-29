@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import * as vscode from 'vscode';
+import { readMemorySystem, type MemoryRow } from './memory-system';
 import {
   LiveWatchEngine,
   ProbeRegistry,
@@ -8,6 +9,7 @@ import {
   ZephyrTreeOverlay,
   analyzeDeviceTreePinout,
   analyzeFirmwareBuild,
+  zephyrMemoryRegions,
   applyKconfigEditsToPrjConf,
   createReproBundle,
   decodeReproFromUrlParam,
@@ -1089,6 +1091,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
 
   // 4.5 Web GDB 内联调试适配器 (hajimi-gdb) + CMSIS-SVD 外设寄存器树视图 (hajimi.peripherals)
   //     + Perfetto 实时性能追踪面板 + 常驻底部状态栏 USB 探针占用/释放指示器
+  const memoryChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(memoryChanged);
   let svdViewRef: SvdPeripheralViewProvider | undefined;
   let probeStatusItem: vscode.StatusBarItem | undefined;
   let debugSessionActive = false;
@@ -1496,7 +1500,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     },
     resolveExternalSource: async (board, rawPath) =>
       getCoreAdapter()?.resolveExternalSource?.(board, rawPath) ?? null,
+    onRunningChanged: () => memoryChanged.fire(),
     onTargetStopped: () => {
+      memoryChanged.fire();
       void svdViewRef?.refreshAllExpanded();
       void registersViewRef?.refresh();
       if (rtosThreadsViewRef?.isOpen()) {
@@ -1508,6 +1514,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     },
     onSessionStateChange: (active) => {
       debugSessionActive = active;
+      memoryChanged.fire();
       svdViewRef?.setDebugSessionActive(active);
       hexMemoryPanelRef?.setDebugSessionActive(active);
       rtosThreadsViewRef?.setDebugSessionActive(active);
@@ -1736,7 +1743,27 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       vscode.window.registerTreeDataProvider(SvdPeripheralViewProvider.viewType, svdView)
     );
   }
-  void svdView.loadForBoard(state.board);
+  const memoryProvider: vscode.TreeDataProvider<MemoryRow> = {
+    onDidChangeTreeData: memoryChanged.event,
+    getTreeItem: row => ({ ...row, collapsibleState: vscode.TreeItemCollapsibleState.None }),
+    async getChildren(parent) {
+      if (parent) return [];
+      const active = debugFactory.getActiveAdapter();
+      const waiting = [{ label: '等待目标停核', description: '', tooltip: '命中断点或暂停后读取寄存器' }];
+      if (!active?.isTargetStopped()) return waiting;
+      const rows = await readMemorySystem(async addr => {
+        if (!active.isTargetStopped()) throw Error('target resumed');
+        return active.readMemoryU32(addr);
+      }, svdView.flashControl(active.getSessionStatus().board));
+      return active.isTargetStopped() ? rows : waiting;
+    },
+  };
+  if (typeof vscode.window.createTreeView === 'function') {
+    context.subscriptions.push(vscode.window.createTreeView('hajimi.memorySystem', { treeDataProvider: memoryProvider }));
+  } else if (typeof vscode.window.registerTreeDataProvider === 'function') {
+    context.subscriptions.push(vscode.window.registerTreeDataProvider('hajimi.memorySystem', memoryProvider));
+  }
+  void svdView.loadForBoard(state.board).then(() => memoryChanged.fire());
 
   // 4.55 Perfetto 实时追踪视图提供器（严格显式 App/ELF 校验 + USB 探针状态栏联动）
   const getLastBuiltElf = (
@@ -2568,7 +2595,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       if (p.endsWith('.su')) stackUsageFiles[p] = fs.readTextFile(p);
     }
 
+    const readBuild = (file: string) => {
+      const path = 'build/zephyr/' + file;
+      return fs.hasFile(path) ? fs.readTextFile(path) : '';
+    };
+    const buildConfig = readBuild('.config');
     const coreReport = analyzeFirmwareBuild({
+      customRegions: zephyrMemoryRegions(readBuild('zephyr.dts'), buildConfig),
+      dataCacheLineBytes: /^CONFIG_DCACHE=y$/m.test(buildConfig)
+        ? Number(buildConfig.match(/^CONFIG_DCACHE_LINE_SIZE=(\d+)/m)?.[1]) || undefined : undefined,
       board,
       elfBytes,
       mapText,
@@ -2594,6 +2629,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         totalBytes: r.sizeBytes,
         deltaBytes: r.deltaBytes,
         baseAddress: r.base,
+        sections: r.sections,
       })),
       modules: flattenTreemapModules(coreReport.flashTreemap, coreReport.ramTreemap),
       symbols: coreReport.topSymbols.map((s) => {

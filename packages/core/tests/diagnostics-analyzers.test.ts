@@ -284,6 +284,18 @@ test('1. build-analyzer: 完整 ELF32 + LLD zephyr.map 解析、LMA 归属、Tre
   const parsedElf = parseElf32(elf);
   assert.equal(parsedElf.symbols.length, 6);
 
+  const dmaImage = buildValidArmElf32Fixture([
+    { name: '.bss', type: 8, flags: 0x3, vaddr: 0x20000000, size: 0x100 },
+  ], [
+    { name: 'rx_dma_buffer', value: 0x20000004, size: 31, type: 1, sectionName: '.bss' },
+    { name: 'tx_dma_buffer', value: 0x20000040, size: 64, type: 1, sectionName: '.bss' },
+  ]);
+  const dma = analyzeFirmwareBuild({
+    board: 'new_board', elfBytes: dmaImage, dataCacheLineBytes: 32, topSymbolLimit: 1,
+    customRegions: [{ name: 'CUSTOM', base: 0x20000000, sizeBytes: 256, kind: 'ram' }],
+  });
+  assert.deepEqual(dma.regions[0].sections[0].dmaCandidates, ['rx_dma_buffer · 0x20000004 · 31 B']);
+
   const report = analyzeFirmwareBuild({
     board: 'robomaster_board_c',
     elfBytes: elf,
@@ -303,6 +315,8 @@ test('1. build-analyzer: 完整 ELF32 + LLD zephyr.map 解析、LMA 归属、Tre
   assert.equal(sramReg.sizeBytes, 128 * 1024);
   // CCM = 0x100 (256B)
   assert.equal(ccmReg.usedBytes, 0x100);
+  assert.equal(ccmReg.sections[0].largestSymbols?.[0].name, 'g_fast_ekf');
+  assert.equal(flashReg.sections.find(s => s.countedAsLmaInit)?.size, 0x200);
   assert.equal(ccmReg.sizeBytes, 64 * 1024);
 
   assert.equal(report.totals.flashUsedBytes, 0x1600);

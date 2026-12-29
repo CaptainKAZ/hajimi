@@ -86,6 +86,7 @@ export interface MamboGdbDebugDeps {
     rawPath: string
   ): Promise<{ content: string; origin?: string; mimeType?: string } | null>;
   /** 停核时通知 SVD 外设视图等订阅者刷新 */
+  onRunningChanged?(): void;
   onTargetStopped?(reason: string): void;
   onSessionStateChange?(active: boolean, adapter: MamboGdbDebugAdapter | null): void;
 }
@@ -732,7 +733,13 @@ export class MamboGdbDebugAdapter implements vscode.DebugAdapter {
 
   private sessionActive = false;
   private disposed = false;
-  private targetRunning = false;
+  private running = false;
+  private get targetRunning(): boolean { return this.running; }
+  private set targetRunning(value: boolean) {
+    if (this.running === value) return;
+    this.running = value;
+    if (value) this.deps.onRunningChanged?.();
+  }
   private isAttachMode = false;
   private currentThreadId = 1;
   private lastStopReason = '';
