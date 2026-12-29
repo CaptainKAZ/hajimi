@@ -10,6 +10,7 @@ export interface MemoryRegionUsage {
   totalBytes: number;
   deltaBytes?: number;
   baseAddress?: number;
+  sections?: import('../../core/src/build-analyzer.ts').SectionUsageEntry[];
 }
 
 export interface BuildModuleUsage {
@@ -480,7 +481,18 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       background: var(--vscode-badge-background, rgba(128,128,128,0.2));
       color: var(--vscode-badge-foreground, var(--vscode-foreground));
     }
+    .bank-map { position: relative; overflow: hidden; height: 12px; margin: 7px 0; background: var(--vscode-progressBar-background, #888); }
+    .bank-map::before { content: ''; position: absolute; inset: 0; background: var(--vscode-editor-background); opacity: .85; }
+    .bank-map span { position: absolute; height: 100%; min-width: 1px; }
+    .bank-map span:hover { outline: 1px solid var(--vscode-focusBorder); z-index: 1; }
+    .bank-data { font-family: var(--mambo-mono-font); font-size: 11px; overflow-wrap: anywhere; line-height: 1.7; }
+    .bank-data summary { cursor: pointer; }
+    .bank-data details { border-top: 1px solid var(--vscode-panel-border); padding-block: 3px; }
+    .bank-data small { display: block; padding-left: 12px; font-size: inherit; color: var(--vscode-descriptionForeground); }
     .regions-grid {
+      max-height: 43vh;
+      overflow: auto;
+      align-items: start;
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
       gap: 10px;
@@ -789,6 +801,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         <button id="reanalyzeBtn" class="primary">重新分析</button>
       </div>
     </div>
+    <div class="region-meta">Zephyr 存储布局 · 展开分区及段查看最大 10 个符号 · 青色 实体数据 / 紫色 无镜像 / 橙色 初始化副本</div>
     <div class="regions-grid" id="regionsGrid"></div>
   </div>
 
@@ -997,7 +1010,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           const div = document.createElement('div');
           div.style.opacity = '0.75';
           div.style.fontSize = '11.5px';
-          div.textContent = '暂无内存分区报告，点击「重新分析」解析 zephyr.elf 内存分布。';
+          div.textContent = currentState?.report ? '缺少 Zephyr 存储区信息，请构建并生成 zephyr.dts 与 .config。' : '等待构建分析';
           els.regionsGrid.appendChild(div);
           return;
         }
@@ -1040,6 +1053,53 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           card.appendChild(head);
           card.appendChild(track);
           card.appendChild(meta);
+          if (r.sections && r.totalBytes > 0) {
+            const hex = n => '0x' + n.toString(16).padStart(8, '0').toUpperCase();
+            const at = s => s.countedAsLmaInit ? s.lma : s.vma;
+            const data = document.createElement('details');
+            data.className = 'bank-data';
+            const label = document.createElement('summary');
+            label.textContent = hex(r.baseAddress) + ' · ' + r.sections.length + ' 段';
+            data.appendChild(label);
+            const candidates = r.sections.flatMap(s => s.dmaCandidates || []);
+            if (candidates.length) {
+              label.textContent += ' · ⚠ DMA 线索 ' + candidates.length;
+              const hint = document.createElement('small');
+              hint.textContent = '以下名称含 DMA 的对象未覆盖整条 D-Cache 行。若用于 DMA 且区域可缓存，请核对相邻数据与缓存维护范围。';
+              data.appendChild(hint);
+              for (const candidate of candidates) {
+                const entry = document.createElement('small');
+                entry.textContent = candidate;
+                data.appendChild(entry);
+              }
+            }
+            const map = document.createElement('div');
+            map.className = 'bank-map';
+            for (const s of [...r.sections].sort((a,b) => at(a) - at(b))) {
+              const copy = s.countedAsLmaInit;
+              const text = s.name + ' · ' + fmtBytes(s.size) + ' · ' + hex(at(s)) +
+                (copy ? ' → ' + hex(s.vma) : s.isNoBits ? ' · 无镜像数据' : '');
+              const bar = document.createElement('span');
+              bar.style.left = ((at(s) - r.baseAddress) / r.totalBytes * 100) + '%';
+              bar.style.width = (s.size / r.totalBytes * 100) + '%';
+              bar.style.background = copy ? '#e9ae54' : s.isNoBits ? '#aa8bee' : '#48bfae';
+              bar.title = text;
+              map.appendChild(bar);
+              const row = document.createElement(s.largestSymbols?.length ? 'details' : 'div');
+              const title = document.createElement(s.largestSymbols?.length ? 'summary' : 'div');
+              title.textContent = text;
+              row.appendChild(title);
+              for (const sym of s.largestSymbols || []) {
+                const line = document.createElement('small');
+                line.textContent = sym.name + ' · ' + fmtBytes(sym.size) + ' · ' + sym.addressHex;
+                line.title = sym.modulePath;
+                row.appendChild(line);
+              }
+              data.appendChild(row);
+            }
+            card.appendChild(map);
+            card.appendChild(data);
+          }
           els.regionsGrid.appendChild(card);
         }
       }

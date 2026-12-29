@@ -599,7 +599,12 @@ class DtsParser {
       }
 
       const nameTok = this.next();
-      const rawName = nameTok.value;
+      let rawName = nameTok.value;
+      // Vendor-prefixed properties (e.g. zephyr,memory-region) form one name.
+      while (this.peek().value === ',' && this.peek(1).kind === 'ident') {
+        this.next();
+        rawName += ',' + this.next().value;
+      }
 
       // 子节点：`name[@addr] { ... };`
       if (this.peek().kind === 'symbol' && this.peek().value === '{') {

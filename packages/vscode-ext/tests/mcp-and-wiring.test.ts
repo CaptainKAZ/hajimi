@@ -605,7 +605,7 @@ test('1. 三处 MCP 工具清单 (MAMBO_MCP_TOOLS / MAMBO_CLI_TOOLS / package.js
 
 // ==================== 测试 2：package.json 全部命令/视图在 extension.ts 注册 ====================
 
-test('2. package.json 声明的全部命令与 5 个视图均在 extension.ts 源码中存在注册', () => {
+test('2. package.json 声明的全部命令与 7 个视图均在 extension.ts 源码中存在注册', () => {
   const pkg = JSON.parse(fs.readFileSync(packageJsonPath, 'utf8')) as {
     contributes: {
       commands: Array<{ command: string }>;
@@ -623,8 +623,8 @@ test('2. package.json 声明的全部命令与 5 个视图均在 extension.ts �
   const allViewIds = Object.values(pkg.contributes.views).flatMap((list) => list.map((v) => v.id));
   assert.deepEqual(
     allViewIds.sort(),
-    ['hajimi.hexMemory', 'hajimi.liveWatch', 'hajimi.peripherals', 'hajimi.registers', 'hajimi.rtosThreads', 'hajimi.sidebar'],
-    'package.json 应声明全部 6 个核心视图'
+    ['hajimi.hexMemory', 'hajimi.liveWatch', 'hajimi.memorySystem', 'hajimi.peripherals', 'hajimi.registers', 'hajimi.rtosThreads', 'hajimi.sidebar'],
+    'package.json 应声明全部 7 个核心视图'
   );
   assert.ok(
     src.includes('registerWebviewViewProvider(MamboSidebarViewProvider.viewType'),
@@ -746,6 +746,7 @@ test('4. 端到端激活 extension.ts：全量命令/视图注册 + 7 个新 MCP
     assert.ok(harness.registeredWebviewViews.has('hajimi.sidebar'), '激活后应注册 hajimi.sidebar');
     assert.ok(harness.retainedViews.has('hajimi.sidebar'));
     assert.ok(harness.registeredWebviewViews.has('hajimi.liveWatch'), '激活后应注册 hajimi.liveWatch');
+    assert.ok(harness.registeredTreeViews.has('hajimi.memorySystem'));
     assert.ok(harness.registeredTreeViews.has('hajimi.peripherals'), '激活后应注册 hajimi.peripherals');
 
     // 准备真实工作区源码、prj.conf、zephyr.dts、zephyr.map 与最小合法 ELF32

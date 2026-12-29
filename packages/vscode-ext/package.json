@@ -99,6 +99,12 @@
           "when": "debugType == 'hajimi-gdb'"
         },
         {
+          "id": "hajimi.memorySystem",
+          "name": "HAJIMI: Memory & Cache",
+          "when": "debugType == 'hajimi-gdb'",
+          "visibility": "collapsed"
+        },
+        {
           "id": "hajimi.peripherals",
           "name": "HAJIMI: Peripherals (SVD)",
           "when": "debugType == 'hajimi-gdb'"

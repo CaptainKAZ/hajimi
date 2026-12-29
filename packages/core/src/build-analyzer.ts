@@ -5,7 +5,7 @@
  * 零外部依赖，纯 TypeScript 实现：
  * 1. 完整 ELF32 解析（Program Headers / Section Headers SHF_ALLOC & SHT_NOBITS / .symtab & .strtab）
  * 2. 链接脚本映射文件 `zephyr.map` 解析（兼容 LLD 表格格式与 GNU ld 格式，反查模块/源目录）
- * 3. 严格按 Mambo 板卡硬件规格划分 Flash / SRAM / CCM / DTCM / AXI_SRAM / SRAM1_2 / ITCM
+ * 3. 按 Zephyr 构建提供的存储区边界划分段与符号
  * 4. 聚合 Flash / RAM Treemap、Top 符号排行及相对上次构建的字节级增量对比
  * 5. 解析 GCC/Clang `.su` 静态栈帧文件并与运行时 `0xAA` 栈水位联立评估栈溢出风险
  */
@@ -49,7 +49,7 @@ export interface MemoryRegionSpec {
   readonly kind: MemoryKind;
 }
 
-/** 严格按 Mambo 实际板卡硬件规格定义的内存区表 */
+/** 兼容无构建上下文的旧版离线分析及故障转储。IDE 使用本次构建生成的设备树。 */
 export const BOARD_MEMORY_REGIONS: Record<SupportedBoardId, readonly MemoryRegionSpec[]> = {
   robomaster_board_c: [
     { name: 'FLASH', base: 0x08000000, sizeBytes: 1024 * 1024, kind: 'flash' },
@@ -154,6 +154,8 @@ export interface SectionUsageEntry {
   size: number;
   isNoBits: boolean;
   countedAsLmaInit?: boolean;
+  dmaCandidates?: string[];
+  largestSymbols?: Pick<SymbolSizeEntry, 'name' | 'addressHex' | 'size' | 'modulePath'>[];
 }
 
 export interface MemoryRegionUsage {
@@ -232,6 +234,7 @@ export interface BuildAnalyzerInput {
   runtimeStackSamples?: readonly RuntimeStackSample[];
   previousReport?: BuildAnalysisReport;
   topSymbolLimit?: number;
+  dataCacheLineBytes?: number;
 }
 
 export interface BuildMemoryTotals {
@@ -1129,7 +1132,9 @@ function inferModuleFromSectionName(sectionName: string): string {
  */
 export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisReport {
   const warnings: string[] = [];
-  const regionSpecs = resolveBoardMemoryRegions(input.board, input.customRegions);
+  // An explicitly empty layout means the build provided no usable memory metadata.
+  const regionSpecs = input.customRegions ?? resolveBoardMemoryRegions(input.board);
+  if (!regionSpecs.length) warnings.push('缺少有效的 Zephyr 存储区信息');
 
   let parsedElf: ParsedElf32 | null = null;
   if (input.elfBytes && input.elfBytes.byteLength > 0) {
@@ -1334,7 +1339,8 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
     for (const sym of parsedElf.symbols) {
       if (sym.size <= 0) continue;
       const reg = findRegionForAddress(sym.address, sym.size, regionSpecs);
-      if (!reg) continue;
+      const section = parsedElf.sections[sym.sectionIndex];
+      if (!reg && !section?.isAlloc) continue;
 
       const byNameAttr = parsedMap?.symbolMap.get(sym.name);
       const byAddrAttr = byNameAttr ? undefined : findContribByAddr(sym.address);
@@ -1350,8 +1356,8 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         addressHex: formatHex32(sym.address),
         size: sym.size,
         section: sym.sectionName || byNameAttr?.outSection || '',
-        region: reg.name,
-        memoryKind: reg.kind,
+        region: reg?.name ?? '未映射',
+        memoryKind: reg?.kind ?? (section?.isWrite ? 'ram' : 'flash'),
         type: sym.type,
         modulePath,
         objectFile: objectFile || undefined,
@@ -1386,6 +1392,26 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
   }
 
   allSymbols.sort((a, b) => b.size - a.size || a.name.localeCompare(b.name));
+  // Keep small banks visible even when all global top symbols are in Flash.
+  const bySection = new Map<string, SectionUsageEntry>();
+  for (const r of regions) {
+    for (const section of r.sections) {
+      if (!section.countedAsLmaInit) bySection.set(r.name + ':' + section.name, section);
+    }
+  }
+  for (const sym of allSymbols) {
+    const section = bySection.get(sym.region + ':' + sym.section);
+    if (!section) continue;
+    const line = input.dataCacheLineBytes;
+    if (line && line > 1 && sym.type === 'object' && sym.memoryKind === 'ram' &&
+        /(?:^|_)dma(?:_|$)/i.test(sym.name) && (sym.address % line || sym.size % line)) {
+      (section.dmaCandidates ??= []).push(sym.name + ' · ' + sym.addressHex + ' · ' + sym.size + ' B');
+    }
+    if ((section.largestSymbols?.length ?? 0) >= 10) continue;
+    (section.largestSymbols ??= []).push({
+      name: sym.name, addressHex: sym.addressHex, size: sym.size, modulePath: sym.modulePath,
+    });
+  }
   const limit = Math.max(1, input.topSymbolLimit ?? 50);
   const topSymbols = allSymbols.slice(0, limit);
   const topFlashSymbols = allSymbols.filter((s) => s.memoryKind === 'flash').slice(0, limit);
