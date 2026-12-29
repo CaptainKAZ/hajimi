@@ -749,7 +749,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         const core = getCoreAdapter();
         void core?.preloadBuildSeed?.(board).catch(() => {});
         if (!core?.getSdkOverlayBundle) return;
-        const bundle = await core.getSdkOverlayBundle(board);
+        const bundle = await core.getSdkOverlayBundle(board, (paths) => {
+          if (gen !== overlayMountGen || zephyrOverlay.getBoard()) return;
+          zephyrOverlay.previewSdkPaths(paths);
+          fs.fireOverlayChanged();
+        });
         if (gen !== overlayMountGen) return;
         zephyrOverlay.mountSdkSources(board, bundle.sdkFiles, bundle.zephyrCommit);
         overlayMountedBoard = board;

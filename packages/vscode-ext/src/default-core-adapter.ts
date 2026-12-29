@@ -114,6 +114,7 @@ interface SdkTextBundle {
 }
 
 interface RawManifest {
+  overlayPaths?: string[];
   board?: string;
   fullName?: string;
   mcu?: string;
@@ -993,7 +994,8 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     board: SupportedBoardId,
     variant: SdkVariant,
     onLog?: (line: string) => void,
-    report?: (message: string) => void
+    report?: (message: string) => void,
+    onIndex?: (paths: string[]) => void
   ): Promise<LoadedBoardSdkSources> {
     const cacheKey: SdkCacheKey = `${board}:${variant}`;
     let cached = this.sdkSourcesCache.get(cacheKey);
@@ -1012,6 +1014,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         }
         const rawManifest = (await manifestResp.json()) as RawManifest;
         const manifest = normalizeManifest(rawManifest, board);
+        if (Array.isArray(rawManifest.overlayPaths)) onIndex?.(rawManifest.overlayPaths);
 
         const sourcesRel = `sdk/${sdkDir}/sdk-sources.json.gz`;
         const sourcesUrl = joinUrl(this.assetsBaseUrl, sourcesRel);
@@ -1098,11 +1101,11 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
   }
 
   // Board sources are used only for editor metadata, never for firmware.
-  private ensureBoardSdk(board: SupportedBoardId): Promise<LoadedBoardSdkBundle> {
+  private ensureBoardSdk(board: SupportedBoardId, onIndex?: (paths: string[]) => void): Promise<LoadedBoardSdkBundle> {
     const key: SdkCacheKey = `${board}:standard`;
     let pending = this.sdkCache.get(key);
     if (!pending) {
-      pending = this.loadBoardSdkSources(board, 'standard').then((sources) => {
+      pending = this.loadBoardSdkSources(board, 'standard', undefined, undefined, onIndex).then((sources) => {
         const { manifest, rawManifest, sdkFiles, pythonFileCount } = sources;
         return { ...sources, meta: {
           board, fullName: rawManifest.fullName, mcu: rawManifest.mcu,
@@ -1124,13 +1127,13 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     return (await this.ensureBoardSdk(board)).meta;
   }
 
-  async getSdkOverlayBundle(board: SupportedBoardId): Promise<{
+  async getSdkOverlayBundle(board: SupportedBoardId, onIndex?: (paths: string[]) => void): Promise<{
     sdkFiles: Record<string, string | Uint8Array>;
     zephyrCommit?: string;
     includeDirs: string[];
     defines: string[];
   }> {
-    const sources = await this.ensureBoardSdk(board);
+    const sources = await this.ensureBoardSdk(board, onIndex);
     return {
       sdkFiles: sources.sdkFiles,
       zephyrCommit: sources.rawManifest.zephyrCommit ?? undefined,
