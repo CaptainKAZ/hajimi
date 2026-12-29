@@ -400,6 +400,7 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   private mode: 'memory' | 'indexeddb' | 'local-folder' = 'memory';
   private localRootHandle: FileSystemDirectoryHandleLike | null = null;
   private initialized = false;
+  private initPromise: Promise<void> | null = null;
   private zephyrOverlay: ZephyrTreeOverlay | undefined;
   private readonly overlayMtimes = new Map<string, number>();
   private upstreamLoadInFlight: Promise<void> | null = null;
@@ -407,6 +408,8 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   private readonly overlayDecorationListeners = new Set<(uris?: vscode.Uri[]) => void>();
   /** 启动期尚未完成的异步挂载（板卡 SDK Overlay、外部仓库等），未命中时先等待它们 settle 再判定 FileNotFound */
   private readonly pendingMounts = new Set<Promise<void>>();
+  /** 轻量级目录索引预取（如 manifest.json overlayPaths），使首屏展开顶层只读目录无需苦等大型源码包 */
+  private readonly pendingIndexMounts = new Set<Promise<void>>();
 
   /** 注册一个启动期异步挂载；完成（无论成败）后自动出队 */
   registerStartupMount(task: Promise<unknown>): void {
@@ -419,6 +422,31 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
         this.pendingMounts.delete(tracked);
       });
     this.pendingMounts.add(tracked);
+  }
+
+  /** 注册一个轻量目录索引挂载；供占位只读目录首次展开时快速等待清单就绪 */
+  registerStartupIndexMount(task: Promise<unknown>): void {
+    const tracked: Promise<void> = Promise.resolve(task)
+      .then(
+        () => undefined,
+        () => undefined
+      )
+      .finally(() => {
+        this.pendingIndexMounts.delete(tracked);
+      });
+    this.pendingIndexMounts.add(tracked);
+  }
+
+  private async waitForPendingIndexMounts(timeoutMs = 5_000): Promise<void> {
+    if (this.pendingIndexMounts.size === 0) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      Promise.allSettled(Array.from(this.pendingIndexMounts)),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, timeoutMs);
+      }),
+    ]);
+    if (timer) clearTimeout(timer);
   }
 
   private async waitForPendingMounts(timeoutMs = 15_000): Promise<void> {
@@ -454,7 +482,19 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
       onDidChangeFile: this.onDidChangeFile,
       watch: () => this.watch(),
       stat: (uri) => this.retryAfterStartupMounts(() => this.stat(uri)),
-      readDirectory: (uri) => this.retryAfterStartupMounts(() => this.readDirectory(uri)),
+      readDirectory: async (uri) => {
+        const dir = normalizeMamboPath(uri.path);
+        if (
+          this.pendingIndexMounts.size > 0 &&
+          this.zephyrOverlay &&
+          !this.zephyrOverlay.getBoard() &&
+          this.isOverlayPath(dir) &&
+          this.zephyrOverlay.readDirectory(dir).length === 0
+        ) {
+          await this.waitForPendingIndexMounts();
+        }
+        return this.retryAfterStartupMounts(() => this.readDirectory(uri));
+      },
       readFile: (uri) => this.retryAfterStartupMounts(() => this.readFile(uri)),
       createDirectory: (uri) => this.createDirectory(uri),
       writeFile: (uri, content, options) => this.writeFile(uri, content, options),
@@ -659,26 +699,31 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
   }
 
   async initialize(seedUrl = './workspace-seed.json.gz'): Promise<void> {
+    if (this.initPromise) return this.initPromise;
     if (this.initialized) return;
     this.initialized = true;
 
-    // 下载与本地恢复并行，合并仍须等待脏文件加载完成。
-    const seed = this.fetchSeed(seedUrl).catch(() => undefined);
-    await this.openIndexedDb();
-    if (this.db) {
-      this.mode = 'indexeddb';
-      await this.loadFromIndexedDb();
-    }
-
-    // 首开自动挂载同源 workspace-seed.json.gz；已有缓存则走脏文件保护增量同步
-    const payload = await seed;
-    if (payload) {
-      try {
-        await this.applySeedEntries(payload.files ?? {});
-      } catch {
-        // 离线或无 seed 文件时保持空/缓存工作区不崩溃
+    this.initPromise = (async () => {
+      // 下载与本地恢复并行，合并仍须等待脏文件加载完成。
+      const seed = this.fetchSeed(seedUrl).catch(() => undefined);
+      await this.openIndexedDb();
+      if (this.db) {
+        this.mode = 'indexeddb';
+        await this.loadFromIndexedDb();
       }
-    }
+
+      // 首开自动挂载同源 workspace-seed.json.gz；已有缓存则走脏文件保护增量同步
+      const payload = await seed;
+      if (payload) {
+        try {
+          await this.applySeedEntries(payload.files ?? {});
+        } catch {
+          // 离线或无 seed 文件时保持空/缓存工作区不崩溃
+        }
+      }
+    })();
+
+    return this.initPromise;
   }
 
   private async openIndexedDb(): Promise<void> {
@@ -954,6 +999,9 @@ export class MamboFsProvider implements vscode.FileSystemProvider {
    * 写入只读参考文件（如 `/sdk/python/...`），不标记 `isDirty`，避免污染 git status / PR diff。
    */
   async writeReadonlyReferenceFiles(entries: Record<string, string | Uint8Array>): Promise<number> {
+    if (this.initPromise) {
+      await this.initPromise.catch(() => {});
+    }
     const events: vscode.FileChangeEvent[] = [];
     const now = Date.now();
     let count = 0;

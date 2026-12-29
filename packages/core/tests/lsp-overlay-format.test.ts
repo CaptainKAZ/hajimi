@@ -62,6 +62,12 @@ function createMemoryIdbCache(): {
 // ==================== 1. ZephyrTreeOverlay 测试 ====================
 
 test('1. ZephyrTreeOverlay 一级路径归一化、目录列举与 SDK 角标', async () => {
+  const placeholderOverlay = new ZephyrTreeOverlay();
+  placeholderOverlay.seedRootPlaceholders();
+  assert.deepEqual(placeholderOverlay.readDirectory('').map((e) => e.name), ['modules', 'zephyr']);
+  placeholderOverlay.previewSdkPaths(['zephyr/kernel/sched.c'], 'early-commit-sha');
+  assert.equal(placeholderOverlay.getZephyrCommit(), 'early-commit-sha');
+
   const overlay = new ZephyrTreeOverlay();
   overlay.previewSdkPaths(['zephyr/kernel/sched.c', '/sdk/modules/hal/stm32/test.c', 'mambo/main.c']);
   assert.deepEqual(overlay.readDirectory('').map(entry => entry.name), ['modules', 'zephyr']);

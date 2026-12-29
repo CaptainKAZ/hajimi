@@ -5,6 +5,7 @@ import { hotObjects } from './hot-objects.js';
 import { llvmModule } from './arm.js';
 
 let state;
+let cachedSeed;
 function validate(path) {
   if (
     !path ||
@@ -63,11 +64,14 @@ async function checkpoint(project, value) {
 }
 async function readSeed(project) {
   if (!project.seedHash || project.pristine || project.sysbuild || project.dryRun ||
-      project.flags?.length || Object.keys(project.overrides ?? {}).length ||
       !/^[a-z0-9_-]+$/i.test(project.board)) return;
+  const cacheKey = project.board + ':' + project.seedHash;
+  if (cachedSeed?.key === cacheKey && cachedSeed.seed.revision === project.revision) {
+    return { ...cachedSeed.seed, id: project.id };
+  }
   try {
     const url = new URL('./seed-' + project.board + '.json.gz', import.meta.url);
-    const response = await fetch(url, { cache: 'force-cache', signal: AbortSignal.timeout(15000) });
+    const response = await fetch(url, { cache: 'force-cache', signal: AbortSignal.timeout(60000) });
     if (!response.ok) throw Error('HTTP ' + response.status);
     const bytes = await response.arrayBuffer();
     const digest = await crypto.subtle.digest('SHA-256', bytes);
@@ -84,8 +88,8 @@ async function readSeed(project) {
         : Uint8Array.from(atob(value), (c) => c.charCodeAt(0));
     }
     seed.entries = new Map(seed.entries);
-    seed.id = project.id;
-    return seed;
+    cachedSeed = { key: cacheKey, seed };
+    return { ...seed, id: project.id };
   } catch (err) {
     project.progress('预热包不可用，执行正常构建: ' + err);
   }
@@ -130,7 +134,8 @@ async function run(project) {
   let base = changed ? old : undefined;
   const seed = !base && await readSeed(project);
   if (seed) {
-    changed = edits(seed, project);
+    const canAdoptSeedGraph = !project.flags?.length && !Object.keys(project.overrides ?? {}).length;
+    changed = canAdoptSeedGraph ? edits(seed, project) : undefined;
     if (changed) {
       // Never ship a sample application's firmware. Recompile application sources,
       // regenerate ISR tables and link, even for an unmodified stock template.
@@ -146,7 +151,7 @@ async function run(project) {
   }
   const python = base?.python ?? pythonSession();
   const actions = project.exportSeed ? {} : undefined;
-  const cache = hotObjects(base?.entries, actions, !base && seed);
+  const cache = hotObjects(base?.entries, actions, !base && seed, project.overrides);
   llvmModule().catch(() => {});
   try {
     const cores = navigator.hardwareConcurrency || 1;

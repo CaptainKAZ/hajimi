@@ -11,6 +11,13 @@
  */
 
 import { normalizePosixPath, textDecoder, type SupportedBoardId } from './types.ts';
+import type { MemoryRegionDtsMeta, ZephyrMemoryContext } from './zephyr-memory.ts';
+import {
+  resolveArchitectureOverview,
+  resolveRegionHierarchy,
+  type ArchitectureOverview,
+  type RegionHierarchyInfo,
+} from './stm32-bus-architecture.ts';
 
 // ==================== ELF32 常量 ====================
 
@@ -47,6 +54,7 @@ export interface MemoryRegionSpec {
   readonly base: number;
   readonly sizeBytes: number;
   readonly kind: MemoryKind;
+  readonly dtsMeta?: MemoryRegionDtsMeta;
 }
 
 /** 兼容无构建上下文的旧版离线分析及故障转储。IDE 使用本次构建生成的设备树。 */
@@ -146,6 +154,28 @@ export interface ParsedLinkerMap {
   addressMap: Map<number, MapContribution>;
 }
 
+export type SymbolContentRole = 'code' | 'rodata' | 'data' | 'bss' | 'noinit' | 'other';
+
+export interface MemoryRegionContentBreakdown {
+  codeBytes: number;
+  rodataBytes: number;
+  dataBytes: number;
+  bssBytes: number;
+  noinitBytes: number;
+  lmaInitBytes: number;
+  otherBytes: number;
+  functionCount: number;
+  objectCount: number;
+}
+
+export interface RegionModuleBreakdownItem {
+  path: string;
+  label: string;
+  bytes: number;
+  codeBytes: number;
+  dataBytes: number;
+}
+
 export interface SectionUsageEntry {
   name: string;
   vma: number;
@@ -153,9 +183,12 @@ export interface SectionUsageEntry {
   vmaHex: string;
   size: number;
   isNoBits: boolean;
+  isExec?: boolean;
+  isWrite?: boolean;
+  contentRole?: SymbolContentRole | 'lma-init';
   countedAsLmaInit?: boolean;
   dmaCandidates?: string[];
-  largestSymbols?: Pick<SymbolSizeEntry, 'name' | 'addressHex' | 'size' | 'modulePath'>[];
+  largestSymbols?: Pick<SymbolSizeEntry, 'name' | 'addressHex' | 'size' | 'modulePath' | 'type' | 'contentRole'>[];
 }
 
 export interface MemoryRegionUsage {
@@ -169,6 +202,10 @@ export interface MemoryRegionUsage {
   percent: number;
   deltaBytes?: number;
   sections: SectionUsageEntry[];
+  hierarchy: RegionHierarchyInfo;
+  breakdown: MemoryRegionContentBreakdown;
+  moduleBreakdown: RegionModuleBreakdownItem[];
+  diagnostics: string[];
 }
 
 export interface TreemapNode {
@@ -189,6 +226,7 @@ export interface SymbolSizeEntry {
   region: string;
   memoryKind: MemoryKind;
   type: 'function' | 'object' | 'other';
+  contentRole?: SymbolContentRole;
   modulePath: string;
   objectFile?: string;
   deltaBytes?: number;
@@ -228,6 +266,7 @@ export interface StackRiskEntry {
 export interface BuildAnalyzerInput {
   board: SupportedBoardId | string;
   customRegions?: readonly MemoryRegionSpec[];
+  memoryContext?: ZephyrMemoryContext;
   elfBytes?: Uint8Array;
   mapText?: string;
   stackUsageFiles?: Record<string, string>;
@@ -250,6 +289,7 @@ export interface BuildMemoryTotals {
 
 export interface BuildAnalysisReport {
   board: string;
+  architecture: ArchitectureOverview;
   regions: MemoryRegionUsage[];
   totals: BuildMemoryTotals;
   flashTreemap: TreemapNode;
@@ -1126,15 +1166,88 @@ function inferModuleFromSectionName(sectionName: string): string {
   return `section/${clean}`;
 }
 
+function classifySectionContentRole(
+  sectionName: string,
+  opts: { isNoBits: boolean; isExec?: boolean; isWrite?: boolean; regionKind: MemoryKind }
+): SymbolContentRole {
+  const clean = sectionName.replace(/^\.+/, '').toLowerCase();
+  if (opts.isNoBits) {
+    if (/(?:noinit|stack)/i.test(clean) && !clean.includes('bss')) {
+      return 'noinit';
+    }
+    return 'bss';
+  }
+  if (
+    opts.isExec ||
+    /^(?:text|rom_start|vectors|exc_vector|irq_vector|sw_isr_table|init|fini|plt|ramfunc|itcm)\b/.test(clean) ||
+    clean.includes('.text') ||
+    clean.includes('ramfunc')
+  ) {
+    return 'code';
+  }
+  if (opts.isWrite === false) {
+    return 'rodata';
+  }
+  if (
+    /^(?:rodata|const|devconfig|device_area|k_.*_area|log_const|shell_root|tracing_backend)/.test(clean) ||
+    clean.includes('rodata')
+  ) {
+    return 'rodata';
+  }
+  if (
+    opts.isWrite === true ||
+    /^(?:data|datas|dtcm_data|ccm_data|sdata)\b/.test(clean) ||
+    opts.regionKind === 'ram'
+  ) {
+    return 'data';
+  }
+  return 'rodata';
+}
+
+function addRoleBytes(
+  breakdown: MemoryRegionContentBreakdown,
+  role: SymbolContentRole | 'lma-init',
+  bytes: number
+): void {
+  if (bytes <= 0) return;
+  switch (role) {
+    case 'code':
+      breakdown.codeBytes += bytes;
+      break;
+    case 'rodata':
+      breakdown.rodataBytes += bytes;
+      break;
+    case 'data':
+      breakdown.dataBytes += bytes;
+      break;
+    case 'bss':
+      breakdown.bssBytes += bytes;
+      break;
+    case 'noinit':
+      breakdown.noinitBytes += bytes;
+      break;
+    case 'lma-init':
+      breakdown.lmaInitBytes += bytes;
+      break;
+    default:
+      breakdown.otherBytes += bytes;
+      break;
+  }
+}
+
 /**
  * 综合分析固件 ELF32、链接映射文件 `zephyr.map`、`.su` 静态栈帧及运行时栈水位，
- * 生成内存区使用、Flash/RAM Treemap、Top 符号增量对比与栈风险报告。
+ * 生成内存区使用、静态存储层级拓扑、Flash/RAM Treemap、Top 符号增量对比与栈风险报告。
  */
 export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisReport {
   const warnings: string[] = [];
+  const memCtx = input.memoryContext;
   // An explicitly empty layout means the build provided no usable memory metadata.
-  const regionSpecs = input.customRegions ?? resolveBoardMemoryRegions(input.board);
+  const regionSpecs =
+    input.customRegions ?? memCtx?.regions ?? resolveBoardMemoryRegions(input.board);
   if (!regionSpecs.length) warnings.push('缺少有效的 Zephyr 存储区信息');
+
+  const architecture = resolveArchitectureOverview(memCtx, input.board);
 
   let parsedElf: ParsedElf32 | null = null;
   if (input.elfBytes && input.elfBytes.byteLength > 0) {
@@ -1152,6 +1265,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
 
   // 初始化每个内存区的统计桶
   const regionBuckets = new Map<string, MemoryRegionUsage>();
+  const regionModuleAcc = new Map<string, Map<string, RegionModuleBreakdownItem>>();
   for (const spec of regionSpecs) {
     regionBuckets.set(spec.name, {
       name: spec.name,
@@ -1163,8 +1277,41 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       freeBytes: spec.sizeBytes,
       percent: 0,
       sections: [],
+      hierarchy: resolveRegionHierarchy(spec, memCtx, input.board),
+      breakdown: {
+        codeBytes: 0,
+        rodataBytes: 0,
+        dataBytes: 0,
+        bssBytes: 0,
+        noinitBytes: 0,
+        lmaInitBytes: 0,
+        otherBytes: 0,
+        functionCount: 0,
+        objectCount: 0,
+      },
+      moduleBreakdown: [],
+      diagnostics: [],
     });
+    regionModuleAcc.set(spec.name, new Map());
   }
+
+  const recordRegionModule = (regionName: string, modulePath: string, bytes: number, isCode: boolean) => {
+    if (bytes <= 0) return;
+    const map = regionModuleAcc.get(regionName);
+    if (!map) return;
+    const normPath = normalizePosixPath(modulePath || 'other');
+    const parts = normPath.split('/').filter(Boolean);
+    const groupPath = parts.slice(0, Math.min(3, parts.length)).join('/') || 'other';
+    const label = parts[parts.length - 1] || groupPath;
+    let item = map.get(groupPath);
+    if (!item) {
+      item = { path: groupPath, label, bytes: 0, codeBytes: 0, dataBytes: 0 };
+      map.set(groupPath, item);
+    }
+    item.bytes += bytes;
+    if (isCode) item.codeBytes += bytes;
+    else item.dataBytes += bytes;
+  };
 
   // 1. 计算各内存区占用（优先基于 ELF32 Section Headers；无 ELF 时回退到 Map 输入段贡献）
   if (parsedElf) {
@@ -1174,7 +1321,14 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       const vmaRegion = findRegionForAddress(sec.addr, sec.size, regionSpecs);
       if (vmaRegion) {
         const bucket = regionBuckets.get(vmaRegion.name)!;
+        const role = classifySectionContentRole(sec.name, {
+          isNoBits: sec.isNoBits,
+          isExec: sec.isExec,
+          isWrite: sec.isWrite,
+          regionKind: vmaRegion.kind,
+        });
         bucket.usedBytes += sec.size;
+        addRoleBytes(bucket.breakdown, role, sec.size);
         bucket.sections.push({
           name: sec.name,
           vma: sec.addr,
@@ -1182,6 +1336,9 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
           vmaHex: formatHex32(sec.addr),
           size: sec.size,
           isNoBits: sec.isNoBits,
+          isExec: sec.isExec,
+          isWrite: sec.isWrite,
+          contentRole: role,
         });
       }
 
@@ -1191,6 +1348,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         if (lmaRegion && lmaRegion.kind === 'flash' && lmaRegion.name !== vmaRegion?.name) {
           const flashBucket = regionBuckets.get(lmaRegion.name)!;
           flashBucket.usedBytes += sec.size;
+          addRoleBytes(flashBucket.breakdown, 'lma-init', sec.size);
           flashBucket.sections.push({
             name: `${sec.name} (LMA init)`,
             vma: sec.addr,
@@ -1198,6 +1356,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
             vmaHex: formatHex32(sec.lma),
             size: sec.size,
             isNoBits: false,
+            contentRole: 'lma-init',
             countedAsLmaInit: true,
           });
         }
@@ -1225,7 +1384,12 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       if (vmaRegion) {
         const bucket = regionBuckets.get(vmaRegion.name)!;
         const isNoBits = /(?:bss|noinit)/i.test(sec.name);
+        const role = classifySectionContentRole(sec.name, {
+          isNoBits,
+          regionKind: vmaRegion.kind,
+        });
         bucket.usedBytes += sec.size;
+        addRoleBytes(bucket.breakdown, role, sec.size);
         bucket.sections.push({
           name: sec.name,
           vma: sec.vma,
@@ -1233,12 +1397,14 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
           vmaHex: formatHex32(sec.vma),
           size: sec.size,
           isNoBits,
+          contentRole: role,
         });
         if (!isNoBits && sec.lma !== sec.vma) {
           const lmaRegion = findRegionForAddress(sec.lma, sec.size, regionSpecs);
           if (lmaRegion && lmaRegion.kind === 'flash' && lmaRegion.name !== vmaRegion.name) {
             const flashBucket = regionBuckets.get(lmaRegion.name)!;
             flashBucket.usedBytes += sec.size;
+            addRoleBytes(flashBucket.breakdown, 'lma-init', sec.size);
             flashBucket.sections.push({
               name: `${sec.name} (LMA init)`,
               vma: sec.vma,
@@ -1246,6 +1412,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
               vmaHex: formatHex32(sec.lma),
               size: sec.size,
               isNoBits: false,
+              contentRole: 'lma-init',
               countedAsLmaInit: true,
             });
           }
@@ -1350,15 +1517,27 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         inferModuleFromSectionName(sym.sectionName);
       const objectFile = byNameAttr?.objectFile || byAddrAttr?.objectFile;
 
+      const secName = sym.sectionName || byNameAttr?.outSection || '';
+      const contentRole: SymbolContentRole =
+        sym.type === 'function'
+          ? 'code'
+          : classifySectionContentRole(secName, {
+              isNoBits: Boolean(section?.isNoBits),
+              isExec: section?.isExec,
+              isWrite: section?.isWrite,
+              regionKind: reg?.kind ?? (section?.isWrite ? 'ram' : 'flash'),
+            });
+
       const entry: SymbolSizeEntry = {
         name: sym.name,
         address: sym.address,
         addressHex: formatHex32(sym.address),
         size: sym.size,
-        section: sym.sectionName || byNameAttr?.outSection || '',
+        section: secName,
         region: reg?.name ?? '未映射',
         memoryKind: reg?.kind ?? (section?.isWrite ? 'ram' : 'flash'),
         type: sym.type,
+        contentRole,
         modulePath,
         objectFile: objectFile || undefined,
       };
@@ -1372,6 +1551,14 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       if (attr.size <= 0) continue;
       const reg = findRegionForAddress(attr.vma, attr.size, regionSpecs);
       if (!reg) continue;
+      const symType = reg.kind === 'flash' && attr.outSection.includes('text') ? 'function' : 'object';
+      const contentRole: SymbolContentRole =
+        symType === 'function'
+          ? 'code'
+          : classifySectionContentRole(attr.outSection, {
+              isNoBits: /(?:bss|noinit)/i.test(attr.outSection),
+              regionKind: reg.kind,
+            });
       const entry: SymbolSizeEntry = {
         name: attr.name,
         address: attr.vma,
@@ -1380,7 +1567,8 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         section: attr.outSection,
         region: reg.name,
         memoryKind: reg.kind,
-        type: reg.kind === 'flash' && attr.outSection.includes('text') ? 'function' : 'object',
+        type: symType,
+        contentRole,
         modulePath: attr.modulePath,
         objectFile: attr.objectFile || undefined,
       };
@@ -1399,18 +1587,89 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       if (!section.countedAsLmaInit) bySection.set(r.name + ':' + section.name, section);
     }
   }
+
+  const effectiveCacheLine =
+    input.dataCacheLineBytes ??
+    (memCtx?.dcacheEnabled ? memCtx.dcacheLineBytes : undefined);
+  const unreachableDmaByRegion = new Map<string, string[]>();
+  const illegalExecByRegion = new Map<string, string[]>();
+
   for (const sym of allSymbols) {
+    const regBucket = regionBuckets.get(sym.region);
+    if (regBucket) {
+      if (sym.type === 'function') regBucket.breakdown.functionCount++;
+      else regBucket.breakdown.objectCount++;
+
+      // 静态拓扑诊断 1：不可取指区（如 F4 仅连 D-Bus 的 CCM）链接了可执行函数
+      if (sym.type === 'function' && !regBucket.hierarchy.executable) {
+        const list = illegalExecByRegion.get(regBucket.name) ?? [];
+        if (list.length < 5) list.push(`${sym.name} (${sym.addressHex})`);
+        illegalExecByRegion.set(regBucket.name, list);
+      }
+
+      // 静态拓扑诊断 2：常规外设 DMA 不可达区（如 F4 CCM 或 H7 DTCM/ITCM）放置了名称含 DMA 的缓冲区
+      if (
+        sym.type === 'object' &&
+        sym.memoryKind === 'ram' &&
+        /(?:^|_)dma(?:_|$)/i.test(sym.name) &&
+        !regBucket.hierarchy.generalPeripheralDmaAccessible
+      ) {
+        const list = unreachableDmaByRegion.get(regBucket.name) ?? [];
+        if (list.length < 5) list.push(`${sym.name} (${sym.addressHex}, ${sym.size} B)`);
+        unreachableDmaByRegion.set(regBucket.name, list);
+      }
+    }
+
     const section = bySection.get(sym.region + ':' + sym.section);
     if (!section) continue;
-    const line = input.dataCacheLineBytes;
-    if (line && line > 1 && sym.type === 'object' && sym.memoryKind === 'ram' &&
-        /(?:^|_)dma(?:_|$)/i.test(sym.name) && (sym.address % line || sym.size % line)) {
+
+    // 静态拓扑诊断 3：经过数据缓存（非 bypass TCM/CCM 且未配 MPU NOCACHE）的 DMA 对象未按 Cache 行对齐
+    const cachePolicy = regBucket?.hierarchy.cachePolicy;
+    const subjectToDcache = cachePolicy !== 'bypass' && cachePolicy !== 'nocache-mpu';
+    if (
+      effectiveCacheLine &&
+      effectiveCacheLine > 1 &&
+      subjectToDcache &&
+      sym.type === 'object' &&
+      sym.memoryKind === 'ram' &&
+      /(?:^|_)dma(?:_|$)/i.test(sym.name) &&
+      (sym.address % effectiveCacheLine || sym.size % effectiveCacheLine)
+    ) {
       (section.dmaCandidates ??= []).push(sym.name + ' · ' + sym.addressHex + ' · ' + sym.size + ' B');
     }
     if ((section.largestSymbols?.length ?? 0) >= 10) continue;
     (section.largestSymbols ??= []).push({
-      name: sym.name, addressHex: sym.addressHex, size: sym.size, modulePath: sym.modulePath,
+      name: sym.name,
+      addressHex: sym.addressHex,
+      size: sym.size,
+      modulePath: sym.modulePath,
+      type: sym.type,
+      contentRole: sym.contentRole,
     });
+  }
+
+  // 汇总每个分区的静态架构风险告警
+  for (const r of regions) {
+    const execHits = illegalExecByRegion.get(r.name);
+    const hasExecSection =
+      !r.hierarchy.executable &&
+      r.sections.some((s) => !s.countedAsLmaInit && (s.isExec || s.contentRole === 'code'));
+    if (execHits?.length || hasExecSection) {
+      const detail = execHits?.length ? `：${execHits.join('、')}` : '';
+      const msg = `${r.name} ${r.hierarchy.dBusOnly ? '仅连接 CPU D-Bus（无取指通路）' : '不支持取指执行'}，检测到函数/代码段${detail}，跳转执行将触发 IACCVIOL HardFault。`;
+      r.diagnostics.push(msg);
+      warnings.push(msg);
+    }
+    const dmaHits = unreachableDmaByRegion.get(r.name);
+    if (dmaHits?.length) {
+      const reachHint =
+        r.hierarchy.dmaControllers.length > 0
+          ? `常规外设 DMA 不可达（仅 ${r.hierarchy.dmaControllers.join('/')} 可访问）`
+          : '未接入总线矩阵，任何 DMA 均不可达';
+      const msg = `${r.name} ${reachHint}，但包含疑似 DMA 缓冲区：${dmaHits.join('、')}。`;
+      r.diagnostics.push(msg);
+      warnings.push(msg);
+    }
   }
   const limit = Math.max(1, input.topSymbolLimit ?? 50);
   const topSymbols = allSymbols.slice(0, limit);
@@ -1426,6 +1685,12 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       if (c.size <= 0) continue;
       const vmaRegion = findRegionForAddress(c.vma, c.size, regionSpecs);
       const leafLabel = c.objectFile.split('/').pop() || c.inputSection || 'object';
+      const isCodeContrib = /(?:^|\.)(text|init|fini|ramfunc|itcm|vectors)/i.test(
+        c.outSection || c.inputSection
+      );
+      if (vmaRegion) {
+        recordRegionModule(vmaRegion.name, c.modulePath, c.size, isCodeContrib);
+      }
       if (vmaRegion?.kind === 'flash') {
         insertIntoTree(flashRoot, c.modulePath, leafLabel, c.size);
       } else if (vmaRegion?.kind === 'ram') {
@@ -1436,6 +1701,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
           const lmaRegion = findRegionForAddress(c.lma, c.size, regionSpecs);
           if (lmaRegion?.kind === 'flash') {
             insertIntoTree(flashRoot, c.modulePath, `${leafLabel} (init)`, c.size);
+            recordRegionModule(lmaRegion.name, c.modulePath, c.size, false);
           }
         }
       }
@@ -1444,7 +1710,10 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
     // 无 map 文件时，按 ELF 符号聚合 + 补齐段内匿名余量
     let flashSymSum = 0;
     let ramSymSum = 0;
+    const regionSymSum = new Map<string, number>();
     for (const sym of allSymbols) {
+      recordRegionModule(sym.region, sym.modulePath, sym.size, sym.type === 'function');
+      regionSymSum.set(sym.region, (regionSymSum.get(sym.region) ?? 0) + sym.size);
       if (sym.memoryKind === 'flash') {
         insertIntoTree(flashRoot, sym.modulePath, sym.name, sym.size);
         flashSymSum += sym.size;
@@ -1453,11 +1722,26 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         ramSymSum += sym.size;
       }
     }
+    for (const r of regions) {
+      const symSum = regionSymSum.get(r.name) ?? 0;
+      if (r.usedBytes > symSum) {
+        recordRegionModule(r.name, 'unattributed', r.usedBytes - symSum, r.kind === 'flash');
+      }
+    }
     if (flashUsedBytes > flashSymSum) {
       insertIntoTree(flashRoot, 'unattributed', 'sections-remainder', flashUsedBytes - flashSymSum);
     }
     if (ramUsedBytes > ramSymSum) {
       insertIntoTree(ramRoot, 'unattributed', 'sections-remainder', ramUsedBytes - ramSymSum);
+    }
+  }
+
+  for (const r of regions) {
+    const map = regionModuleAcc.get(r.name);
+    if (map) {
+      r.moduleBreakdown = Array.from(map.values()).sort(
+        (a, b) => b.bytes - a.bytes || a.path.localeCompare(b.path)
+      );
     }
   }
 
@@ -1477,6 +1761,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
 
   return {
     board: input.board,
+    architecture,
     regions,
     totals,
     flashTreemap,
