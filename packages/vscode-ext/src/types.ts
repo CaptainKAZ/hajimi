@@ -248,7 +248,7 @@ export interface MamboCoreAdapter {
   ): Promise<{ dotConfig?: string; offsetsH?: string; cpuFreqHz?: number }>;
   hasTracingSdk?(board: SupportedBoardId): Promise<boolean>;
   clearAssetCache?(): Promise<{ cacheDeleted: boolean; idbDeleted: boolean }>;
-  getSdkOverlayBundle?(board: SupportedBoardId): Promise<{
+  getSdkOverlayBundle?(board: SupportedBoardId, onIndex?: (paths: string[]) => void): Promise<{
     sdkFiles: Record<string, string | Uint8Array>;
     zephyrCommit?: string;
     includeDirs: string[];

@@ -1697,6 +1697,16 @@ function writeSdkIndex(outAssetsDir) {
     const dirPath = path.join(sdkDir, dirName);
     if (!fs.existsSync(path.join(dirPath, 'manifest.json'))) continue;
 
+    // Let Explorer enumerate the SDK while the source archive is still downloading.
+    const archive = path.join(dirPath, 'sdk-sources.json.gz');
+    if (fs.existsSync(archive)) {
+      const manifestPath = path.join(dirPath, 'manifest.json');
+      const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+      const sources = JSON.parse(zlib.gunzipSync(fs.readFileSync(archive)).toString('utf8'));
+      manifest.overlayPaths = Object.keys(sources.files).filter(name => !name.includes('sdk/python/'));
+      fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+    }
+
     directories.push(dirName);
     const isTracing = dirName.endsWith('-tracing');
     const baseBoard = isTracing ? dirName.slice(0, -'-tracing'.length) : dirName;

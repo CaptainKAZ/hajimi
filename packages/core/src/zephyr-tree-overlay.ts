@@ -561,6 +561,16 @@ export class ZephyrTreeOverlay {
     return this.zephyrCommit;
   }
 
+  // Only publish directory entries. File reads continue waiting for real bytes.
+  previewSdkPaths(paths: string[]): void {
+    if (this.board) return;
+    this.dirChildren.clear();
+    for (const path of paths) {
+      const canon = normalizeSdkOverlayPath(path);
+      if (canon && this.isOverlayPath(canon)) this.registerPathInDirIndex(canon);
+    }
+  }
+
   /**
    * 挂载一级离线 Tier-2 `sdk-sources` 文件表，秒开构建只读目录树。
    */

@@ -63,6 +63,10 @@ function createMemoryIdbCache(): {
 
 test('1. ZephyrTreeOverlay 一级路径归一化、目录列举与 SDK 角标', async () => {
   const overlay = new ZephyrTreeOverlay();
+  overlay.previewSdkPaths(['zephyr/kernel/sched.c', '/sdk/modules/hal/stm32/test.c', 'mambo/main.c']);
+  assert.deepEqual(overlay.readDirectory('').map(entry => entry.name), ['modules', 'zephyr']);
+  assert.equal(overlay.readDirectory('zephyr/kernel')[0].name, 'sched.c');
+  assert.equal(overlay.stat('zephyr/kernel/sched.c'), null);
   overlay.mountSdkSources(
     'robomaster_board_c',
     {
