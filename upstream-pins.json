@@ -35,7 +35,7 @@
   "plotter": {
     "repo": "CaptainKAZ/web-serial-plotter",
     "branch": "refactor/v3",
-    "commit": "9514892a90ad8a9838f1a3473be4501118e7b020"
+    "commit": "46635e35276b36e9105ec5def6b6151d57739254"
   },
   "mambo": {
     "repo": "ttwards/mambo",
