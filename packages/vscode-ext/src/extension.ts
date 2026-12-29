@@ -1267,6 +1267,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
   }
 
   const releaseAllUsbProbes = async (): Promise<string> => {
+    arbiter.forgetFirmware();
     releaseGeneration += 1;
     const actions: string[] = [];
     // 1. 若有活动 Web GDB 调试会话，先优雅停止
@@ -1410,36 +1411,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
     ensureBuiltElf: async (opts) => {
       const normApp = normalizeMamboPath(opts.app);
       const elfPath = 'build/zephyr/zephyr.elf';
-      const existingBuilt = getLastBuiltElf(normApp);
-      const existingElf =
-        (existingBuilt && existingBuilt.board === opts.board ? existingBuilt.elfBytes : undefined) ??
-        (terminal.getLastBuild()?.board === opts.board &&
-        normalizeMamboPath(terminal.getLastBuild()?.app ?? '') === normApp
-          ? terminal.getLastBuild()?.elfBytes
-          : undefined) ??
-        (fs.hasFile(elfPath) ? fs.readBinaryFile(elfPath) : undefined);
-      const currentDirty = getWorkspaceDirtySnapshot();
-      const existingElfFp = computeElfFingerprint(existingElf);
-
-      // 若刚刚已通过 Build & Flash 或上一次调试将同一份最新固件烧录进板子且源码未改动，
-      // 直接复用本地带 -g DWARF 符号的 ELF，跳过重复编译与重复擦写烧录，实现秒级进入 GDB。
-      const alreadySyncedOnTarget = Boolean(
-        !state.pristine &&
-          existingElf &&
-          existingElf.byteLength > 0 &&
-          lastFlashedFirmware &&
-          lastFlashedFirmware.app === normApp &&
-          lastFlashedFirmware.board === opts.board &&
-          lastFlashedFirmware.dirtySnapshot === currentDirty &&
-          (!lastFlashedFirmware.elfFingerprint || lastFlashedFirmware.elfFingerprint === existingElfFp)
-      );
-      if (alreadySyncedOnTarget && existingElf) {
-        return { elfBytes: existingElf, elfPath, flashed: false };
-      }
-
       ensurePrimaryTerminal();
       const parts = ['west', 'build', '-b', opts.board];
-      if (opts.debug) parts.push('--debug');
+      if (opts.debug) {
+        parts.push('--debug');
+        const explicit = state.optLevel && state.optLevel !== 'default';
+        const scope = explicit && state.optAll ? '应用和系统代码' : '应用代码';
+        opts.report?.(`增量构建：${scope}使用 -${explicit ? state.optLevel : 'Og'} -g（${explicit ? '高级构建设置' : '默认调试设置'}）。`);
+      }
       if (state.optLevel && state.optLevel !== 'default') {
         parts.push('--opt', state.optLevel);
         if (state.optAll) parts.push('--opt-all');
@@ -1454,7 +1433,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
           throw new Error('调试前构建失败，请查看 HAJIMI West 终端错误输出。');
         }
         let flashed = false;
-        if (opts.flashBeforeDebug) {
+        const built = terminal.getLastBuild();
+        if (!built?.success || !built.elfBytes?.length || (opts.flashBeforeDebug && !built.binBytes?.length)) {
+          throw new Error('调试构建缺少 ELF 或烧录镜像。');
+        }
+        if (opts.flashBeforeDebug && !arbiter.matchesFirmware(opts.board, opts.runner, built.binBytes)) {
           updateProbeStatusBar('flashing');
           try {
             const flashParts = ['west', 'flash', '--board', opts.board, '-r', opts.runner];
@@ -1477,7 +1460,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
             updateProbeStatusBar(debugSessionActive ? 'debugging' : 'idle');
           }
         }
-        const elfBytes = terminal.getLastBuild()?.elfBytes ?? fs.readBinaryFile(elfPath);
+        const elfBytes = built.elfBytes;
         if (elfBytes && elfBytes.byteLength > 0) {
           lastBuiltElfByApp.set(normApp, { elfBytes, app: normApp, board: opts.board, tracing: state.tracing });
         }

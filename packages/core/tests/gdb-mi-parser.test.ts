@@ -836,3 +836,44 @@ test('extractCEvaluatableExpression: 提取结构体成员、指针箭头与数�
   assert.equal(extractCEvaluatableExpression(line, line.indexOf('float') + 1), null);
   assert.equal(extractCEvaluatableExpression(line, line.indexOf('[0]') + 1), null);
 });
+
+test('MamboGdbDebugAdapter: Attach 缺少 ELF 不触发构建或烧录', async () => {
+  const { mockVscode } = createMockVscode();
+  const fsMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hajimi-fs-provider.ts')>(
+    'packages/vscode-ext/src/hajimi-fs-provider.ts',
+    mockVscode
+  );
+  const arbiterMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/hardware-arbiter.ts')>(
+    'packages/vscode-ext/src/hardware-arbiter.ts',
+    mockVscode
+  );
+  const dapMod = loadVscodeExtModule<typeof import('../../vscode-ext/src/gdb-debug-adapter.ts')>(
+    'packages/vscode-ext/src/gdb-debug-adapter.ts',
+    mockVscode
+  );
+
+  const adapter = new dapMod.MamboGdbDebugAdapter({
+    fs: new fsMod.MamboFsProvider(),
+    arbiter: new arbiterMod.HardwareArbiter(() => undefined),
+    getDefaults: () => ({ app: 'template', board: 'robomaster_board_c', runner: 'stlink' }),
+    hasJspi: () => true,
+    ensureBuiltElf: async () => { throw Error("unexpected build"); },
+    openRspSession: async () => {
+      throw new Error('should not be called');
+    },
+    startGdb: async () => {
+      throw new Error('should not be called');
+    },
+  });
+
+  const resp = await new Promise<Record<string, unknown>>((resolve) => {
+    adapter.onDidSendMessage((m) => {
+      const msg = m as Record<string, unknown>;
+      if (msg.type === 'response' && msg.command === 'attach') resolve(msg);
+    });
+    adapter.handleMessage({ seq: 1, type: 'request', command: 'attach', arguments: { powerDisconnectedConfirmed: true, buildBeforeDebug: true, flashBeforeDebug: true } } as never);
+  });
+
+  assert.equal(resp.success, false);
+  assert.match(String(resp.message), /Attach 缺少/);
+});

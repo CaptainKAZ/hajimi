@@ -685,7 +685,7 @@ test('runCommand 无重复 $ 提示符，且 west flash / rtt / fault-dump 全�
   const mockBin = new Uint8Array([0x00, 0x00, 0x02, 0x20, 0x01, 0x01, 0x00, 0x08]);
   const mockElf = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
 
-  const { terminal } = createFixture({
+  const { terminal, arbiter } = createFixture({
     async buildFirmware(opts: Record<string, unknown>) {
       buildCalls++;
       return {
@@ -730,6 +730,15 @@ test('runCommand 无重复 $ 提示符，且 west flash / rtt / fault-dump 全�
   assert.equal(flashed.length, 1);
   assert.equal(flashed[0].board, 'dm_mc02');
   assert.equal(flashed[0].runner, 'cmsis-dap');
+
+  const copy = mockBin.slice();
+  assert.equal(arbiter.matchesFirmware('dm_mc02', 'cmsis-dap', copy), true);
+  assert.equal(arbiter.matchesFirmware('dm_mc02', 'stlink', copy), false);
+  assert.equal(arbiter.matchesFirmware('robomaster_board_c', 'cmsis-dap', copy), false);
+  copy[3] ^= 1;
+  assert.equal(arbiter.matchesFirmware('dm_mc02', 'cmsis-dap', copy), false);
+  arbiter.forgetFirmware();
+  assert.equal(arbiter.matchesFirmware('dm_mc02', 'cmsis-dap', mockBin), false);
 
   // 2. west fault-dump 透传 -r
   const faultRes = await terminal.runCommand('west fault-dump -r cmsis-dap', false);
