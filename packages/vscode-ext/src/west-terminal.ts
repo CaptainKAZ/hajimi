@@ -1270,10 +1270,38 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
   }
 
   close(): void {
+    this.stopSpinner();
     this.terminal = undefined;
   }
 
+  private spinner?: ReturnType<typeof setInterval>;
+  private spinnerVisible = false;
+  private idleTicks = 0;
+
+  private startSpinner(): void {
+    if (this.spinner !== undefined || !this.running) return;
+    let frame = 0;
+    this.idleTicks = 0;
+    // PTY only. Never send animation frames to bash, logs or captured output.
+    this.spinner = setInterval(() => {
+      if (++this.idleTicks < 2) return;
+      this.spinnerVisible = true;
+      this.writeEmitter.fire('\r' + '/|\\-'[frame++ % 4]);
+    }, 125);
+  }
+
+  private stopSpinner(): void {
+    if (this.spinner !== undefined) clearInterval(this.spinner);
+    this.spinner = undefined;
+    if (this.spinnerVisible) this.emit('');
+  }
+
   private emit(text: string): void {
+    this.idleTicks = 0;
+    if (this.spinnerVisible) {
+      this.spinnerVisible = false;
+      text = '\r\x1b[K' + text;
+    }
     this.writeEmitter.fire(text.replace(/\r?\n/g, '\r\n'));
   }
 
@@ -1796,6 +1824,7 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
       this.println(`\x1b[31m[error] ${err instanceof Error ? err.message : String(err)}\x1b[0m`);
       exitCode = 1;
     } finally {
+      this.stopSpinner();
       this.running = false;
       this.sequenceOwner = undefined;
       this.liveBuild = false;
@@ -1900,7 +1929,14 @@ export class MamboWestTerminal implements vscode.Pseudoterminal {
     );
 
     commands.push(
-      defineCommand('west', async (args, ctx) => this.execWest(args, ctx))
+      defineCommand('west', async (args, ctx) => {
+        this.startSpinner();
+        try {
+          return await this.execWest(args, ctx);
+        } finally {
+          this.stopSpinner();
+        }
+      })
     );
 
     commands.push(

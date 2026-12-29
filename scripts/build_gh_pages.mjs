@@ -2283,6 +2283,20 @@ function main() {
     fs.writeFileSync(plotterWebviewHtml, busted, 'utf8');
   }
 
+  // The nested VS Code worker controls the iframe, so the root PWA worker
+  // cannot serve Plotter assets to it. Pin cache reads to this build's bytes.
+  const frameWorker = path.join(outDir, 'out/vs/workbench/contrib/webview/browser/pre/service-worker.js');
+  const plotAssets = path.join(plotterOut, 'media/plotter/assets');
+  if (fs.existsSync(frameWorker) && fs.existsSync(plotAssets)) {
+    const hashes = {};
+    for (const name of fs.readdirSync(plotAssets)) {
+      if (!/\.(js|css|wasm)$/.test(name)) continue;
+      hashes[name] = crypto.createHash('sha256').update(fs.readFileSync(path.join(plotAssets, name))).digest('hex');
+    }
+    const bridge = fs.readFileSync(new URL('./pwa/plotter-cache.js', import.meta.url), 'utf8');
+    fs.appendFileSync(frameWorker, '\n;' + bridge.replace('__PLOTTER_HASHES__', JSON.stringify(hashes)));
+  }
+
   // 3. Emit WebMCP host shim and top-level Window <-> Worker hardware/FS bridge
   fs.writeFileSync(path.join(outDir, 'webmcp-host-shim.js'), WEBMCP_HOST_SHIM_JS, 'utf8');
   fs.writeFileSync(path.join(outDir, 'hajimi-hw-bridge.js'), HAJIMI_HW_BRIDGE_JS, 'utf8');

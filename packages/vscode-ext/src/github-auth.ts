@@ -60,6 +60,9 @@ export interface VerifyGitHubTokenResult {
 export type FetchLike = (
   input: string,
   init?: {
+    signal?: AbortSignal;
+    cache?: RequestCache;
+    redirect?: RequestRedirect;
     method?: string;
     headers?: Record<string, string>;
   }
@@ -353,6 +356,31 @@ export class GitHubAuthManager {
     };
   }
 
+  private async suggestStar(login: string, token: string): Promise<void> {
+    try {
+      const key = 'hajimi.starPrompt.' + login.toLowerCase();
+      const state = this.context.globalState;
+      if (!login || !state || state.get(key)) return;
+      const request = this.fetchFn ?? globalThis.fetch;
+      const response = await request('https://api.github.com/user/starred/CaptainKAZ/hajimi', {
+        method: 'GET',
+        headers: { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(5000),
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      if (response.status !== 404 || state.get(key)) return;
+      await state.update(key, true);
+      const open = '打开 GitHub 仓库';
+      const choice = await vscode.window.showInformationMessage(
+        '如果 HAJIMI 对你有帮助，欢迎在 GitHub 上给项目点个 Star。', open, '不用了'
+      );
+      if (choice === open) await vscode.env.openExternal(vscode.Uri.parse('https://github.com/CaptainKAZ/hajimi'));
+    } catch {
+      // An optional reminder must never block sign-in or request extra scopes.
+    }
+  }
+
   async interactiveLogin(options?: {
     reason?: string;
     requirePrivateRepo?: boolean;
@@ -441,6 +469,7 @@ export class GitHubAuthManager {
         if (!session?.accessToken) return undefined;
         this.onDidChange?.();
         const login = session.account?.label || 'GitHub User';
+        if (session.account?.label) void this.suggestStar(login, session.accessToken);
         void vscode.window.showInformationMessage(`已通过 VS Code 原生 GitHub 账号登录：@${login}`);
         return {
           token: session.accessToken,
@@ -523,6 +552,7 @@ export class GitHubAuthManager {
     };
     await this.saveAccountMeta(meta);
     this.onDidChange?.();
+    void this.suggestStar(meta.login, token);
 
     const scopeSummary = checked.scopes.length > 0 ? checked.scopes.join(', ') : formatTokenKindLabel(checked.tokenKind);
     if (
