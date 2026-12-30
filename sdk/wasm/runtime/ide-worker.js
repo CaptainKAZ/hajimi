@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { fetchSeed } from './fetch-seed.js';
 import { build } from './board-c.js';
 import { pythonSession } from './python-session.js';
 import { hotObjects } from './hot-objects.js';
@@ -71,12 +72,7 @@ async function readSeed(project) {
   }
   try {
     const url = new URL('./seed-' + project.board + '.json.gz', import.meta.url);
-    const response = await fetch(url, { cache: 'force-cache', signal: AbortSignal.timeout(60000) });
-    if (!response.ok) throw Error('HTTP ' + response.status);
-    const bytes = await response.arrayBuffer();
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
-    if (hex !== project.seedHash) throw Error('SHA-256 mismatch');
+    const bytes = await fetchSeed(url, project);
     const seed = await new Response(new Blob([bytes]).stream()
       .pipeThrough(new DecompressionStream('gzip'))).json();
     if (!project.revision || seed.revision !== project.revision) throw Error('SDK revision mismatch');

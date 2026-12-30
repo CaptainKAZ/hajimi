@@ -65,6 +65,8 @@ SDK 和 Pages 源码构建通过 `HAJIMI_TOOL_CACHE` 复用 CMake、Ninja 的 Wa
 
 ## 构建预热
 
+预加载和编译使用相同的 `?sha256=<清单摘要>` 缓存键。离线可复用无参数的预缓存包。摘要不匹配时绕过浏览器和 PWA 缓存重试一次，仍不通过则退回正常构建。
+
 `build.sh` 需要可运行 Chromium 的 Linux 环境。它会安装 Playwright 和 Chromium，以打包后的同一套 Wasm 编译器构建锁定的 Mambo template，生成每板独立的 `seed-<board>.json.gz`。使用 `python3 sdk/wasm/seed.py <west-wasm目录> <mambo/template目录> [板卡...]` 可重建。包中包括构建图、生成文件、对象、依赖和编译命令，请只用公开模板生成。
 
 浏览器对照资源清单校验包的 SHA-256 和 SDK 内容指纹，再比较应用输入。仅已跟踪的应用源码和头文件改动可以使用旧图。跨图只复用 SDK 自带 Picolibc，必须逐项匹配命令、依赖和生成头。修改 SDK 源码、使用 sysbuild、额外配置参数或 pristine 时跳过预热。应用级 `--opt` 修改 app 目标，`--opt-all` 扩大到 Zephyr 的全局编译选项。两者最终以编译命令为准。

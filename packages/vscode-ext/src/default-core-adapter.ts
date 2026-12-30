@@ -1352,8 +1352,9 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
 
   async preloadBuildSeed(board: SupportedBoardId): Promise<void> {
     const path = 'west-wasm/seed-' + board + '.json.gz';
-    if (!(await this.getAssetsManifest())?.fileHashes?.[path]) return;
-    const r = await fetch(joinUrl(this.assetsBaseUrl, path), { cache: 'force-cache' });
+    const hash = await this.getAssetContentHash(path);
+    if (!hash) return;
+    const r = await fetch(joinUrl(this.assetsBaseUrl, path) + '?sha256=' + hash, { cache: 'force-cache' });
     if (r.ok) await r.arrayBuffer();
   }
 
