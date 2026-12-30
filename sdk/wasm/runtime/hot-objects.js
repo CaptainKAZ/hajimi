@@ -12,111 +12,16 @@ function absolute(cwd, path) {
   return '/' + parts.join('/');
 }
 
-function stripComments(text) {
-  return text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\r\n]*/g, ' ');
-}
-
-function parseAutoconfMacros(bytes) {
-  if (!(bytes instanceof Uint8Array)) return null;
-  const clean = stripComments(decoder.decode(bytes));
-  const macros = new Map();
-  let sawLine = false;
-  for (const rawLine of clean.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    const m = /^#define\s+(CONFIG_[A-Za-z0-9_]+)(?:\s+(.*))?$/.exec(line);
-    if (!m) return null;
-    sawLine = true;
-    macros.set(m[1], (m[2] ?? '').trim());
-  }
-  return sawLine ? macros : null;
-}
-
-function computeAutoconfDelta(oldBytes, newBytes) {
-  const oldMap = parseAutoconfMacros(oldBytes);
-  const newMap = parseAutoconfMacros(newBytes);
-  if (!oldMap || !newMap) return null;
-  const delta = new Set();
-  for (const [k, v] of oldMap) {
-    if (!newMap.has(k) || newMap.get(k) !== v) delta.add(k);
-  }
-  for (const [k] of newMap) {
-    if (!oldMap.has(k)) delta.add(k);
-  }
-  return delta;
-}
-
-function extractConfigUsageFromText(rawText) {
-  const text = stripComments(rawText);
-  if (!text.includes('CONFIG')) {
-    return { wildcard: false, exact: null, prefixes: null };
-  }
-  if (/\bC(?:O(?:N(?:F(?:I(?:G)?)?)?)?)?\s*##/.test(text)) {
-    return { wildcard: true, exact: null, prefixes: null };
-  }
-  const exact = new Set();
-  const prefixes = [];
-  const re = /\b(CONFIG_[A-Za-z0-9_]*)(\s*##)?/g;
-  let m;
-  while ((m = re.exec(text)) !== null) {
-    const tok = m[1];
-    const hasPaste = Boolean(m[2]);
-    if (tok === 'CONFIG_') {
-      return { wildcard: true, exact: null, prefixes: null };
-    }
-    if (hasPaste || tok.endsWith('_')) {
-      prefixes.push(tok);
-    } else {
-      exact.add(tok);
-    }
-  }
-  return {
-    wildcard: false,
-    exact: exact.size > 0 ? exact : null,
-    prefixes: prefixes.length > 0 ? prefixes : null,
-  };
-}
-
-function usageTouchesDelta(usage, delta) {
-  if (usage.wildcard) return true;
-  if (!usage.exact && !usage.prefixes) return false;
-  for (const macro of delta) {
-    if (usage.exact?.has(macro)) return true;
-    if (usage.prefixes?.some((pre) => macro.startsWith(pre))) return true;
-  }
-  return false;
-}
-
 export function hotObjects(previous = new Map(), actions, seed, overrides) {
   const entries = new Map();
   const compared = new Map();
-  const autoconfDeltas = new Map();
-  const configUsageByFile = new Map();
   const overriddenPaths = new Set(
     Object.keys(overrides ?? {}).map((k) => '/work/' + k.replace(/^\/+/, ''))
   );
 
-  function getFileConfigUsage(path, bytes) {
-    const cached = configUsageByFile.get(path);
-    if (cached && cached.bytes === bytes) return cached.usage;
-    const rawText = typeof bytes === 'string' ? bytes : decoder.decode(bytes);
-    const usage = extractConfigUsageFromText(rawText);
-    configUsageByFile.set(path, { bytes, usage });
-    return usage;
-  }
-
-  function getAutoconfDelta(path, b) {
-    const cached = autoconfDeltas.get(path);
-    if (cached && cached.bytes === b) return cached.delta;
-    const delta = computeAutoconfDelta(seed.snapshot[path], b);
-    autoconfDeltas.set(path, { bytes: b, delta });
-    return delta;
-  }
-
-  function matches(path, files, allInputs, words) {
-    // SDK sources are immutable within a verified pack. Generated files must
-    // match byte for byte unless an autoconf.h diff only touches unreferenced
-    // CONFIG_* symbols. Never trust the seed application's or overridden inputs.
+  function matches(path, files) {
+    // Generated inputs must match exactly. Only the compiler can determine
+    // which macro changes affect a translation unit.
     if (
       path.startsWith('/work/mambo/hajimi_app/') ||
       overriddenPaths.has(path) ||
@@ -131,26 +36,8 @@ export function hotObjects(previous = new Map(), actions, seed, overrides) {
       compared.set(path, b);
       return true;
     }
-    if (!path.endsWith('/autoconf.h') || !a) return false;
-    const delta = getAutoconfDelta(path, b);
-    if (!delta) return false;
-    if (delta.size === 0) {
-      compared.set(path, b);
-      return true;
-    }
-    const cmdUsage = extractConfigUsageFromText(words.join(' '));
-    if (usageTouchesDelta(cmdUsage, delta)) return false;
-    for (const dep of allInputs) {
-      if (dep === path) continue;
-      const depBytes = files[dep];
-      if (!depBytes) return false;
-      if (usageTouchesDelta(getFileConfigUsage(dep, depBytes), delta)) {
-        return false;
-      }
-    }
-    return true;
+    return false;
   }
-
   let compiled = 0,
     hits = 0;
   return {
@@ -199,7 +86,7 @@ export function hotObjects(previous = new Map(), actions, seed, overrides) {
         seed.actions[obj] !== JSON.stringify([cwd, words]) ||
         !inputs?.length ||
         inputs.some((p) => p.endsWith('/isr_tables.c')) ||
-        !inputs.every((p) => matches(p, files, inputs, words)) ||
+        !inputs.every((p) => matches(p, files)) ||
         !seed.snapshot[obj] ||
         !seed.snapshot[dep]
       ) {

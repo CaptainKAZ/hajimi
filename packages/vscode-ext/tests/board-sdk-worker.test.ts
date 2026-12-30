@@ -127,7 +127,7 @@ test('cancellation and worker crashes release the queue and start a fresh interp
   assert.equal(service.cancel(), false);
 });
 
-test('cross-graph SDK prewarm reuses unaffected Zephyr/HAL units across autoconf.h diffs and recompiles affected or overridden ones', () => {
+test('cross-graph SDK prewarm requires identical generated inputs and rejects overridden SDK files', () => {
   const enc = new TextEncoder();
   const cwd = '/work/build';
   const autoconf = cwd + '/zephyr/include/generated/zephyr/autoconf.h';
@@ -193,18 +193,24 @@ test('cross-graph SDK prewarm reuses unaffected Zephyr/HAL units across autoconf
   //    log_core.c 使用前缀拼接 CONFIG_LOG_BACKEND_ -> 重编；
   //    app/src/main.c 为用户源码 -> 永不复用。
   const cache = hotObjects(undefined, undefined, seed, {});
-  assert.ok(cache.lookup!(cwd, halWords, files), 'Unaffected HAL unit should reuse prewarmed .obj');
+  const identical = { ...files, [autoconf]: oldAutoconf.slice() };
+  assert.ok(cache.lookup!(cwd, halWords, identical));
+  assert.equal(cache.lookup!(cwd, halWords, files), undefined);
+  const url = (host: string) => enc.encode('#define CONFIG_URL "https://' + host + '"');
+  const urlSeed = { ...seed, snapshot: { ...seed.snapshot, [autoconf]: url('old.example') } };
+  const urlFiles = { ...files, [autoconf]: url('new.example'), [halSrc]: enc.encode('const char url[] = CONFIG_URL;') };
+  assert.equal(hotObjects(undefined, undefined, urlSeed, {}).lookup!(cwd, halWords, urlFiles), undefined);
   assert.equal(cache.lookup!(cwd, kernWords, files), undefined, 'Unit referencing changed CONFIG_* must recompile');
   assert.equal(cache.lookup!(cwd, logWords, files), undefined, 'Unit pasting CONFIG_ prefix matching delta must recompile');
-  assert.equal(cache.lookup!(cwd, appWords, files), undefined, 'Application source must never reuse seed object');
+  assert.equal(cache.lookup!(cwd, appWords, identical), undefined, 'Application source must never reuse seed object');
 
   // 2) 当用户通过 SDK Override 解锁修改了 hal_can.c 时，拒绝预热复用
   const overriddenCache = hotObjects(undefined, undefined, seed, {
     'modules/hal/stm32/drivers/stm32f4xx_hal_can.c': 'override',
   });
-  assert.equal(overriddenCache.lookup!(cwd, halWords, files), undefined, 'Overridden SDK file must recompile');
+  assert.equal(overriddenCache.lookup!(cwd, halWords, identical), undefined, 'Overridden SDK file must recompile');
 
   // 3) 当 devicetree_generated.h 变化时，依赖它的单元全部重编
-  const dtChangedFiles = { ...files, [dtGen]: enc.encode('#define DT_CHOSEN_zephyr_flash 2\n') };
+  const dtChangedFiles = { ...identical, [dtGen]: enc.encode('#define DT_CHOSEN_zephyr_flash 2\n') };
   assert.equal(cache.lookup!(cwd, halWords, dtChangedFiles), undefined);
 });
