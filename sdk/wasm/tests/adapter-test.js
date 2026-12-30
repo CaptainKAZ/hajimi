@@ -25,7 +25,7 @@ export async function test() {
     outputs.clear();
     files.set(
       'demo/src/main.c',
-      '#include <stdio.h>\nint main(void){puts("BOARD-' + v + '");return 0;}\n',
+      '#include <stdio.h>\n#warning hajimi-problems-check\nint main(void){puts("BOARD-' + v + '");return 0;}\n',
     );
     const start = performance.now();
     const wall = Date.now();
@@ -40,6 +40,9 @@ export async function test() {
     console.log('LAB clocks', mode, elapsed, Date.now() - wall);
     if (!r.success || !r.stdout.includes('[sdk] ' + mode))
       throw Error(r.stdout);
+    if (mode !== 'unchanged' && !r.diagnostics.some(d => d.severity === 'warning' &&
+        d.file === 'demo/src/main.c' && d.line === 2 && d.message.includes('hajimi-problems-check')))
+      throw Error('Missing successful build warning: ' + JSON.stringify(r.diagnostics.slice(0, 5)));
     if (
       !new TextDecoder().decode(r.binBytes).includes('BOARD-' + v) ||
       !outputs.get('/mambo/build/compile_commands.json')?.length ||

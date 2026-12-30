@@ -1,8 +1,21 @@
 // SPDX-License-Identifier: Apache-2.0
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardRequest, BoardSdkWorker } from '../src/board-sdk-worker.ts';
+import { boardDiagnostics, boardRequest, BoardSdkWorker } from '../src/board-sdk-worker.ts';
 import { hotObjects } from '../../../sdk/wasm/runtime/hot-objects.js';
+
+test('Board SDK retains warnings, maps SDK paths and deduplicates repeated diagnostics', () => {
+  const warning = "/work/modules/hal/stm32/system_stm32h7xx.h:88:49: warning: unknown attribute 'optimize' ignored [-Wunknown-attributes]";
+  const app = '/work/mambo/hajimi_app/src/main.c:2:1: error: missing macro';
+  const note = '/work/zephyr/include/foo.h:3:2: note: expanded here';
+  const result = boardDiagnostics('demo', [warning, warning, app, note].join('\n'));
+  assert.equal(result.length, 2);
+  assert.equal(result[0].file, 'modules/hal/stm32/system_stm32h7xx.h');
+  assert.equal(result[0].severity, 'warning');
+  assert.equal(result[0].column, 49);
+  assert.equal(result[1].file, 'demo/src/main.c');
+  assert.equal(result[1].notes?.[0].file, 'zephyr/include/foo.h');
+});
 
 test('Board SDK normalizes overlay aliases without editing application inputs', () => {
   const app = { 'CMakeLists.txt': 'project(test)' };

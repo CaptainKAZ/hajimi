@@ -15,6 +15,8 @@ export async function test() {
       board, app: 'new-app', pristine, jobs: mode === 'incremental' ? 8 : undefined, onLog: line => log.push(line),
     }, files);
     console.log('LAB seed', board, r.durationMs, r.stdout.slice(0, 230));
+    if (log.some(line => line.includes("unknown attribute 'optimize'")))
+      throw Error('H7 GCC attribute leaked into Clang build');
     const jobs = mode === 'incremental' ? 8 : Math.min(navigator.hardwareConcurrency || 1, 16);
     if (!log.some(line => line.includes('Ninja -j' + jobs + ' '))) throw Error('Unexpected job count');
     if (!r.success || !r.stdout.includes('[sdk] ' + mode) ||

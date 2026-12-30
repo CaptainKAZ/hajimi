@@ -6,7 +6,7 @@
  */
 
 import * as vscode from 'vscode';
-import { BoardSdkWorker, boardRequest } from './board-sdk-worker.ts';
+import { BoardSdkWorker, boardDiagnostics, boardRequest } from './board-sdk-worker.ts';
 import {
   BOARD_SPECS,
   CortexMRspServer,
@@ -1369,6 +1369,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
     fsFiles: Map<string, string>
   ): Promise<BuildArtifactResult> {
     const startMs = Date.now();
+    const diagnosticLines: string[] = [];
     try {
       // Resolve the project before loading a backend. A graph build needs no legacy SDK.
 
@@ -1460,7 +1461,13 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
         const built = await this.boardWorker.build(
           joinUrl(this.assetsBaseUrl, 'west-wasm/ide-worker.js'),
           request,
-          (line) => options.onLog?.('[' + ((Date.now() - startMs) / 1000).toFixed(1) + 's] ' + line)
+          (chunk) => {
+            // Ninja flushes complete lines. Keep diagnostics before the terminal adds timestamps.
+            for (const line of chunk.split('\n')) {
+              if (/warning:|error:|note:|>>>/.test(line)) diagnosticLines.push(line);
+            }
+            options.onLog?.('[' + ((Date.now() - startMs) / 1000).toFixed(1) + 's] ' + chunk);
+          }
         );
         const commands = built.outputs['build/compile_commands.json'];
         const entries: Array<{ file: string }> = commands ? JSON.parse(textDecoder.decode(commands)) : [];
@@ -1479,7 +1486,7 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           const stdout = built.plan ?? '';
           options.onLog?.(stdout);
           return { success: true, app: options.app, board: options.board,
-            durationMs: Date.now() - startMs, diagnostics: [], stdout };
+            durationMs: Date.now() - startMs, diagnostics: boardDiagnostics(options.app, diagnosticLines.join('\n')), stdout };
         }
         const elfPath = 'build/zephyr/zephyr.elf',
           binPath = 'build/zephyr/zephyr.bin';
@@ -1529,22 +1536,21 @@ export class DefaultMamboCoreAdapter implements MamboCoreAdapter {
           flashTotalBytes: BOARD_SPECS[options.board]?.flashSizeBytes,
           sramTotalBytes: BOARD_SPECS[options.board]?.sramSizeBytes,
           durationMs: Date.now() - startMs,
-          diagnostics: [],
+          diagnostics: boardDiagnostics(options.app, diagnosticLines.join('\n')),
           stdout,
         };
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      const errors = parseCompilerDiagnostics(msg, 'compile')
-        .filter((d) => d.severity === 'error')
-        .map((d) => ({ ...d, file: d.file.replace('/work/mambo/hajimi_app/', options.app + '/') }));
+      const diagnostics = boardDiagnostics(options.app, [...diagnosticLines, msg].join('\n'));
       options.onLog?.('[west build] ' + msg);
       return {
         success: false,
         board: options.board,
         app: options.app,
         durationMs: Date.now() - startMs,
-        diagnostics: errors.length ? errors : [
+        diagnostics: diagnostics.some(d => d.severity === 'error') ? diagnostics : [
+          ...diagnostics,
           {
             file: options.app,
             line: 1,
