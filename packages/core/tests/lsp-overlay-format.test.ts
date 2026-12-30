@@ -990,13 +990,3 @@ test('19. CAstLspEngine.indexFile 同路径同内容幂等跳过，避免重复�
   lsp.indexFile('zephyr/include/zephyr/fast.h', `${src}int fast_sub(int a, int b) { return a - b; }\n`);
   assert.equal(parseCount, 3);
 });
-
-test('CMSIS device lookup uses the matching local SDK header only', () => {
-  const overlay = new ZephyrTreeOverlay();
-  const path = '/workspace/modules/hal/vendor/soc/example.h';
-  overlay.mountSdkSources('test', { [path]: 'original' });
-  assert.equal(overlay.deviceHeader('EXAMPLE'), 'original');
-  assert.equal(overlay.deviceHeader('unknown'), undefined);
-  overlay.mountSdkSources('other', { [path]: 'original', 'modules/other/soc/example.h': 'alternate' });
-  assert.equal(overlay.deviceHeader('example'), undefined);
-});

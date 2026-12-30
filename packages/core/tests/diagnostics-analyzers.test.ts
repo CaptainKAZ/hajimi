@@ -11,7 +11,6 @@ import {
   parseStackUsageFiles,
 } from '../src/build-analyzer.ts';
 import {
-  cmsisMemoryConnections,
   resolveArchitectureOverview,
   resolveRegionHierarchy,
 } from '../src/stm32-bus-architecture.ts';
@@ -1332,7 +1331,7 @@ test('14. kconfig-dts-browser: Pyodide 缺失上游文件时安全降级为增�
   assert.match(dtH, /#define DT_N_NODELABEL_custom_imu_P_label "BMI088_CUSTOM"/);
 });
 
-test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
+test('23. Zephyr 分区内容与 SoC YAML 总线分类', () => {
   // Memory capacity alone does not establish connectivity.
   const f4Dts = `
 /dts-v1/;
@@ -1367,7 +1366,7 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
 	};
 };
 `;
-  const f4Cfg = 'CONFIG_SOC="stm32f407xg"\nCONFIG_SOC_SERIES="stm32f4x"\nCONFIG_CPU_CORTEX_M4=y\n';
+  const f4Cfg = 'CONFIG_SOC="stm32f407xx"\nCONFIG_SOC_SERIES="stm32f4x"\nCONFIG_CPU_CORTEX_M4=y\n';
   const f4Ctx = parseZephyrMemoryContext(f4Dts, f4Cfg);
   assert.ok(f4Ctx);
   assert.equal(f4Ctx.cpuClockHz, 168_000_000);
@@ -1412,20 +1411,12 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
   assert.equal(f4Flash.breakdown.objectCount, 1);
 
   const f4Ccm = f4Report.regions.find((r) => r.name === 'CCM')!;
-  assert.equal(f4Ccm.hierarchy.connection, 'unknown');
+  assert.equal(f4Ccm.hierarchy.connection, 'D-Bus');
   const linked = parseZephyrMemoryContext(f4Dts.replace('"CCM"', '"DTCM"'), f4Cfg);
   const ccm = linked.regions.find(r => r.name === 'DTCM')!;
-  assert.equal(resolveRegionHierarchy(ccm).physicalName, 'CCM');
-  const ram = linked.regions.find(r => r.name === 'sram0')!;
-  const connections = cmsisMemoryConnections([
-    '#define SRAM1_BASE 0x20000000UL /* bank */',
-    '#define SRAM2_BASE 0x2001C000UL',
-    '#define SRAM3_BASE 0x20020000UL',
-  ].join('\n'));
-  assert.deepEqual(resolveRegionHierarchy(ram, { ...linked, connections }).banks, [
-    { name: 'SRAM1', base: ram.base },
-    { name: 'SRAM2', base: ram.base + 112 * 1024 },
-  ]);
+  assert.equal(resolveRegionHierarchy(ccm, linked).physicalName, 'CCM');
+  assert.deepEqual(f4Report.regions.filter(r => r.name.startsWith('SRAM')).map(r => [r.name, r.sizeBytes]),
+    [['SRAM1', 112 * 1024], ['SRAM2', 16 * 1024]]);
   assert.deepEqual(f4Ccm.diagnostics, []);
   assert.equal(f4Ccm.breakdown.functionCount, 1);
 
@@ -1482,7 +1473,7 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
 };
 `;
   const h7Cfg = [
-    'CONFIG_SOC="stm32h723xg"',
+    'CONFIG_SOC="stm32h723xx"',
     'CONFIG_SOC_SERIES="stm32h7x"',
     'CONFIG_CPU_CORTEX_M7=y',
     'CONFIG_ICACHE=y',
@@ -1510,13 +1501,7 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
     elfBytes: h7Elf,
     dataCacheLineBytes: 32,
     customRegions: h7Ctx.regions,
-    memoryContext: { ...h7Ctx, connections: cmsisMemoryConnections([
-      '#define D1_DTCMRAM_BASE (0x20000000UL)',
-      '#define D1_AXISRAM1_BASE (0x24000000UL) /* deliberately misleading AHB */',
-      '#define D2_AHBSRAM3_BASE (0x30004000UL)',
-      '#define D3_SRAM_BASE (0x38000000UL) /* over AXI->AHB */',
-      '/* #define D1_AXISRAM_BASE (0x38000000UL) */',
-    ].join('\n')) },
+    memoryContext: h7Ctx,
   });
   const h7Dtcm = h7Report.regions.find((r) => r.name === 'DTCM')!;
   const h7Axi = h7Report.regions.find((r) => r.base === 0x24000000)!;
@@ -1527,10 +1512,9 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
   assert.equal(h7Axi.hierarchy.connection, 'AXI');
   assert.equal(h7Nocache.hierarchy.connection, 'AHB');
   assert.equal(h7Sram4.hierarchy.domain, 'D3');
-  assert.equal(h7Sram4.hierarchy.connection, 'unknown');
+  assert.equal(h7Sram4.hierarchy.connection, 'AHB');
   assert.equal(resolveRegionHierarchy(h7Axi).connection, 'unknown');
-  const ambiguous = cmsisMemoryConnections('#define D2_AHBSRAM_BASE 0x5000UL\n#define D3_SRAM_BASE 0x5000UL');
-  assert.equal(ambiguous.has(0x5000), false);
+  assert.equal(h7Nocache.hierarchy.physicalName, 'SRAM2');
 
   const genericCtx = parseZephyrMemoryContext(
     `/dts-v1/;
@@ -1543,8 +1527,52 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
     'CONFIG_SOC="nrf52840"\nCONFIG_SYS_CLOCK_HW_CYCLES_PER_SEC=64000000\n'
   )!;
   const genericOverview = resolveArchitectureOverview(genericCtx);
+  assert.equal(genericOverview.routes, undefined);
+  assert.match(genericOverview.notice!, /nrf52840.yaml/);
   assert.match(genericOverview.referenceSource, /Zephyr DTS/i);
   assert.equal(genericCtx.cpuClockHz, 64_000_000);
   const genericRam = resolveRegionHierarchy(genericCtx.regions[1], genericCtx);
   assert.equal(genericRam.connection, 'unknown');
+});
+
+test('SoC YAML splits ELF and map data across three SRAM banks without duplicating the load image', () => {
+  const ctx = parseZephyrMemoryContext('', 'CONFIG_SOC="stm32f427xx"\nCONFIG_SRAM_BASE_ADDRESS=0x20000000\nCONFIG_SRAM_SIZE=192\nCONFIG_FLASH_BASE_ADDRESS=0x08000000\nCONFIG_FLASH_SIZE=2048');
+  const elfBytes = buildValidArmElf32Fixture([
+    { name: '.data', type: 1, flags: 3, vaddr: 0x2001bffc, lma: 0x08001000, size: 0x400c },
+  ], [{ name: 'payload', value: 0x2001bffc, size: 0x400c, type: 1, sectionName: '.data' }]);
+  const mapText = [
+    '     VMA      LMA     Size Align Out     In      Symbol',
+    '2001bffc  8001000     400c     4 .data',
+    '2001bffc  8001000     400c     4         app/src/main.c.obj:(.data.payload)',
+    '2001bffc  8001000     400c     4                 payload',
+  ].join('\n');
+  for (const input of [{elfBytes}, {mapText}, {elfBytes, mapText}]) {
+    const opts = { board: 'robomaster_board_a', memoryContext: ctx, ...input };
+    const result = analyzeFirmwareBuild(opts);
+    assert.deepEqual(result.regions.filter(r => r.kind === 'ram').map(r => [r.name, r.usedBytes]),
+      [['SRAM1', 4], ['SRAM2', 16384], ['SRAM3', 8]]);
+    assert.equal(result.totals.ramUsedBytes, 0x400c);
+    assert.equal(result.totals.flashUsedBytes, 0x400c);
+    assert.equal(result.allSymbols.filter(s => s.name === 'payload').reduce((sum,s) => sum + s.size, 0), 0x400c);
+    const repeat = analyzeFirmwareBuild({ ...opts, previousReport: result });
+    assert.ok(repeat.allSymbols.every(s => s.deltaBytes === 0));
+    const fallback = analyzeFirmwareBuild({ ...opts, memoryContext: { ...ctx, configuredSoc: 'unknown' } });
+    assert.equal(fallback.architecture.routes, undefined);
+    assert.equal(fallback.regions.filter(r => r.kind === 'ram').length, 1);
+    assert.equal(fallback.totals.ramUsedBytes, result.totals.ramUsedBytes);
+  }
+});
+
+test('Shared ITCM and AXI capacity comes from DTS and an impossible split disables topology', () => {
+  const ctx = parseZephyrMemoryContext('', 'CONFIG_SOC="stm32h723xx"');
+  for (const [itcm, axi, valid] of [[64,320,true],[256,128,true],[256,320,false]] as const) {
+    const regions = [
+      { name: 'ITCM', base: 0, kind: 'ram' as const, sizeBytes: itcm * 1024 },
+      { name: 'AXI', base: 0x24000000, kind: 'ram' as const, sizeBytes: axi * 1024 },
+    ];
+    const r = analyzeFirmwareBuild({ board: 'dm_mc02', memoryContext: { ...ctx, regions } });
+    assert.equal(Boolean(r.architecture.routes), valid);
+    assert.equal(r.totals.ramTotalBytes, (itcm + axi) * 1024);
+    if (!valid) assert.match(r.architecture.notice!, /共享内存/);
+  }
 });

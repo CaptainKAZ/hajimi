@@ -17,3 +17,4 @@ out/
 *.log
 *.tsbuildinfo
 media/
+/packages/core/src/soc-memory.generated.ts
