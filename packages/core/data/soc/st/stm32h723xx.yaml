@@ -1,0 +1,23 @@
+# SPDX-License-Identifier: Apache-2.0
+references:
+  - title: DS13313 · 系统框图
+    url: https://www.st.com/resource/en/datasheet/stm32h723vg.pdf#page=16
+  - title: RM0468 · 总线架构
+    url: https://www.st.com/resource/en/reference_manual/dm00603761.pdf#page=106
+cpu: Cortex-M7
+routes:
+  tcm: { label: TCM 直连, parent: cpu, connection: TCM }
+  axi: { label: AXI 矩阵 · 64 bit, parent: cpu, connection: AXI, domain: D1 }
+  ahb12: { label: AXI → AHB1/2, parent: axi, connection: AHB, domain: D2 }
+  ahb4: { label: AXI → AHB4, parent: axi, connection: AHB, domain: D3 }
+memory:
+  ITCM: { base: 0x00000000, sizeKiB: 64, via: tcm }
+  FLASH: { base: 0x08000000, sizeKiB: 1024, via: axi, kind: flash }
+  DTCM: { base: 0x20000000, sizeKiB: 128, via: tcm }
+  AXI SRAM: { base: 0x24000000, sizeKiB: 128, via: axi }
+  SRAM1: { base: 0x30000000, sizeKiB: 16, via: ahb12 }
+  SRAM2: { base: 0x30004000, sizeKiB: 16, via: ahb12 }
+  SRAM4: { base: 0x38000000, sizeKiB: 16, via: ahb4 }
+  BACKUP SRAM: { base: 0x38800000, sizeKiB: 4, via: ahb4 }
+shared:
+  - { sizeKiB: 192, between: [ITCM, AXI SRAM] }

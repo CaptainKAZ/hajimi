@@ -13,6 +13,7 @@
 import { normalizePosixPath, textDecoder, type SupportedBoardId } from './types.ts';
 import type { MemoryRegionDtsMeta, ZephyrMemoryContext } from './zephyr-memory.ts';
 import {
+  physicalRegions,
   resolveArchitectureOverview,
   resolveRegionHierarchy,
   type ArchitectureOverview,
@@ -1243,11 +1244,25 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
   const warnings: string[] = [];
   const memCtx = input.memoryContext;
   // An explicitly empty layout means the build provided no usable memory metadata.
-  const regionSpecs =
+  const linkedRegions =
     input.customRegions ?? memCtx?.regions ?? resolveBoardMemoryRegions(input.board);
+  const regionSpecs = physicalRegions(linkedRegions, memCtx);
+  // Only split at new physical bank boundaries. Keep unadapted DTS results intact.
+  const boundaries = regionSpecs.filter(r => !linkedRegions.some(l => l.base === r.base)).map(r => r.base).sort((a,b) => a-b);
+  function split<T extends { size: number }>(item: T, address: number, slice: (offset: number, size: number) => T): T[] {
+    let offset = 0;
+    const parts: T[] = [];
+    for (const base of boundaries) {
+      if (base <= address || base >= address + item.size) continue;
+      parts.push(slice(offset, base - address - offset));
+      offset = base - address;
+    }
+    parts.push(offset ? slice(offset, item.size - offset) : item);
+    return parts;
+  }
   if (!regionSpecs.length) warnings.push('缺少有效的 Zephyr 存储区信息');
 
-  const architecture = resolveArchitectureOverview(memCtx);
+  const architecture = resolveArchitectureOverview(memCtx, linkedRegions);
 
   let parsedElf: ParsedElf32 | null = null;
   if (input.elfBytes && input.elfBytes.byteLength > 0) {
@@ -1259,6 +1274,10 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
   }
 
   const parsedMap = input.mapText ? parseLinkerMap(input.mapText) : null;
+  if (parsedMap && boundaries.length) {
+    parsedMap.contributions = parsedMap.contributions.flatMap(c => split(c, c.vma, (offset, size) =>
+      ({ ...c, vma: c.vma + offset, lma: c.lma + offset, size })));
+  }
   if (input.mapText && parsedMap?.format === 'unknown') {
     warnings.push('无法识别 zephyr.map 格式（未匹配 LLD 表格或 GNU ld 内存映射段）');
   }
@@ -1277,7 +1296,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       freeBytes: spec.sizeBytes,
       percent: 0,
       sections: [],
-      hierarchy: resolveRegionHierarchy(spec, memCtx),
+      hierarchy: architecture.routes ? resolveRegionHierarchy(spec, memCtx) : { connection: 'unknown' },
       breakdown: {
         codeBytes: 0,
         rodataBytes: 0,
@@ -1315,7 +1334,10 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
 
   // 1. 计算各内存区占用（优先基于 ELF32 Section Headers；无 ELF 时回退到 Map 输入段贡献）
   if (parsedElf) {
-    for (const sec of parsedElf.sections) {
+    // Preserve section indices for the symbol table, and LMA offsets for .data.
+    const sections = boundaries.length ? parsedElf.sections.flatMap(s => split(s, s.addr, (offset, size) =>
+      ({ ...s, addr: s.addr + offset, lma: s.lma + offset, size }))) : parsedElf.sections;
+    for (const sec of sections) {
       if (!sec.isAlloc || sec.size === 0) continue;
 
       const vmaRegion = findRegionForAddress(sec.addr, sec.size, regionSpecs);
@@ -1472,7 +1494,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
   const prevSymbolMap = new Map<string, number>();
   if (input.previousReport) {
     for (const sym of input.previousReport.allSymbols) {
-      prevSymbolMap.set(sym.name, sym.size);
+      prevSymbolMap.set(sym.region + ":" + sym.name, sym.size);
     }
   }
 
@@ -1503,7 +1525,9 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
 
   const allSymbols: SymbolSizeEntry[] = [];
   if (parsedElf && parsedElf.symbols.length > 0) {
-    for (const sym of parsedElf.symbols) {
+    const symbols = boundaries.length ? parsedElf.symbols.flatMap(s => split(s, s.address, (offset, size) =>
+      ({ ...s, address: s.address + offset, size }))) : parsedElf.symbols;
+    for (const sym of symbols) {
       if (sym.size <= 0) continue;
       const reg = findRegionForAddress(sym.address, sym.size, regionSpecs);
       const section = parsedElf.sections[sym.sectionIndex];
@@ -1542,12 +1566,14 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         objectFile: objectFile || undefined,
       };
       if (input.previousReport) {
-        entry.deltaBytes = sym.size - (prevSymbolMap.get(sym.name) ?? 0);
+        entry.deltaBytes = sym.size - (prevSymbolMap.get(entry.region + ':' + sym.name) ?? 0);
       }
       allSymbols.push(entry);
     }
   } else if (parsedMap && parsedMap.symbolMap.size > 0) {
-    for (const attr of parsedMap.symbolMap.values()) {
+    const attrs = boundaries.length ? [...parsedMap.symbolMap.values()].flatMap(a => split(a, a.vma, (offset, size) =>
+      ({ ...a, vma: a.vma + offset, size }))) : parsedMap.symbolMap.values();
+    for (const attr of attrs) {
       if (attr.size <= 0) continue;
       const reg = findRegionForAddress(attr.vma, attr.size, regionSpecs);
       if (!reg) continue;
@@ -1573,7 +1599,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
         objectFile: attr.objectFile || undefined,
       };
       if (input.previousReport) {
-        entry.deltaBytes = attr.size - (prevSymbolMap.get(attr.name) ?? 0);
+        entry.deltaBytes = attr.size - (prevSymbolMap.get(entry.region + ':' + attr.name) ?? 0);
       }
       allSymbols.push(entry);
     }

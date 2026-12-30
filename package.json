@@ -10,6 +10,10 @@
     "packages/cli"
   ],
   "scripts": {
+    "generate:soc": "node scripts/build_soc_memory.mjs",
+    "prepare": "npm run generate:soc",
+    "pretypecheck": "npm run generate:soc",
+    "pretest": "npm run generate:soc",
     "build:core": "esbuild packages/core/src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=packages/core/dist/index.js",
     "build:ext:node": "esbuild packages/vscode-ext/src/extension.ts --bundle --minify --format=cjs --platform=node --target=node18 --external:vscode --alias:sql.js=./packages/vscode-ext/src/just-bash-stubs/sql-js.ts --outfile=packages/vscode-ext/dist/node/extension.js",
     "build:ext:web": "esbuild packages/vscode-ext/src/extension.ts --bundle --minify --format=cjs --platform=browser --target=es2022 --external:vscode --conditions=worker,browser,module,import,default --alias:sql.js=./packages/vscode-ext/src/just-bash-stubs/sql-js.ts --alias:node:zlib=./packages/vscode-ext/src/just-bash-stubs/node-zlib.ts --outfile=packages/vscode-ext/dist/web/extension.js",
@@ -23,7 +27,8 @@
   "devDependencies": {
     "@playwright/test": "^1.56.1",
     "esbuild": "^0.25.0",
-    "happy-dom": "^20.14.6"
+    "happy-dom": "^20.14.6",
+    "yaml": "^2.9.1"
   },
   "engines": {
     "node": ">=22.6.0"

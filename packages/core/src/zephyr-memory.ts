@@ -13,7 +13,7 @@ export interface MemoryRegionDtsMeta {
 }
 
 export interface ZephyrMemoryContext {
-  readonly connections?: ReadonlyMap<number, import('./stm32-bus-architecture.ts').RegionHierarchyInfo>;
+  readonly configuredSoc?: string;
   readonly regions: MemoryRegionSpec[];
   readonly soc?: string;
   readonly socSeries?: string;
@@ -333,6 +333,7 @@ export function parseZephyrMemoryContext(dts: string, config = ''): ZephyrMemory
 
   return {
     regions,
+    configuredSoc: kconfigSoc || undefined,
     soc,
     socSeries,
     vendor,

@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+references:
+  - title: DS8626 · 系统框图
+    url: https://www.st.com/resource/en/datasheet/stm32f407ig.pdf#page=20
+  - title: RM0090 · 总线架构
+    url: https://www.st.com/resource/en/reference_manual/rm0090-stm32f4xx-reference-manual-stmicroelectronics.pdf#page=60
+cpu: Cortex-M4
+routes:
+  dbus: { label: D-Bus 直连, parent: cpu, connection: D-Bus }
+  ahb: { label: AHB 矩阵 · S-Bus, parent: cpu, connection: AHB }
+  flash: { label: I-Code / D-Code · ART, parent: cpu, connection: Flash }
+memory:
+  FLASH: { base: 0x08000000, sizeKiB: 1024, via: flash, kind: flash }
+  CCM: { base: 0x10000000, sizeKiB: 64, via: dbus }
+  SRAM1: { base: 0x20000000, sizeKiB: 112, via: ahb }
+  SRAM2: { base: 0x2001C000, sizeKiB: 16, via: ahb }
+  BACKUP SRAM: { base: 0x40024000, sizeKiB: 4, via: ahb }

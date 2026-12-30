@@ -506,7 +506,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       flex-direction: column;
       gap: 8px;
       flex-shrink: 0;
-      max-height: 48vh;
+      max-height: 57vh;
       overflow: auto;
     }
     .header-top {
@@ -546,7 +546,8 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       flex-wrap: wrap;
       font-size: 11.5px;
     }
-    .arch-banner.visible { display: flex; }
+    .arch-banner.visible { display: flex; justify-content: flex-start; }
+    .arch-banner a { color: var(--vscode-textLink-foreground, #3794ff); text-decoration: underline; }
     .arch-cpu {
       display: flex;
       align-items: center;
@@ -664,8 +665,15 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     .mix-data { color: var(--vscode-charts-green, #4ec9b0); font-weight: 600; }
     .bank-map { position: relative; height: 10px; border-radius: 2px; }
     .bank-map span { position: absolute; height: 100%; }
-    .bank-boundary { position: absolute; top: 0; bottom: 0; z-index: 1; border-left: 1px dashed var(--vscode-editor-foreground, #eee); }
-    .bank-map span.divided { box-shadow: inset 1px 0 var(--vscode-editor-background); }
+    .soc-tree { display: grid; gap: 5px; font-size: 12px; }
+    .soc-tree .cpu-chip { justify-self: start; }
+    .soc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-left: 12px; position: relative; }
+    .soc-row::before { content: ''; position: absolute; left: 2px; top: -6px; height: calc(50% + 6px); width: 7px; border: solid var(--vscode-descriptionForeground); border-width: 0 0 1px 1px; }
+    .soc-route { min-width: 148px; color: var(--vscode-descriptionForeground); }
+    .on-path .soc-route { color: var(--vscode-charts-blue, #3794ff); font-weight: 600; }
+    .soc-bank { padding: 5px 8px; background: var(--vscode-editor-background); color: var(--vscode-foreground); font-size: 11.5px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; cursor: pointer; }
+    .soc-bank:hover, .soc-bank[aria-pressed=true] { border-color: var(--vscode-focusBorder); }
+    .soc-bank[aria-pressed=true] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); font-weight: 600; }
     .bank-key:not([hidden]) { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; }
     .bank-map span:hover { outline: 1px solid var(--vscode-focusBorder); z-index: 1; }
     .bank-data { font-family: var(--mambo-mono-font); font-size: 11px; overflow-wrap: anywhere; line-height: 1.65; }
@@ -936,7 +944,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     </div>
     <div id="archBanner" class="arch-banner"></div>
     <div class="region-meta">
-      <span>点击分区查看模块与符号 · 悬停查看来源 · 青色 实体数据 / 紫色 无镜像 / 橙色 初始化副本</span>
+      <span>选择分区查看模块与符号 · 展开链接段核对色块与地址</span>
     </div>
     <div class="hierarchy-tiers" id="regionsGrid"></div>
   </div>
@@ -1221,13 +1229,19 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         }
         els.archBanner.classList.add('visible');
 
-        const chip = document.createElement('span');
-        chip.className = 'cpu-chip';
-        chip.textContent = arch.cpuCore || 'CPU';
-        els.archBanner.appendChild(chip);
         const label = document.createElement('span');
-        label.textContent = [arch.socName, '连接方式来自设备树和 CMSIS · 未测量访问延迟'].filter(Boolean).join('   /   ');
+        label.textContent = [arch.socName, arch.notice || arch.referenceSource].filter(Boolean).join('   /   ');
         els.archBanner.appendChild(label);
+        for (const ref of arch.references || []) {
+          if (!URL.canParse(ref.url) || new URL(ref.url).protocol !== 'https:') continue;
+          const link = document.createElement('a');
+          link.href = ref.url;
+          link.textContent = ref.title;
+          link.title = ref.url;
+          link.target = '_blank';
+          link.rel = 'noopener noreferrer';
+          els.archBanner.appendChild(link);
+        }
       }
 
       function renderScopeButtons() {
@@ -1285,6 +1299,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         const card = document.createElement('div');
         card.className = 'region-card' + (selectedRegionName === r.name ? ' selected' : '');
         card.addEventListener('click', (ev) => {
+          if (r.hierarchy?.via && selectedRegionName === r.name) return;
           if (ev.target && ev.target.closest && ev.target.closest('details, summary, button')) return;
           selectScope(r.kind, r.name);
         });
@@ -1306,10 +1321,10 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           titleWrap.appendChild(addrSpan);
         }
 
-        if (r.hierarchy) {
+        if (r.hierarchy?.via) {
           const path = document.createElement('span');
           path.className = 'bank-domain';
-          path.textContent = connectionLabel(r);
+          path.textContent = [r.hierarchy.domain, r.hierarchy.connection].filter(Boolean).join(' · ');
           titleWrap.appendChild(path);
         }
         card.title = provenance(r);
@@ -1324,7 +1339,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
 
         const track = document.createElement('div');
         const mapped = r.sections?.length && r.totalBytes > 0 && typeof r.baseAddress === 'number';
-        track.className = mapped || r.hierarchy?.banks?.length ? 'progress-track bank-map' : 'progress-track';
+        track.className = mapped ? 'progress-track bank-map' : 'progress-track';
         if (!mapped) {
           const fill = document.createElement('div');
           fill.className = 'progress-fill';
@@ -1345,22 +1360,6 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         meta.appendChild(left);
         meta.appendChild(right);
         card.appendChild(meta);
-
-        const banks = r.hierarchy?.banks;
-        if (banks?.length) {
-          const line = document.createElement('div');
-          line.className = 'mix-line';
-          line.textContent = banks.map(b => b.name + ' ' + hex32(b.base)).join(' · ');
-          line.title = 'CMSIS 已声明的起始地址，可能未列出所有存储块';
-          card.appendChild(line);
-          for (const bank of banks.slice(1)) {
-            const tick = document.createElement('i');
-            tick.className = 'bank-boundary';
-            tick.style.left = ((bank.base - r.baseAddress) / r.totalBytes * 100) + '%';
-            tick.title = bank.name + ' ' + hex32(bank.base);
-            track.appendChild(tick);
-          }
-        }
 
         if (r.breakdown) {
           const b = r.breakdown;
@@ -1383,7 +1382,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           card.appendChild(preview);
         }
 
-        if (r.sections && r.totalBytes > 0) {
+        if (r.sections?.length && r.totalBytes > 0) {
           const at = (s) => (s.countedAsLmaInit ? s.lma : s.vma);
           const data = document.createElement('details');
           data.className = 'bank-data';
@@ -1442,6 +1441,60 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         return card;
       }
 
+      function renderTopology(regions, arch) {
+        const linked = regions.filter(r => r.hierarchy?.via);
+        const selected = regions.find(r => r.name === selectedRegionName)
+          || linked.find(r => r.kind === 'ram' && r.usedBytes)
+          || linked.find(r => r.usedBytes) || linked[0];
+        const tree = document.createElement('div');
+        tree.className = 'soc-tree';
+        const cpu = document.createElement('strong');
+        cpu.className = 'cpu-chip';
+        cpu.textContent = arch.cpuCore;
+        tree.appendChild(cpu);
+        const path = [];
+        for (let key = selected?.hierarchy?.via; key && key !== 'cpu'; key = arch.routes[key].parent) path.unshift(key);
+        function branch(parent, depth) {
+          for (const [id, route] of Object.entries(arch.routes)) {
+            if (route.parent !== parent) continue;
+            const row = document.createElement('div');
+            row.className = 'soc-row' + (path.includes(id) ? ' on-path' : '');
+            row.style.marginLeft = (depth * 18) + 'px';
+            const tag = document.createElement('span');
+            tag.className = 'soc-route';
+            tag.textContent = [route.domain, route.label].filter(Boolean).join(' · ');
+            row.appendChild(tag);
+            const group = regions.filter(r => r.hierarchy?.via === id);
+            for (const r of group) {
+              const button = document.createElement('button');
+              button.className = 'soc-bank';
+              button.setAttribute('aria-pressed', String(r === selected));
+              button.textContent = r.hierarchy.physicalName + ' · ' + fmtBytes(r.totalBytes);
+              button.title = regionLabel(r) + ' · ' + hex32(r.baseAddress) + ' · 已用 ' + fmtBytes(r.usedBytes);
+              button.addEventListener('click', () => {
+                if (selectedRegionName !== r.name) selectScope(r.kind, r.name);
+                const next = tree.isConnected ? button : els.regionsGrid.querySelector('.soc-bank[aria-pressed=true]');
+                next?.focus({ preventScroll: true });
+              });
+              row.appendChild(button);
+            }
+            const start = tree.childElementCount;
+            tree.appendChild(row);
+            branch(id, depth + 1);
+            if (!group.length && tree.childElementCount === start + 1) row.remove();
+          }
+        }
+        branch('cpu', 0);
+        els.regionsGrid.appendChild(tree);
+        if (selected?.hierarchy?.via) {
+          const trace = document.createElement('div');
+          trace.className = 'bank-domain';
+          trace.textContent = [arch.cpuCore, ...path.map(key => arch.routes[key].label), selected.hierarchy.physicalName].join(' → ');
+          els.regionsGrid.appendChild(trace);
+          els.regionsGrid.appendChild(buildRegionCard(selected));
+        }
+      }
+
       function renderRegions() {
         bankObserver.disconnect();
         els.regionsGrid.textContent = '';
@@ -1457,34 +1510,31 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           return;
         }
 
+        const arch = currentState.report.architecture;
+        const mapped = Boolean(arch?.routes && regions.some(r => r.hierarchy?.via));
+        if (mapped) renderTopology(regions, arch);
         const grid = document.createElement('div');
         grid.className = 'bank-grid';
         const empty = document.createElement('div');
         empty.className = 'bank-empty';
         empty.textContent = '无已分配段';
         for (const r of regions) {
+          if (mapped && r.hierarchy?.via) continue;
           if (r.usedBytes) {
             grid.appendChild(buildRegionCard(r));
           } else {
             const pill = document.createElement('span');
             pill.title = provenance(r) + ' · ' + hex32(r.baseAddress);
-            pill.textContent = regionLabel(r) + ' · ' + connectionLabel(r) + ' · ' + fmtBytes(r.totalBytes);
+            pill.textContent = regionLabel(r) + ' · ' + fmtBytes(r.totalBytes);
             empty.appendChild(pill);
           }
         }
-        els.regionsGrid.appendChild(grid);
+        if (grid.children.length) els.regionsGrid.appendChild(grid);
         if (empty.children.length) els.regionsGrid.appendChild(empty);
       }
 
-      function connectionLabel(r) {
-        const h = r.hierarchy;
-        const bus = h?.connection;
-        const path = bus === 'TCM' ? 'CPU → TCM 直连' : bus === 'AXI' || bus === 'AHB' ? bus : '总线未知';
-        return [h?.domain, path].filter(Boolean).join(' · ');
-      }
-
       function provenance(r) {
-        return r.hierarchy?.source ? '依据 · ' + r.hierarchy.source : '上游未提供可确认的访问路径';
+        return r.hierarchy?.source ? '依据 · ' + r.hierarchy.source : 'Zephyr DTS / Kconfig';
       }
 
       function renderTreemap() {
@@ -1849,7 +1899,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         if (currentState.report) {
           const r = currentState.report;
           els.targetBadge.textContent =
-            (r.app || 'app') + ' · ' + (r.boardDisplayName || r.board);
+            (r.app || 'app') + ' · ' + (r.boardDisplayName || r.board || r.architecture?.socName || '—');
           if (selectedRegionName && !(r.regions || []).some((reg) => reg.name === selectedRegionName)) {
             selectedRegionName = '';
           }
