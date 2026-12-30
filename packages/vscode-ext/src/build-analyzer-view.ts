@@ -662,9 +662,11 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     }
     .mix-code { color: var(--vscode-charts-blue, #3794ff); font-weight: 600; }
     .mix-data { color: var(--vscode-charts-green, #4ec9b0); font-weight: 600; }
-    .bank-map { position: relative; overflow: hidden; height: 10px; margin: 6px 0 4px 0; border-radius: 2px; background: var(--vscode-progressBar-background, #888); }
-    .bank-map::before { content: ''; position: absolute; inset: 0; background: var(--vscode-editor-background); opacity: .85; }
-    .bank-map span { position: absolute; height: 100%; min-width: 1px; }
+    .bank-map { position: relative; height: 10px; border-radius: 2px; }
+    .bank-map span { position: absolute; height: 100%; }
+    .bank-boundary { position: absolute; top: 0; bottom: 0; z-index: 1; border-left: 1px dashed var(--vscode-editor-foreground, #eee); }
+    .bank-map span.divided { box-shadow: inset 1px 0 var(--vscode-editor-background); }
+    .bank-key:not([hidden]) { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; }
     .bank-map span:hover { outline: 1px solid var(--vscode-focusBorder); z-index: 1; }
     .bank-data { font-family: var(--mambo-mono-font); font-size: 11px; overflow-wrap: anywhere; line-height: 1.65; }
     .bank-data summary { cursor: pointer; }
@@ -1243,12 +1245,39 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         mkBtn('全部 Flash', !selectedRegionName && treemapMode === 'flash', () => selectScope('flash', ''));
         mkBtn('全部 RAM', !selectedRegionName && treemapMode === 'ram', () => selectScope('ram', ''));
         for (const r of regions) {
-          mkBtn(r.name, selectedRegionName === r.name, () => selectScope(r.kind, r.name));
+          mkBtn(regionLabel(r), selectedRegionName === r.name, () => selectScope(r.kind, r.name));
         }
 
         els.treemapTitle.textContent = selectedRegionName
           ? '存储区模块体积分布 · ' + selectedRegionName + ' (Squarified Treemap)'
           : '模块体积分布 (Squarified Treemap)';
+      }
+
+      // Use rendered distance, not section index. A few bytes between large
+      // sections can disappear entirely at the current zoom level.
+      const bankColors = ['#51c9ba', '#f5aa54', '#a58bfa', '#ed789b', '#62b6ff', '#b6d875', '#ee945f', '#70d6f1'];
+      const bankObserver = new ResizeObserver(entries => {
+        for (const { target, contentRect } of entries) {
+          const lastEnd = bankColors.map(() => -Infinity);
+          for (const bar of target.children) {
+            if (!bar.sectionKey) continue;
+            const start = Math.round(bar.startRatio * contentRect.width);
+            const end = Math.round(bar.endRatio * contentRect.width);
+            const key = bar.sectionKey;
+            bar.hidden = key.hidden = start >= end;
+            if (bar.hidden) continue;
+            // Maximize the pixel gap before reusing a color.
+            const index = lastEnd.indexOf(Math.min(...lastEnd));
+            lastEnd[index] = end;
+            bar.style.background = key.style.background = bankColors[index];
+            bar.classList.toggle('divided', end - start >= 4 && start > 0);
+          }
+        }
+      });
+
+      function regionLabel(r) {
+        const physical = r.hierarchy?.physicalName;
+        return physical && physical !== r.name ? physical + '（链接区 ' + r.name + '）' : r.name;
       }
 
       function buildRegionCard(r) {
@@ -1267,7 +1296,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         titleWrap.className = 'region-title-wrap';
         const name = document.createElement('span');
         name.className = 'region-name';
-        name.textContent = r.name;
+        name.textContent = regionLabel(r);
         titleWrap.appendChild(name);
 
         if (typeof r.baseAddress === 'number') {
@@ -1294,12 +1323,15 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         card.appendChild(head);
 
         const track = document.createElement('div');
-        track.className = 'progress-track';
-        const fill = document.createElement('div');
-        fill.className = 'progress-fill';
-        fill.style.width = pct.toFixed(1) + '%';
-        fill.style.background = regionBarColor(pct, r.kind);
-        track.appendChild(fill);
+        const mapped = r.sections?.length && r.totalBytes > 0 && typeof r.baseAddress === 'number';
+        track.className = mapped || r.hierarchy?.banks?.length ? 'progress-track bank-map' : 'progress-track';
+        if (!mapped) {
+          const fill = document.createElement('div');
+          fill.className = 'progress-fill';
+          fill.style.width = pct.toFixed(1) + '%';
+          fill.style.background = regionBarColor(pct, r.kind);
+          track.appendChild(fill);
+        }
         card.appendChild(track);
 
         const meta = document.createElement('div');
@@ -1309,9 +1341,26 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         const right = document.createElement('span');
         right.style.fontWeight = '600';
         right.textContent = pct.toFixed(1) + '%';
+        if (pct >= 80) right.style.color = regionBarColor(pct, r.kind);
         meta.appendChild(left);
         meta.appendChild(right);
         card.appendChild(meta);
+
+        const banks = r.hierarchy?.banks;
+        if (banks?.length) {
+          const line = document.createElement('div');
+          line.className = 'mix-line';
+          line.textContent = banks.map(b => b.name + ' ' + hex32(b.base)).join(' · ');
+          line.title = 'CMSIS 已声明的起始地址，可能未列出所有存储块';
+          card.appendChild(line);
+          for (const bank of banks.slice(1)) {
+            const tick = document.createElement('i');
+            tick.className = 'bank-boundary';
+            tick.style.left = ((bank.base - r.baseAddress) / r.totalBytes * 100) + '%';
+            tick.title = bank.name + ' ' + hex32(bank.base);
+            track.appendChild(tick);
+          }
+        }
 
         if (r.breakdown) {
           const b = r.breakdown;
@@ -1336,8 +1385,6 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
 
         if (r.sections && r.totalBytes > 0) {
           const at = (s) => (s.countedAsLmaInit ? s.lma : s.vma);
-          const map = document.createElement('div');
-          map.className = 'bank-map';
           const data = document.createElement('details');
           data.className = 'bank-data';
           const label = document.createElement('summary');
@@ -1364,15 +1411,21 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
               ' · ' +
               hex32(at(s)) +
               (copy ? ' → ' + hex32(s.vma) : s.isNoBits ? ' · 无镜像数据' : '');
-            const bar = document.createElement('span');
-            bar.style.left = (((at(s) - (r.baseAddress || 0)) / r.totalBytes) * 100) + '%';
-            bar.style.width = ((s.size / r.totalBytes) * 100) + '%';
-            bar.style.background = copy ? '#e9ae54' : s.isNoBits ? '#aa8bee' : '#48bfae';
-            bar.title = text;
-            map.appendChild(bar);
             const row = document.createElement(s.largestSymbols?.length ? 'details' : 'div');
             const title = document.createElement(s.largestSymbols?.length ? 'summary' : 'div');
             title.textContent = text;
+            if (mapped) {
+              const bar = document.createElement('span');
+              bar.startRatio = (at(s) - r.baseAddress) / r.totalBytes;
+              bar.endRatio = bar.startRatio + s.size / r.totalBytes;
+              bar.style.left = (bar.startRatio * 100) + '%';
+              bar.style.width = (s.size / r.totalBytes * 100) + '%';
+              bar.title = text;
+              bar.sectionKey = document.createElement('i');
+              bar.sectionKey.className = 'bank-key';
+              title.prepend(bar.sectionKey);
+              track.appendChild(bar);
+            }
             row.appendChild(title);
             for (const sym of s.largestSymbols || []) {
               const line = document.createElement('small');
@@ -1383,13 +1436,14 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
             }
             data.appendChild(row);
           }
-          card.appendChild(map);
+          if (mapped) bankObserver.observe(track);
           card.appendChild(data);
         }
         return card;
       }
 
       function renderRegions() {
+        bankObserver.disconnect();
         els.regionsGrid.textContent = '';
         const regions = currentState && currentState.report ? currentState.report.regions || [] : [];
         if (regions.length === 0) {
@@ -1414,7 +1468,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           } else {
             const pill = document.createElement('span');
             pill.title = provenance(r) + ' · ' + hex32(r.baseAddress);
-            pill.textContent = r.name + ' · ' + connectionLabel(r) + ' · ' + fmtBytes(r.totalBytes);
+            pill.textContent = regionLabel(r) + ' · ' + connectionLabel(r) + ' · ' + fmtBytes(r.totalBytes);
             empty.appendChild(pill);
           }
         }

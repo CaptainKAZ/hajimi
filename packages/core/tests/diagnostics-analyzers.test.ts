@@ -1413,6 +1413,19 @@ test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
 
   const f4Ccm = f4Report.regions.find((r) => r.name === 'CCM')!;
   assert.equal(f4Ccm.hierarchy.connection, 'unknown');
+  const linked = parseZephyrMemoryContext(f4Dts.replace('"CCM"', '"DTCM"'), f4Cfg);
+  const ccm = linked.regions.find(r => r.name === 'DTCM')!;
+  assert.equal(resolveRegionHierarchy(ccm).physicalName, 'CCM');
+  const ram = linked.regions.find(r => r.name === 'sram0')!;
+  const connections = cmsisMemoryConnections([
+    '#define SRAM1_BASE 0x20000000UL /* bank */',
+    '#define SRAM2_BASE 0x2001C000UL',
+    '#define SRAM3_BASE 0x20020000UL',
+  ].join('\n'));
+  assert.deepEqual(resolveRegionHierarchy(ram, { ...linked, connections }).banks, [
+    { name: 'SRAM1', base: ram.base },
+    { name: 'SRAM2', base: ram.base + 112 * 1024 },
+  ]);
   assert.deepEqual(f4Ccm.diagnostics, []);
   assert.equal(f4Ccm.breakdown.functionCount, 1);
 
