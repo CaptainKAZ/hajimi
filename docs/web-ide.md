@@ -506,9 +506,9 @@ void control_loop_step(float iq_ref, int32_t err_cnt)
    - **核心用法**：内置 `robomaster_board_c` / `robomaster_board_a` / `dm_mc02` 官方地址段快捷预设与 ELF 符号定位，强制 4 字节对齐读取（单页上限 `4096 B` 防阻塞探针），以 `16 B/行 + ASCII` 展示并高亮刷新前后的逐字节 Diff；点击任意字节即时解码 `u8`/`i8`/`u16`/`i16`/`u32`/`i32`/`f32`/`hex`/`bin`/`ascii`。
    - **安全边界**：默认仅允许写入合法 SRAM 区间；即便显式放开外设写权限，底层仍**硬拒绝写入 Flash 主程序区（`0x08000000`）、STM32F4/H7 Option Bytes 及 `FLASH_OPTCR` 控制区（杜绝误写 RDP Level 2 导致芯片永久锁死）以及 `GPIOA` SWD 引脚区（PA13 SWDIO / PA14 SWCLK，防止切断 ST-Link 连接）**。
 
-3. **Build Analyzer（构建存储层级、总线/DMA 拓扑与栈风险分析器）**
+3. **Build Analyzer（存储布局与栈风险分析器）**
    - **入口**：侧边栏折叠区 **「静态分析与配置（不占探针）」** → **`Build Analyzer`** 或终端执行 **`west analyze`**。
-   - **核心用法**：零外部依赖纯静态解析当前构建产物 `zephyr.dts`、`.config`、`zephyr.elf`、`zephyr.map`（兼容 LLD 与 GNU ld 格式）及 `.su` 静态栈帧文件，绝不写死单一开发板，动态实例化 **L0（紧耦合 0-Wait）→ L1（主高速总线）→ L2（跨桥外设/低功耗/备份域）→ L3（外部存储）** 静态存储层级图；基于 ST 官方参考手册（`RM0090`/`RM0468`/`RM0433`/`RM0440`/`RM0481`/`RM0456` 等）BusMatrix 架构模型与通用 Zephyr DTS/Kconfig 回退机制，直观展示每个存储区距离 CPU 远近、主频/总线时钟与 Cache/ART 行为、所挂总线及 **仅 D-Bus 专属耦合标识**（如区分 STM32F4 仅挂 CPU D-Bus、不可取指且不可 DMA 的 `CCM` 与 STM32G4 接入 AHB BusMatrix 支持取指及 DMA 的 `CCM`）、**DMA 主控可达性**（不可 DMA / 仅 MDMA·BDMA·LPDMA 受限可达 / 通用 DMA 可达）以及静态风险告警（非可执行区误放代码、`*dma*` 缓冲区落入不可达存储区或 D-Cache 未按行对齐）。
+   - 从本次构建的设备树与 Kconfig 读取分区。TCM 依据设备树兼容标识，AXI、AHB 和域依据已挂载 SDK 中与 CONFIG_SOC 匹配的 CMSIS 头文件基址宏。悬停查看来源。缺失或冲突的总线信息显示为未知。分组不表示实测速度、DMA 可达性或运行时 MPU 权限。
    - **区域级函数/数据钻取**：每张存储区卡片直接拆解展示区内**代码 (`code`)、只读常量 (`.rodata`)、已初始化数据 (`.data`)、零初始化 (`.bss`)、`.noinit` 与 Flash `LMA` 初值镜像**字节占比及函数/变量个数；点击任意存储区卡片（或作用域筛选器）即可联动下钻查看**该存储区专属的 Squarified Treemap 模块分布**与符号明细表，支持按 **`全部 | 函数 | 数据`** 一键筛选并点击直跳源码精确行号。
 
 4. **Pinout & DTS（板卡引脚复用与 DeviceTree 检视器）**

@@ -11,6 +11,7 @@ import {
   parseStackUsageFiles,
 } from '../src/build-analyzer.ts';
 import {
+  cmsisMemoryConnections,
   resolveArchitectureOverview,
   resolveRegionHierarchy,
 } from '../src/stm32-bus-architecture.ts';
@@ -1331,8 +1332,8 @@ test('14. kconfig-dts-browser: Pyodide 缺失上游文件时安全降级为增�
   assert.match(dtH, /#define DT_N_NODELABEL_custom_imu_P_label "BMI088_CUSTOM"/);
 });
 
-test('23. STM32 静态存储层级、D-Bus 专属 CCM 辨析、区域内容拆解与静态风险诊断', () => {
-  // 1) STM32F407 (RM0090): st,stm32-ccm 识别 + D-Bus-only + 非可执行 + 不可 DMA
+test('23. Zephyr 分区内容与有依据的 CMSIS 总线分类', () => {
+  // Memory capacity alone does not establish connectivity.
   const f4Dts = `
 /dts-v1/;
 / {
@@ -1401,7 +1402,7 @@ test('23. STM32 静态存储层级、D-Bus 专属 CCM 辨析、区域内容拆�
     memoryContext: f4Ctx,
   });
   assert.ok(f4Report.architecture);
-  assert.match(f4Report.architecture.referenceSource, /RM0090/);
+  assert.match(f4Report.architecture.referenceSource, /Zephyr DTS/);
 
   const f4Flash = f4Report.regions.find((r) => r.name === 'FLASH')!;
   assert.equal(f4Flash.breakdown.codeBytes, 0x400);
@@ -1411,28 +1412,10 @@ test('23. STM32 静态存储层级、D-Bus 专属 CCM 辨析、区域内容拆�
   assert.equal(f4Flash.breakdown.objectCount, 1);
 
   const f4Ccm = f4Report.regions.find((r) => r.name === 'CCM')!;
-  assert.equal(f4Ccm.hierarchy.tier, 0);
-  assert.equal(f4Ccm.hierarchy.dBusOnly, true);
-  assert.equal(f4Ccm.hierarchy.executable, false);
-  assert.equal(f4Ccm.hierarchy.dmaReachability, 'none');
-  assert.equal(f4Ccm.hierarchy.generalPeripheralDmaAccessible, false);
-  assert.ok(f4Ccm.diagnostics.some((d) => /取指|可执行|IACCVIOL|D-Bus/i.test(d)), `Expected non-exec diagnostic in: ${JSON.stringify(f4Ccm.diagnostics)}`);
-  assert.ok(f4Ccm.diagnostics.some((d) => /DMA/i.test(d)), `Expected DMA diagnostic in: ${JSON.stringify(f4Ccm.diagnostics)}`);
+  assert.equal(f4Ccm.hierarchy.connection, 'unknown');
+  assert.deepEqual(f4Ccm.diagnostics, []);
+  assert.equal(f4Ccm.breakdown.functionCount, 1);
 
-  // 2) STM32G474 (RM0440): 同样在 0x10000000 的 CCM SRAM 却是 I/D-Code + S-Bus AHB 全连通 (RWX + DMA)
-  const g4Ctx = parseZephyrMemoryContext(
-    f4Dts.replace('"st,stm32f407Xg", "st,stm32f407", "st,stm32f4"', '"st,stm32g474Xe", "st,stm32g4"'),
-    'CONFIG_SOC="stm32g474xe"\nCONFIG_SOC_SERIES="stm32g4x"\n'
-  )!;
-  const g4CcmSpec = g4Ctx.regions.find((r) => r.name === 'CCM')!;
-  const g4CcmHierarchy = resolveRegionHierarchy(g4CcmSpec, g4Ctx);
-  assert.equal(g4CcmHierarchy.tier, 0);
-  assert.equal(g4CcmHierarchy.dBusOnly, false);
-  assert.equal(g4CcmHierarchy.executable, true);
-  assert.equal(g4CcmHierarchy.dmaReachability, 'full');
-  assert.equal(g4CcmHierarchy.generalPeripheralDmaAccessible, true);
-
-  // 3) STM32H723 (RM0468): L0 ITCM/DTCM (MDMA only) -> L1 AXI_SRAM -> L2 D2 NOCACHE & D3 BDMA
   const h7Dts = `
 /dts-v1/;
 / {
@@ -1514,28 +1497,28 @@ test('23. STM32 静态存储层级、D-Bus 专属 CCM 辨析、区域内容拆�
     elfBytes: h7Elf,
     dataCacheLineBytes: 32,
     customRegions: h7Ctx.regions,
-    memoryContext: h7Ctx,
+    memoryContext: { ...h7Ctx, connections: cmsisMemoryConnections([
+      '#define D1_DTCMRAM_BASE (0x20000000UL)',
+      '#define D1_AXISRAM1_BASE (0x24000000UL) /* deliberately misleading AHB */',
+      '#define D2_AHBSRAM3_BASE (0x30004000UL)',
+      '#define D3_SRAM_BASE (0x38000000UL) /* over AXI->AHB */',
+      '/* #define D1_AXISRAM_BASE (0x38000000UL) */',
+    ].join('\n')) },
   });
   const h7Dtcm = h7Report.regions.find((r) => r.name === 'DTCM')!;
   const h7Axi = h7Report.regions.find((r) => r.base === 0x24000000)!;
   const h7Nocache = h7Report.regions.find((r) => r.name === 'SRAM3_NOCACHE')!;
   const h7Sram4 = h7Report.regions.find((r) => r.name === 'SRAM4')!;
 
-  assert.equal(h7Dtcm.hierarchy.tier, 0);
-  assert.equal(h7Dtcm.hierarchy.dmaReachability, 'restricted');
-  assert.equal(h7Dtcm.hierarchy.generalPeripheralDmaAccessible, false);
-  assert.ok(h7Dtcm.diagnostics.some((d) => /DMA/i.test(d)));
-  assert.equal(h7Axi.hierarchy.tier, 1);
-  assert.equal(h7Axi.hierarchy.dmaReachability, 'full');
-  assert.equal(h7Nocache.hierarchy.tier, 2);
-  assert.equal(h7Nocache.hierarchy.cachePolicy, 'nocache-mpu');
-  assert.equal(h7Nocache.sections[0]?.dmaCandidates, undefined);
-  assert.equal(h7Sram4.hierarchy.tier, 2);
-  assert.equal(h7Sram4.hierarchy.dmaReachability, 'full');
-  assert.ok(h7Sram4.hierarchy.dmaControllers.includes('BDMA'));
-  assert.equal(h7Axi.hierarchy.dmaControllers.includes('BDMA'), false);
+  assert.equal(h7Dtcm.hierarchy.connection, 'TCM');
+  assert.equal(h7Axi.hierarchy.connection, 'AXI');
+  assert.equal(h7Nocache.hierarchy.connection, 'AHB');
+  assert.equal(h7Sram4.hierarchy.domain, 'D3');
+  assert.equal(h7Sram4.hierarchy.connection, 'unknown');
+  assert.equal(resolveRegionHierarchy(h7Axi).connection, 'unknown');
+  const ambiguous = cmsisMemoryConnections('#define D2_AHBSRAM_BASE 0x5000UL\n#define D3_SRAM_BASE 0x5000UL');
+  assert.equal(ambiguous.has(0x5000), false);
 
-  // 4) 非 STM32 通用芯片静态回退（不硬编码芯片型号）
   const genericCtx = parseZephyrMemoryContext(
     `/dts-v1/;
 / {
@@ -1548,7 +1531,7 @@ test('23. STM32 静态存储层级、D-Bus 专属 CCM 辨析、区域内容拆�
   )!;
   const genericOverview = resolveArchitectureOverview(genericCtx);
   assert.match(genericOverview.referenceSource, /Zephyr DTS/i);
-  assert.equal(genericOverview.cpuClockHz, 64_000_000);
+  assert.equal(genericCtx.cpuClockHz, 64_000_000);
   const genericRam = resolveRegionHierarchy(genericCtx.regions[1], genericCtx);
-  assert.equal(genericRam.tier, 1);
+  assert.equal(genericRam.connection, 'unknown');
 });

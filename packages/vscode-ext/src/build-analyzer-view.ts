@@ -24,7 +24,6 @@ export interface MemoryRegionUsage {
   hierarchy?: RegionHierarchyInfo;
   breakdown?: MemoryRegionContentBreakdown;
   moduleBreakdown?: RegionModuleBreakdownItem[];
-  diagnostics?: string[];
 }
 
 export interface BuildModuleUsage {
@@ -265,7 +264,7 @@ export function normalizeStackRisk(item: BuildStackRiskItem): {
 
 /**
  * VS Code Editor Tab：`HAJIMI: Build Memory & Stack Analyzer` (`hajimi.buildAnalyzer`)
- * 提供静态存储层级与总线/DMA 拓扑视图、分区函数/数据构成拆解、交互式 Squarified Treemap、Top 符号表与栈风险分析表。
+ * 提供存储区与已知总线连接视图、分区函数/数据构成拆解、交互式 Squarified Treemap、Top 符号表与栈风险分析表。
  */
 export class MamboBuildAnalyzerPanel implements vscode.Disposable {
   static readonly viewType = 'hajimi.buildAnalyzer';
@@ -333,13 +332,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       if (next) {
         this.report = next;
         const highRiskCount = next.stacks.filter((s) => normalizeStackRisk(s).highRisk).length;
-        const archDiagCount = next.regions.reduce((acc, r) => acc + (r.diagnostics?.length ?? 0), 0);
-        if (archDiagCount > 0) {
-          this.notice = {
-            level: 'warn',
-            text: `分析完成：发现 ${archDiagCount} 项存储总线/DMA 拓扑风险${highRiskCount > 0 ? `，${highRiskCount} 项高风险栈` : ''}`,
-          };
-        } else if (highRiskCount > 0) {
+        if (highRiskCount > 0) {
           this.notice = { level: 'warn', text: `分析完成：发现 ${highRiskCount} 项高风险栈（≥80% 水位/静态深）` };
         } else {
           this.notice = { level: 'ok', text: `分析完成：${next.app} (${next.board}) · ${next.symbols.length} 个符号` };
@@ -573,50 +566,15 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       color: var(--vscode-descriptionForeground, var(--vscode-foreground));
       font-size: 11px;
     }
-    .hierarchy-tiers {
-      display: flex;
-      flex-direction: column;
+    .hierarchy-tiers { display: grid; gap: 8px; }
+    .bank-grid {
+      display: grid;
       gap: 8px;
-    }
-    .tier-row {
-      display: grid;
-      grid-template-columns: 168px minmax(0, 1fr);
-      gap: 10px;
-      align-items: stretch;
-    }
-    @media (max-width: 720px) {
-      .tier-row { grid-template-columns: 1fr; }
-    }
-    .tier-rail {
-      position: relative;
-      padding: 7px 9px;
-      border-radius: 5px;
-      border-left: 3px solid var(--vscode-charts-blue, #3794ff);
-      background: rgba(128, 128, 128, 0.08);
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 3px;
-    }
-    .tier-rail.t0 { border-left-color: #14b8a6; background: rgba(20, 184, 166, 0.1); }
-    .tier-rail.t1 { border-left-color: #3794ff; background: rgba(55, 148, 255, 0.09); }
-    .tier-rail.t2 { border-left-color: #d97706; background: rgba(217, 119, 6, 0.09); }
-    .tier-rail.t3 { border-left-color: #8a63d2; background: rgba(138, 99, 210, 0.09); }
-    .tier-title {
-      font-weight: 700;
-      font-size: 11.5px;
-    }
-    .tier-sub {
-      font-size: 10.5px;
-      color: var(--vscode-descriptionForeground, var(--vscode-foreground));
-      line-height: 1.35;
-    }
-    .regions-grid {
       align-items: start;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(255px, 1fr));
-      gap: 9px;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     }
+    .bank-empty { display: flex; gap: 6px; flex-wrap: wrap; align-items: baseline; font-size: 11px; }
+    .bank-empty span { border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 3px 6px; }
     .region-card {
       padding: 8px 10px;
       border-radius: 5px;
@@ -651,50 +609,9 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       font-size: 12px;
       letter-spacing: 0.02em;
     }
-    .perm-tag {
-      padding: 0 5px;
-      border-radius: 3px;
-      font-size: 10px;
-      font-weight: 600;
-      font-family: var(--mambo-mono-font);
-      background: rgba(128, 128, 128, 0.18);
-    }
-    .perm-tag.dbus-only {
-      background: rgba(217, 119, 6, 0.22);
-      color: var(--vscode-editorWarning-foreground, #cca700);
-    }
-    .topo-tags {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 4px;
-      margin-bottom: 6px;
-    }
-    .topo-chip {
-      padding: 1px 6px;
-      border-radius: 4px;
-      font-size: 10.5px;
-      line-height: 1.4;
-      background: rgba(128, 128, 128, 0.13);
-      color: var(--vscode-foreground);
-    }
-    .topo-chip.bus-dbus {
-      background: rgba(217, 119, 6, 0.2);
-      color: var(--vscode-editorWarning-foreground, #e2a03f);
-      font-weight: 600;
-    }
-    .topo-chip.dma-full {
-      background: rgba(56, 161, 105, 0.18);
-      color: var(--vscode-charts-green, #4ec9b0);
-    }
-    .topo-chip.dma-restricted {
-      background: rgba(217, 119, 6, 0.18);
-      color: var(--vscode-editorWarning-foreground, #cca700);
-    }
-    .topo-chip.dma-none {
-      background: rgba(241, 76, 76, 0.18);
-      color: var(--vscode-errorForeground, #f14c4c);
-      font-weight: 600;
-    }
+    .bank-objects { color: var(--vscode-descriptionForeground); font: 11px var(--mambo-mono-font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 5px; }
+    .bank-domain { font: 11px var(--mambo-mono-font); color: var(--vscode-charts-blue, #3794ff); }
+    .region-card { min-width: 0; }
     .delta-pill {
       padding: 1px 6px;
       border-radius: 9px;
@@ -745,16 +662,6 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     }
     .mix-code { color: var(--vscode-charts-blue, #3794ff); font-weight: 600; }
     .mix-data { color: var(--vscode-charts-green, #4ec9b0); font-weight: 600; }
-    .diag-box {
-      margin-top: 5px;
-      padding: 4px 6px;
-      border-radius: 4px;
-      font-size: 10.5px;
-      line-height: 1.4;
-      background: rgba(241, 76, 76, 0.15);
-      border: 1px solid rgba(241, 76, 76, 0.4);
-      color: var(--vscode-errorForeground, #f14c4c);
-    }
     .bank-map { position: relative; overflow: hidden; height: 10px; margin: 6px 0 4px 0; border-radius: 2px; background: var(--vscode-progressBar-background, #888); }
     .bank-map::before { content: ''; position: absolute; inset: 0; background: var(--vscode-editor-background); opacity: .85; }
     .bank-map span { position: absolute; height: 100%; min-width: 1px; }
@@ -1018,7 +925,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
   <div class="header">
     <div class="header-top">
       <div class="title-group">
-        <span class="title-text">静态存储层级拓扑、体积与栈风险分析</span>
+        <span class="title-text">存储布局与栈风险</span>
         <span class="badge" id="targetBadge">等待分析</span>
       </div>
       <div>
@@ -1027,7 +934,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     </div>
     <div id="archBanner" class="arch-banner"></div>
     <div class="region-meta">
-      <span>由上至下按离 CPU 由近到远分层 · 点击任意存储区卡片可下钻查看其内部模块、函数与数据 · 青色 实体数据 / 紫色 无镜像 / 橙色 初始化副本</span>
+      <span>点击分区查看模块与符号 · 悬停查看来源 · 青色 实体数据 / 紫色 无镜像 / 橙色 初始化副本</span>
     </div>
     <div class="hierarchy-tiers" id="regionsGrid"></div>
   </div>
@@ -1168,12 +1075,6 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         if (abs >= 1048576) return sign + (abs / 1048576).toFixed(2) + ' MB';
         if (abs >= 1024) return sign + (abs / 1024).toFixed(1) + ' KB';
         return sign + Math.round(abs) + ' B';
-      }
-
-      function fmtMhz(hz) {
-        if (!hz || !Number.isFinite(hz) || hz <= 0) return '';
-        const m = hz / 1000000;
-        return Number.isInteger(m) ? m + ' MHz' : m.toFixed(1) + ' MHz';
       }
 
       function fmtDelta(d) {
@@ -1318,43 +1219,13 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         }
         els.archBanner.classList.add('visible');
 
-        const left = document.createElement('div');
-        left.className = 'arch-cpu';
-
         const chip = document.createElement('span');
         chip.className = 'cpu-chip';
-        const cpuFreq = fmtMhz(arch.cpuClockHz);
-        const busFreq = fmtMhz(arch.busClockHz);
-        chip.textContent =
-          'CPU · ' +
-          (arch.socName ? arch.socName + ' · ' : '') +
-          arch.cpuCore +
-          (cpuFreq ? ' @ ' + cpuFreq : '');
-        left.appendChild(chip);
-
-        const ports = document.createElement('span');
-        ports.className = 'arch-meta';
-        ports.textContent =
-          '内核端口: ' +
-          (arch.corePorts || []).join(' / ') +
-          (busFreq && busFreq !== cpuFreq ? ' · 主总线 ' + busFreq : '') +
-          ' · ' +
-          arch.cacheSummary;
-        left.appendChild(ports);
-
-        if (arch.dmaTopologySummary) {
-          const dmaInfo = document.createElement('span');
-          dmaInfo.className = 'arch-meta';
-          dmaInfo.textContent = 'DMA 域: ' + arch.dmaTopologySummary;
-          left.appendChild(dmaInfo);
-        }
-
-        const right = document.createElement('span');
-        right.className = 'badge';
-        right.textContent = arch.referenceSource;
-
-        els.archBanner.appendChild(left);
-        els.archBanner.appendChild(right);
+        chip.textContent = arch.cpuCore || 'CPU';
+        els.archBanner.appendChild(chip);
+        const label = document.createElement('span');
+        label.textContent = [arch.socName, '连接方式来自设备树和 CMSIS · 未测量访问延迟'].filter(Boolean).join('   /   ');
+        els.archBanner.appendChild(label);
       }
 
       function renderScopeButtons() {
@@ -1407,45 +1278,20 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         }
 
         if (r.hierarchy) {
-          const perm = document.createElement('span');
-          perm.className = 'perm-tag' + (r.hierarchy.dBusOnly ? ' dbus-only' : '');
-          perm.textContent = r.hierarchy.dBusOnly ? 'RW · 仅数据(禁取指)' : r.hierarchy.accessPerm;
-          titleWrap.appendChild(perm);
+          const path = document.createElement('span');
+          path.className = 'bank-domain';
+          path.textContent = connectionLabel(r);
+          titleWrap.appendChild(path);
         }
+        card.title = provenance(r);
 
         const delta = document.createElement('span');
         const dVal = r.deltaBytes || 0;
         delta.className = 'delta-pill ' + (dVal > 0 ? 'inc' : dVal < 0 ? 'dec' : 'flat');
         delta.textContent = fmtDelta(dVal);
         head.appendChild(titleWrap);
-        head.appendChild(delta);
+        if (dVal) head.appendChild(delta);
         card.appendChild(head);
-
-        if (r.hierarchy) {
-          const h = r.hierarchy;
-          if (h.note) card.title = h.note;
-          const tags = document.createElement('div');
-          tags.className = 'topo-tags';
-
-          const busChip = document.createElement('span');
-          busChip.className = 'topo-chip' + (h.dBusOnly ? ' bus-dbus' : '');
-          busChip.textContent = h.dBusOnly
-            ? '总线: 仅 CPU D-Bus 直连 (不入矩阵)'
-            : '总线: ' + h.corePort + ' → ' + h.busName;
-          tags.appendChild(busChip);
-
-          const speedChip = document.createElement('span');
-          speedChip.className = 'topo-chip';
-          speedChip.textContent = '速度: ' + h.speedSummary + ' · ' + h.cacheLabel;
-          tags.appendChild(speedChip);
-
-          const dmaChip = document.createElement('span');
-          dmaChip.className = 'topo-chip dma-' + h.dmaReachability;
-          dmaChip.textContent = 'DMA: ' + h.dmaLabel;
-          tags.appendChild(dmaChip);
-
-          card.appendChild(tags);
-        }
 
         const track = document.createElement('div');
         track.className = 'progress-track';
@@ -1469,42 +1315,23 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
 
         if (r.breakdown) {
           const b = r.breakdown;
+          const parts = [['代码', b.codeBytes], ['常量', b.rodataBytes], ['已初始化', b.dataBytes],
+            ['清零', b.bssBytes], ['保留', b.noinitBytes], ['初值副本', b.lmaInitBytes], ['其他', b.otherBytes]]
+            .filter(p => p[1]).sort((a, b) => b[1] - a[1]);
           const mix = document.createElement('div');
           mix.className = 'mix-line';
-
-          const codeSpan = document.createElement('span');
-          codeSpan.className = 'mix-code';
-          codeSpan.textContent = '函数 ' + b.functionCount + ' (' + fmtBytes(b.codeBytes) + ')';
-          mix.appendChild(codeSpan);
-
-          const dataParts = [];
-          if (b.rodataBytes > 0) dataParts.push('常量 ' + fmtBytes(b.rodataBytes));
-          if (b.dataBytes > 0) dataParts.push('.data ' + fmtBytes(b.dataBytes));
-          if (b.bssBytes > 0) dataParts.push('.bss ' + fmtBytes(b.bssBytes));
-          if (b.noinitBytes > 0) dataParts.push('.noinit ' + fmtBytes(b.noinitBytes));
-          if (b.lmaInitBytes > 0) dataParts.push('初值副本 ' + fmtBytes(b.lmaInitBytes));
-
-          const dataSpan = document.createElement('span');
-          dataSpan.className = 'mix-data';
-          const totalData = b.rodataBytes + b.dataBytes + b.bssBytes + b.noinitBytes + b.lmaInitBytes + b.otherBytes;
-          dataSpan.textContent =
-            '数据 ' +
-            b.objectCount +
-            ' (' +
-            fmtBytes(totalData) +
-            (dataParts.length ? ': ' + dataParts.join(' / ') : '') +
-            ')';
-          mix.appendChild(dataSpan);
+          const sizes = parts.map(p => p[0] + ' ' + fmtBytes(p[1]));
+          mix.textContent = sizes.slice(0, 3).join(' · ');
+          mix.title = sizes.join(' / ');
           card.appendChild(mix);
         }
-
-        if (r.diagnostics && r.diagnostics.length > 0) {
-          for (const d of r.diagnostics) {
-            const box = document.createElement('div');
-            box.className = 'diag-box';
-            box.textContent = '⚠ ' + d;
-            card.appendChild(box);
-          }
+        const biggest = (r.sections || []).flatMap(s => s.largestSymbols || []).sort((a,b) => b.size - a.size);
+        if (biggest.length) {
+          const preview = document.createElement('div');
+          preview.className = 'bank-objects';
+          preview.textContent = biggest[0].name + ' · ' + fmtBytes(biggest[0].size);
+          preview.title = biggest.slice(0, 5).map(s => s.name + ' · ' + fmtBytes(s.size)).join(' / ');
+          card.appendChild(preview);
         }
 
         if (r.sections && r.totalBytes > 0) {
@@ -1520,7 +1347,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           if (candidates.length) {
             label.textContent += ' · ⚠ D-Cache 行对齐线索 ' + candidates.length;
             const hint = document.createElement('small');
-            hint.textContent = '以下名称含 DMA 的对象位于可缓存区且未覆盖整条 D-Cache 行，请核对相邻变量或配置 MPU NOCACHE：';
+            hint.textContent = '以下名称含 DMA 的对象未按缓存行对齐。请核实实际用途和 MPU 策略。';
             data.appendChild(hint);
             for (const candidate of candidates) {
               const entry = document.createElement('small');
@@ -1576,50 +1403,34 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           return;
         }
 
-        const hasHierarchy = regions.some((r) => Boolean(r.hierarchy));
-        if (!hasHierarchy) {
-          const grid = document.createElement('div');
-          grid.className = 'regions-grid';
-          for (const r of regions) grid.appendChild(buildRegionCard(r));
-          els.regionsGrid.appendChild(grid);
-          return;
-        }
-
-        const tierDescriptions = {
-          0: { title: 'L0 核内 / 核心直连', sub: '离 CPU 最近 · 0-Wait 同核频 · 绕过主缓存' },
-          1: { title: 'L1 主高速系统总线', sub: '主 AXI / AHB 总线矩阵 · 经 Cache 或 ART 加速' },
-          2: { title: 'L2 跨桥 / 低功耗域', sub: '经总线桥多 1 跳 · 外设 DMA 同域或 VBAT 备份域' },
-          3: { title: 'L3 片外扩展存储', sub: '离 CPU 最远 · FMC / QSPI / OSPI 外部接口' },
-        };
-
-        for (const tier of [0, 1, 2, 3]) {
-          const group = regions.filter((r) => (r.hierarchy ? r.hierarchy.tier : 1) === tier);
-          if (group.length === 0) continue;
-
-          const row = document.createElement('div');
-          row.className = 'tier-row';
-
-          const rail = document.createElement('div');
-          rail.className = 'tier-rail t' + tier;
-          const tTitle = document.createElement('div');
-          tTitle.className = 'tier-title';
-          tTitle.textContent = (tier > 0 ? '↓ ' : '') + tierDescriptions[tier].title;
-          const tSub = document.createElement('div');
-          tSub.className = 'tier-sub';
-          tSub.textContent = tierDescriptions[tier].sub;
-          rail.appendChild(tTitle);
-          rail.appendChild(tSub);
-
-          const grid = document.createElement('div');
-          grid.className = 'regions-grid';
-          for (const r of group) {
+        const grid = document.createElement('div');
+        grid.className = 'bank-grid';
+        const empty = document.createElement('div');
+        empty.className = 'bank-empty';
+        empty.textContent = '无已分配段';
+        for (const r of regions) {
+          if (r.usedBytes) {
             grid.appendChild(buildRegionCard(r));
+          } else {
+            const pill = document.createElement('span');
+            pill.title = provenance(r) + ' · ' + hex32(r.baseAddress);
+            pill.textContent = r.name + ' · ' + connectionLabel(r) + ' · ' + fmtBytes(r.totalBytes);
+            empty.appendChild(pill);
           }
-
-          row.appendChild(rail);
-          row.appendChild(grid);
-          els.regionsGrid.appendChild(row);
         }
+        els.regionsGrid.appendChild(grid);
+        if (empty.children.length) els.regionsGrid.appendChild(empty);
+      }
+
+      function connectionLabel(r) {
+        const h = r.hierarchy;
+        const bus = h?.connection;
+        const path = bus === 'TCM' ? 'CPU → TCM 直连' : bus === 'AXI' || bus === 'AHB' ? bus : '总线未知';
+        return [h?.domain, path].filter(Boolean).join(' · ');
+      }
+
+      function provenance(r) {
+        return r.hierarchy?.source ? '依据 · ' + r.hierarchy.source : '上游未提供可确认的访问路径';
       }
 
       function renderTreemap() {

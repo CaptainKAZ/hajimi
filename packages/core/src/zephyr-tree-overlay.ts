@@ -1116,6 +1116,16 @@ export class ZephyrTreeOverlay {
     return undefined;
   }
 
+  // Read only a unique, local SDK device header. Never fetch on analyzer open.
+  deviceHeader(soc: string): string | undefined {
+    if (!/^[a-z0-9_-]+$/i.test(soc)) return;
+    const suffix = '/soc/' + soc.toLowerCase() + '.h';
+    const matches = [...this.sdkFiles.keys()].filter(p => p.startsWith('modules/') && p.toLowerCase().endsWith(suffix));
+    if (matches.length !== 1) return;
+    const path = matches[0];
+    return new TextDecoder().decode(this.overrides.get(path)?.content ?? this.sdkFiles.get(path)!.content);
+  }
+
   /** 列出当前已装载的全部文件路径（一级 + 二级 + 新增 override），按字典序排列 */
   public listAllLoadedPaths(): string[] {
     const set = new Set<string>();

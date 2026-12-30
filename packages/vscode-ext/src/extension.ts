@@ -10,6 +10,7 @@ import {
   analyzeDeviceTreePinout,
   analyzeFirmwareBuild,
   parseZephyrMemoryContext,
+  cmsisMemoryConnections,
   applyKconfigEditsToPrjConf,
   createReproBundle,
   decodeReproFromUrlParam,
@@ -2645,7 +2646,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
       return fs.hasFile(path) ? fs.readTextFile(path) : '';
     };
     const buildConfig = readBuild('.config');
-    const memoryContext = parseZephyrMemoryContext(readBuild('zephyr.dts'), buildConfig);
+    const parsed = parseZephyrMemoryContext(readBuild('zephyr.dts'), buildConfig);
+    const header = parsed.soc && zephyrOverlay.getBoard() === board ? zephyrOverlay.deviceHeader(parsed.soc) : undefined;
+    const memoryContext = { ...parsed, connections: header ? cmsisMemoryConnections(header) : undefined };
     const coreReport = analyzeFirmwareBuild({
       memoryContext,
       customRegions: memoryContext.regions,
@@ -2710,7 +2713,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<MamboE
         hierarchy: r.hierarchy,
         breakdown: r.breakdown,
         moduleBreakdown: r.moduleBreakdown,
-        diagnostics: r.diagnostics,
       })),
       modules: flattenTreemapModules(coreReport.flashTreemap, coreReport.ramTreemap),
       symbols: selectedSymbols.map((s) => {
