@@ -601,6 +601,29 @@ test('3. Build Analyzer: Squarified Treemap 算法、内存 Δ 胶囊、栈风�
   assert.ok(panel.webview.html.includes('Squarified Treemap'));
   assert.ok(panel.webview.html.includes('栈水位与静态栈风险'));
 
+  // Eight sections apart in the ELF, but adjacent at sidebar scale.
+  const bankScript = panel.webview.html.match(/const bankColors =[\s\S]*?(?=function buildRegionCard)/);
+  assert.ok(bankScript);
+  let resize!: (entries: unknown[]) => void;
+  vm.runInNewContext(bankScript[0], {
+    ResizeObserver: class {
+      constructor(callback: typeof resize) { resize = callback; }
+    },
+  });
+  let offset = 0;
+  const bars = [7800, 4, 4, 4, 4, 4, 4, 4, 5300].map(bytes => {
+    const startRatio = offset / 327680;
+    offset += bytes;
+    return { startRatio, endRatio: offset / 327680, hidden: false, style: { background: '' },
+      sectionKey: { style: { background: '' } }, classList: { toggle() {} } };
+  });
+  for (const width of [320, 640]) {
+    resize([{ target: { children: bars }, contentRect: { width } }]);
+    assert.ok(bars[0].style.background);
+    assert.notEqual(bars[0].style.background, bars[8].style.background);
+    assert.equal(bars[8].sectionKey.style.background, bars[8].style.background);
+  }
+
   const st = latestState(panel.webview);
   const stReport = st.report as {
     architecture: { socName: string; referenceSource: string };
