@@ -664,7 +664,8 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     .mix-code { color: var(--vscode-charts-blue, #3794ff); font-weight: 600; }
     .mix-data { color: var(--vscode-charts-green, #4ec9b0); font-weight: 600; }
     .bank-map { position: relative; height: 10px; border-radius: 2px; }
-    .bank-map span { position: absolute; height: 100%; }
+    .bank-map button { position: absolute; top: 0; height: 100%; padding: 0; min-width: 0; border-radius: 0; }
+    .bank-map button.divided { box-shadow: inset 1px 0 var(--vscode-editor-background); }
     .soc-tree { display: grid; gap: 5px; font-size: 12px; }
     .soc-tree .cpu-chip { justify-self: start; }
     .soc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding-left: 12px; position: relative; }
@@ -675,7 +676,8 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     .soc-bank:hover, .soc-bank[aria-pressed=true] { border-color: var(--vscode-focusBorder); }
     .soc-bank[aria-pressed=true] { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); font-weight: 600; }
     .bank-key:not([hidden]) { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 2px; }
-    .bank-map span:hover { outline: 1px solid var(--vscode-focusBorder); z-index: 1; }
+    .bank-map button:is(:hover, :focus-visible) { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; z-index: 1; }
+    .bank-data .section-target { background: var(--vscode-list-inactiveSelectionBackground, rgba(55,148,255,.16)); }
     .bank-data { font-family: var(--mambo-mono-font); font-size: 11px; overflow-wrap: anywhere; line-height: 1.65; }
     .bank-data summary { cursor: pointer; }
     .bank-data details { border-top: 1px solid var(--vscode-panel-border); padding-block: 2px; }
@@ -944,7 +946,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
     </div>
     <div id="archBanner" class="arch-banner"></div>
     <div class="region-meta">
-      <span>选择分区查看模块与符号 · 展开链接段核对色块与地址</span>
+      <span>选择分区查看模块与符号 · 点击色块定位链接段</span>
     </div>
     <div class="hierarchy-tiers" id="regionsGrid"></div>
   </div>
@@ -956,7 +958,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       <div class="section-bar">
         <div class="title-group">
           <span style="font-weight:600;font-size:12px;" id="treemapTitle">模块体积分布 (Squarified Treemap)</span>
-          <span style="font-size:11px;opacity:0.75;">悬停查看占比 · 点击模块筛选下方符号表</span>
+          <span style="font-size:11px;opacity:0.75;">点击模块筛选符号 · 点击空白或按 Esc 取消</span>
         </div>
         <div class="seg-group" id="scopeBtnGroup" role="group" aria-label="存储区范围切换">
           <button id="tmFlashBtn" class="seg-btn active">全部 Flash</button>
@@ -1140,6 +1142,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
       }
 
       function selectScope(mode, regionName) {
+        selectedModulePath = '';
         if (regionName) {
           selectedRegionName = selectedRegionName === regionName ? '' : regionName;
           if (selectedRegionName) {
@@ -1387,7 +1390,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           const data = document.createElement('details');
           data.className = 'bank-data';
           const label = document.createElement('summary');
-          label.textContent = '展开 ' + r.sections.length + ' 个链接段与段内符号';
+          label.textContent = r.sections.length + ' 个链接段与段内符号';
           data.appendChild(label);
           const candidates = r.sections.flatMap((s) => s.dmaCandidates || []);
           if (candidates.length) {
@@ -1414,7 +1417,17 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
             const title = document.createElement(s.largestSymbols?.length ? 'summary' : 'div');
             title.textContent = text;
             if (mapped) {
-              const bar = document.createElement('span');
+              const bar = document.createElement('button');
+              bar.type = 'button';
+              bar.setAttribute('aria-label', '定位链接段 ' + text);
+              bar.addEventListener('click', () => {
+                data.open = true;
+                if (row.tagName === 'DETAILS') row.open = true;
+                row.classList.add('section-target');
+                if (title.tagName !== 'SUMMARY') title.tabIndex = -1;
+                title.focus({ preventScroll: true });
+                row.scrollIntoView({ block: 'nearest' });
+              });
               bar.startRatio = (at(s) - r.baseAddress) / r.totalBytes;
               bar.endRatio = bar.startRatio + s.size / r.totalBytes;
               bar.style.left = (bar.startRatio * 100) + '%';
@@ -1537,7 +1550,33 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
         return r.hierarchy?.source ? '依据 · ' + r.hierarchy.source : 'Zephyr DTS / Kconfig';
       }
 
+      function clearModuleSelection() {
+        els.tmTooltip.style.display = 'none';
+        if (!selectedModulePath) return;
+        selectedModulePath = '';
+        renderTreemap();
+        renderSymbolsTable();
+      }
+
+      function clearSectionHighlight(event) {
+        const row = document.querySelector('.bank-data .section-target');
+        if (row && !row.contains(event?.target)) row.classList.remove('section-target');
+      }
+
+      // Clear the previous row before the target handler highlights the next one.
+      document.addEventListener('click', clearSectionHighlight, true);
+      document.addEventListener('click', clearModuleSelection);
+      function clearChartSelection() {
+        clearSectionHighlight();
+        clearModuleSelection();
+      }
+      window.addEventListener('blur', clearChartSelection);
+      document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && !event.isComposing) clearChartSelection();
+      });
+
       function renderTreemap() {
+        els.tmTooltip.style.display = 'none';
         const svgNS = 'http://www.w3.org/2000/svg';
         els.treemapSvg.textContent = '';
         const wrapW = Math.max(240, Math.round((els.treemapWrap && els.treemapWrap.clientWidth) || 1000));
@@ -1553,6 +1592,7 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           }
         }
 
+        if (selectedModulePath && !rects.some(node => node.path === selectedModulePath)) selectedModulePath = '';
         if (rects.length === 0) {
           const t = document.createElementNS(svgNS, 'text');
           t.setAttribute('x', String(Math.round(wrapW / 2)));
@@ -1656,7 +1696,8 @@ export class MamboBuildAnalyzerPanel implements vscode.Disposable {
           g.addEventListener('mouseleave', () => {
             els.tmTooltip.style.display = 'none';
           });
-          g.addEventListener('click', () => {
+          g.addEventListener('click', (event) => {
+            event.stopPropagation();
             selectedModulePath = selectedModulePath === node.path ? '' : node.path;
             renderTreemap();
             renderSymbolsTable();

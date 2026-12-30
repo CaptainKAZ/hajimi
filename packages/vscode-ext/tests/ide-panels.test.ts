@@ -624,6 +624,72 @@ test('3. Build Analyzer: Squarified Treemap 算法、内存 Δ 胶囊、栈风�
     assert.equal(bars[8].sectionKey.style.background, bars[8].style.background);
   }
 
+  const { Window } = await import('happy-dom');
+  const win = new Window();
+  const cardScript = panel.webview.html.match(/function regionLabel[\s\S]*?(?=function renderTopology)/);
+  assert.ok(cardScript);
+  const buildCard = vm.runInNewContext(cardScript[0] + '; buildRegionCard', {
+    document: win.document, selectedRegionName: '', bankObserver: { observe() {} },
+    fmtBytes: String, fmtDelta: String, hex32: String, provenance: String,
+    selectScope() { assert.fail('section clicks must not change the selected region'); },
+  });
+  const card = buildCard({ name: 'SRAM1', totalBytes: 256, usedBytes: 32, baseAddress: 0, sections: [
+    { name: 'data', vma: 0, size: 16 },
+    { name: 'noinit', vma: 16, size: 16, largestSymbols: [{ name: 'stack', size: 16 }] },
+  ] });
+  win.document.body.append(card);
+  const buttons = card.querySelectorAll('.bank-map button');
+
+  const treeScript = panel.webview.html.match(/function clearModuleSelection[\s\S]*?(?=function renderSymbolsTable)/);
+  assert.ok(treeScript);
+  const svg = win.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  win.document.body.appendChild(svg);
+  const tiles = ['kernel', 'app'].map((path, i) => ({
+    path, label: path, x: 500 * i, y: 0, width: 500, height: 260, value: 1024, percent: 50,
+  }));
+  const tree = {
+    window: win, document: win.document, selectedModulePath: '', selectedRegionName: 'SRAM1',
+    els: { treemapSvg: svg, tmTooltip: win.document.createElement('div') },
+    currentState: { treemap: { byRegion: { SRAM1: tiles } } },
+    colorForModule: () => 'blue', fmtBytes: String, renderSymbolsTable() {},
+  };
+  vm.runInNewContext(treeScript[0] + '; renderTreemap()', tree);
+  buttons[1].click();
+  assert.ok(card.querySelector('.bank-data').open);
+  assert.ok(card.querySelector('.section-target').open);
+  assert.match(card.querySelector('.section-target small').textContent, /stack/);
+  buttons[0].click();
+  assert.equal(card.querySelectorAll('.section-target').length, 1);
+  assert.match(card.querySelector('.section-target').textContent, /^data/);
+  for (const dismiss of [
+    () => win.document.body.click(),
+    () => win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })),
+    () => win.dispatchEvent(new win.Event('blur')),
+  ]) {
+    buttons[1].click();
+    const row = card.querySelector('.section-target');
+    dismiss();
+    assert.ok(row.open);
+    assert.equal(card.querySelector('.section-target'), null);
+  }
+  const clickTile = () => svg.querySelector('.tm-node rect')!.dispatchEvent(new win.MouseEvent('click', { bubbles: true }));
+  for (const dismiss of [
+    () => svg.dispatchEvent(new win.MouseEvent('click', { bubbles: true })),
+    () => win.document.body.click(),
+    () => win.document.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape' })),
+    () => win.dispatchEvent(new win.Event('blur')),
+    clickTile,
+  ]) {
+    clickTile();
+    assert.equal(tree.selectedModulePath, 'kernel');
+    assert.equal(svg.querySelectorAll('.dimmed').length, 1);
+    dismiss();
+    assert.equal(tree.selectedModulePath, '');
+    assert.equal(tree.selectedRegionName, 'SRAM1');
+    assert.equal(svg.querySelectorAll('.dimmed').length, 0);
+  }
+  await win.happyDOM.close();
+
   const st = latestState(panel.webview);
   const stReport = st.report as {
     architecture: { socName: string; referenceSource: string };
