@@ -152,6 +152,39 @@ async function snapshotCache(page) {
   });
 }
 
+test('seed integrity retry bypasses stale PWA bytes and supports offline reuse', async () => {
+  const fixture = await startPwaFixture();
+  const { context, page } = await openFixture(fixture);
+  const path = '/assets/west-wasm/seed-dm_mc02.json.gz';
+  fixture.state.assets.set('west-wasm/seed-dm_mc02.json.gz', Buffer.from('fresh'));
+  fixture.state.assets.set('fetch-seed.js', fs.readFileSync(new URL('../../sdk/wasm/runtime/fetch-seed.js', import.meta.url)));
+  try {
+    await page.evaluate(async ({ name, path }) => {
+      const { fetchSeed } = await import('/assets/fetch-seed.js');
+      const cache = await caches.open(name);
+      await cache.put(path, new Response('old'));
+      window.readSeed = async expected => {
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(expected));
+        const seedHash = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+        let retries = 0;
+        const bytes = await fetchSeed(new URL(path, location.href), { seedHash, progress: () => retries++ });
+        return [new TextDecoder().decode(bytes), retries];
+      };
+    }, { name: fixture.makeManifest(fixture.state.version).pwaCacheName, path });
+    assert.deepEqual(await page.evaluate(() => window.readSeed('old')), ['old', 0]);
+    assert.deepEqual(await page.evaluate(() => window.readSeed('fresh')), ['fresh', 1]);
+    assert.equal(fixture.count(path), 1);
+    await context.setOffline(true);
+    assert.deepEqual(await page.evaluate(() => window.readSeed('fresh')), ['fresh', 0]);
+    await context.setOffline(false);
+    await assert.rejects(page.evaluate(() => window.readSeed('missing')), /SHA-256 mismatch after reload/);
+    assert.equal(fixture.count(path), 2);
+  } finally {
+    await context.close();
+    await fixture.close();
+  }
+});
+
 test('partial failure is resumable after reload and only missing URLs hit the network again', { timeout: 40_000 }, async () => {
   const fixture = await startPwaFixture();
   const { context, page, pageErrors } = await openFixture(fixture);

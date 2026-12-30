@@ -64,6 +64,13 @@ for path in list(extra):
     if "stm32f4xx/" in path or "/dts/st/f4/" in path:
         del extra[path]
 collect(ws / "modules/hal/stm32/stm32cube/stm32h7xx", "modules/hal/stm32/stm32cube/stm32h7xx")
+# Backport STMicroelectronics/cmsis-device-h7 Include/system_stm32h7xx.h.
+# Clang defines __GNUC__ but does not implement GCC's optimize attribute.
+header = "/work/modules/hal/stm32/stm32cube/stm32h7xx/soc/system_stm32h7xx.h"
+extra[header] = extra[header].replace(
+    "#if defined(__GNUC__) && !defined(__ARMCC_VERSION)\n  extern void ExitRun0Mode",
+    "#if defined(__GNUC__) && !defined(__clang__) && !defined(__ARMCC_VERSION)\n  extern void ExitRun0Mode",
+)
 collect(ws / "modules/hal/stm32/dts/st/h7", "hal/dts/st/h7")
 Path("www/h7.json").write_text(json.dumps(extra))
 for meta in sorted((ws / "mambo/boards").glob("*/*/board.yml")):

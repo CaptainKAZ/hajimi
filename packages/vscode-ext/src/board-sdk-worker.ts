@@ -1,5 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { BuildOptions } from './types.ts';
+import { parseCompilerDiagnostics } from '../../core/src/types.ts';
+
+export function boardDiagnostics(app: string, output: string) {
+  const path = (file: string) => file
+    .replace(/^\/work\/mambo\/hajimi_app\//, () => app.replace(/\/$/, '') + '/')
+    .replace(/^\/work\/(?:mambo\/)?/, '');
+  const seen = new Set<string>();
+  return parseCompilerDiagnostics(output, 'compile').map(d => ({
+    ...d, file: path(d.file),
+    notes: d.notes?.map(note => ({ ...note, file: path(note.file) })),
+  })).filter(d => {
+    const key = JSON.stringify(d);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
 
 export type BoardRequest = {
   board: string;

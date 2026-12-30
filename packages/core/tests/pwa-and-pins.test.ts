@@ -358,8 +358,8 @@ test('PWA 离线治理: 可续传任务、单任务归属、逐文件校验、�
   assert.match(swCode, /protocolVersion === 2/);
   assert.match(swCode, /source\.navigate\(source\.url\)/);
   assert.match(swCode, /hajimi\.pwa\.warmup/);
-  assert.match(swCode, /const currentHit =\s*\(await cache\.match\(req\)\)/);
-  assert.match(swCode, /const staleFallback =\s*\(await caches\.match\(req\)\)/);
+  assert.match(swCode, /const currentHit = !retry && await match\(cache\)/);
+  assert.match(swCode, /const staleFallback = !retry && await match\(caches\)/);
   // #4 & #5: 预缓存收录 precacheShellFiles，不重复拉取根镜像 ./toolchain/gdb.* 与 ./svd/
   assert.match(swCode, /manifest\.precacheShellFiles/);
   assert.doesNotMatch(swCode, /add\("\.\/"\s*\+\s*String\(manifest\.gdbWasm\)/);

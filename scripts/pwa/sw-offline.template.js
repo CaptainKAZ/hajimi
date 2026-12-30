@@ -245,9 +245,14 @@
       event.respondWith(
         (async () => {
           const cache = await caches.open(CACHE_NAME);
-          const currentHit =
-            (await cache.match(req)) ||
-            (await cache.match(req, { ignoreSearch: true }));
+          // Offline precaching uses bare paths. Never alias two seed hashes
+          // or serve the same bad entry on the worker's integrity retry.
+          const seed = url.pathname.includes("/west-wasm/seed-") && url.searchParams.has("sha256");
+          const retry = seed && req.cache === "reload";
+          const match = async (store) =>
+            (await store.match(req)) ||
+            (seed ? store.match(url.origin + url.pathname) : store.match(req, { ignoreSearch: true }));
+          const currentHit = !retry && await match(cache);
           if (currentHit) return currentHit;
           try {
             const resp = await fetch(req);
@@ -255,15 +260,11 @@
               cache.put(req, resp.clone()).catch(() => {});
               return resp;
             }
-            const staleFallback =
-              (await caches.match(req)) ||
-              (await caches.match(req, { ignoreSearch: true }));
+            const staleFallback = !retry && await match(caches);
             if (staleFallback) return staleFallback;
             return resp;
           } catch (_) {
-            const staleFallback =
-              (await caches.match(req)) ||
-              (await caches.match(req, { ignoreSearch: true }));
+            const staleFallback = !retry && await match(caches);
             if (staleFallback) return staleFallback;
             return new Response("Offline", { status: 503, statusText: "Service Unavailable" });
           }
