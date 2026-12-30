@@ -243,7 +243,7 @@ west build -b robomaster_board_c --dry-run apps/my_first_motor
 
 编译通过后，养成看一眼内存占用的好习惯：
 
-1. **可视化存储层级与区域钻取（`Build Analyzer`）**：点击侧边栏 **`Build Analyzer`**（或运行 `west analyze`），按 **L0 紧耦合零等待 → L1 主高速总线 → L2 跨桥外设/低功耗域 → L3 外部存储** 直观查看各存储区离 CPU 的远近、总线速率、是否像 F4 `CCM` 一样**仅连 D-Bus**（不可取指/不可 DMA）以及 **DMA 可达性**；点击任意存储区卡片即可下钻查看该区内部的 **Squarified Treemap 模块体积**、**函数 vs 数据**分布、相对上次构建的 `+Δ / -Δ` 增量变化并直跳源码，还会自动预警把 DMA 缓冲区误放进 `CCM`/`DTCM` 或未对齐 D-Cache 等隐患。
+1. **Build Analyzer** 运行 `west analyze`，按 CPU 连接方式查看分区和主要内容。点击分区查看模块，展开链接段查看符号。缺少明确来源时显示路径未知。
 
 <p align="center">
   <img src="../assets/web-ide/build-analyzer-pinout-dts.png" width="920" alt="Build Analyzer 内存 Treemap 与 Pinout & DTS 冲突检测并排实拍">

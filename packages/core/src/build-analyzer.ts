@@ -1247,7 +1247,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
     input.customRegions ?? memCtx?.regions ?? resolveBoardMemoryRegions(input.board);
   if (!regionSpecs.length) warnings.push('缺少有效的 Zephyr 存储区信息');
 
-  const architecture = resolveArchitectureOverview(memCtx, input.board);
+  const architecture = resolveArchitectureOverview(memCtx);
 
   let parsedElf: ParsedElf32 | null = null;
   if (input.elfBytes && input.elfBytes.byteLength > 0) {
@@ -1277,7 +1277,7 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
       freeBytes: spec.sizeBytes,
       percent: 0,
       sections: [],
-      hierarchy: resolveRegionHierarchy(spec, memCtx, input.board),
+      hierarchy: resolveRegionHierarchy(spec, memCtx),
       breakdown: {
         codeBytes: 0,
         rodataBytes: 0,
@@ -1591,41 +1591,18 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
   const effectiveCacheLine =
     input.dataCacheLineBytes ??
     (memCtx?.dcacheEnabled ? memCtx.dcacheLineBytes : undefined);
-  const unreachableDmaByRegion = new Map<string, string[]>();
-  const illegalExecByRegion = new Map<string, string[]>();
-
   for (const sym of allSymbols) {
     const regBucket = regionBuckets.get(sym.region);
     if (regBucket) {
       if (sym.type === 'function') regBucket.breakdown.functionCount++;
       else regBucket.breakdown.objectCount++;
 
-      // 静态拓扑诊断 1：不可取指区（如 F4 仅连 D-Bus 的 CCM）链接了可执行函数
-      if (sym.type === 'function' && !regBucket.hierarchy.executable) {
-        const list = illegalExecByRegion.get(regBucket.name) ?? [];
-        if (list.length < 5) list.push(`${sym.name} (${sym.addressHex})`);
-        illegalExecByRegion.set(regBucket.name, list);
-      }
-
-      // 静态拓扑诊断 2：常规外设 DMA 不可达区（如 F4 CCM 或 H7 DTCM/ITCM）放置了名称含 DMA 的缓冲区
-      if (
-        sym.type === 'object' &&
-        sym.memoryKind === 'ram' &&
-        /(?:^|_)dma(?:_|$)/i.test(sym.name) &&
-        !regBucket.hierarchy.generalPeripheralDmaAccessible
-      ) {
-        const list = unreachableDmaByRegion.get(regBucket.name) ?? [];
-        if (list.length < 5) list.push(`${sym.name} (${sym.addressHex}, ${sym.size} B)`);
-        unreachableDmaByRegion.set(regBucket.name, list);
-      }
     }
 
     const section = bySection.get(sym.region + ':' + sym.section);
     if (!section) continue;
 
-    // 静态拓扑诊断 3：经过数据缓存（非 bypass TCM/CCM 且未配 MPU NOCACHE）的 DMA 对象未按 Cache 行对齐
-    const cachePolicy = regBucket?.hierarchy.cachePolicy;
-    const subjectToDcache = cachePolicy !== 'bypass' && cachePolicy !== 'nocache-mpu';
+    const subjectToDcache = regBucket?.hierarchy.connection !== 'TCM';
     if (
       effectiveCacheLine &&
       effectiveCacheLine > 1 &&
@@ -1648,29 +1625,6 @@ export function analyzeFirmwareBuild(input: BuildAnalyzerInput): BuildAnalysisRe
     });
   }
 
-  // 汇总每个分区的静态架构风险告警
-  for (const r of regions) {
-    const execHits = illegalExecByRegion.get(r.name);
-    const hasExecSection =
-      !r.hierarchy.executable &&
-      r.sections.some((s) => !s.countedAsLmaInit && (s.isExec || s.contentRole === 'code'));
-    if (execHits?.length || hasExecSection) {
-      const detail = execHits?.length ? `：${execHits.join('、')}` : '';
-      const msg = `${r.name} ${r.hierarchy.dBusOnly ? '仅连接 CPU D-Bus（无取指通路）' : '不支持取指执行'}，检测到函数/代码段${detail}，跳转执行将触发 IACCVIOL HardFault。`;
-      r.diagnostics.push(msg);
-      warnings.push(msg);
-    }
-    const dmaHits = unreachableDmaByRegion.get(r.name);
-    if (dmaHits?.length) {
-      const reachHint =
-        r.hierarchy.dmaControllers.length > 0
-          ? `常规外设 DMA 不可达（仅 ${r.hierarchy.dmaControllers.join('/')} 可访问）`
-          : '未接入总线矩阵，任何 DMA 均不可达';
-      const msg = `${r.name} ${reachHint}，但包含疑似 DMA 缓冲区：${dmaHits.join('、')}。`;
-      r.diagnostics.push(msg);
-      warnings.push(msg);
-    }
-  }
   const limit = Math.max(1, input.topSymbolLimit ?? 50);
   const topSymbols = allSymbols.slice(0, limit);
   const topFlashSymbols = allSymbols.filter((s) => s.memoryKind === 'flash').slice(0, limit);

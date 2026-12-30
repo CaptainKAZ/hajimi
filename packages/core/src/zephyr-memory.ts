@@ -10,11 +10,10 @@ export interface MemoryRegionDtsMeta {
   readonly compatible?: readonly string[];
   readonly chosenRoles?: readonly string[];
   readonly memoryAttrRaw?: string;
-  readonly nonCacheable?: boolean;
-  readonly clockBus?: string;
 }
 
 export interface ZephyrMemoryContext {
+  readonly connections?: ReadonlyMap<number, import('./stm32-bus-architecture.ts').RegionHierarchyInfo>;
   readonly regions: MemoryRegionSpec[];
   readonly soc?: string;
   readonly socSeries?: string;
@@ -99,28 +98,6 @@ function formatCpuCoreLabel(rawCompat: string | undefined, config: string): stri
   if (/^CONFIG_CPU_CORTEX_M0PLUS=y$/m.test(config)) return 'Arm Cortex-M0+';
   if (/^CONFIG_CPU_CORTEX_M0=y$/m.test(config)) return 'Arm Cortex-M0';
   return undefined;
-}
-
-function extractClockBusName(node: DtsNode): string | undefined {
-  const raw = node.properties.get('clocks')?.rawValue ?? '';
-  if (!raw) return undefined;
-  const m1 = raw.match(/\bSTM32_CLOCK\s*\(\s*([A-Z0-9_]+)\s*,/i);
-  if (m1) return m1[1].toUpperCase();
-  const m2 = raw.match(/\bSTM32_CLOCK_BUS_([A-Z0-9_]+)\b/i);
-  if (m2) return m2[1].toUpperCase();
-  const m3 = raw.match(/\b(AXI|AHB\d*|APB\d*(?:_\d+)?)\b/i);
-  if (m3) return m3[1].toUpperCase();
-  return undefined;
-}
-
-function isNonCacheableAttr(rawAttr: string | undefined): boolean {
-  if (!rawAttr) return false;
-  if (/NOCACHE|NON_CACHEABLE|EXTMEM|PPB|DEVICE|STRONGLY_ORDERED/i.test(rawAttr)) {
-    return true;
-  }
-  // Zephyr <zephyr/dt-bindings/memory-attr/memory-attr-arm.h>:
-  // ATTR_MPU_RAM_NOCACHE / ATTR_MPU_EXTMEM 展开后的常见位掩码校验（若未带可缓存标志）
-  return false;
 }
 
 function readNodeCellNumber(node: DtsNode, propName: string): number {
@@ -269,7 +246,6 @@ export function parseZephyrMemoryContext(dts: string, config = ''): ZephyrMemory
         const base = evalDtsNumericToken(cells[0]);
         const sizeBytes = evalDtsNumericToken(cells[1]);
         const rawAttr = props.get('zephyr,memory-attr')?.rawValue;
-        const clockBus = extractClockBusName(node);
         const defaultName = flash
           ? 'FLASH'
           : chosenRoles?.includes('zephyr,itcm')
@@ -284,8 +260,6 @@ export function parseZephyrMemoryContext(dts: string, config = ''): ZephyrMemory
           compatible: compatible.length > 0 ? [...compatible] : undefined,
           chosenRoles: chosenRoles && chosenRoles.length > 0 ? [...chosenRoles] : undefined,
           memoryAttrRaw: rawAttr || undefined,
-          nonCacheable: isNonCacheableAttr(rawAttr) || undefined,
-          clockBus,
         };
         add(regionPropName || defaultName, base, sizeBytes, flash ? 'flash' : 'ram', meta);
       }
